@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="고대 랜드마크 지형">
+  <defs>
+    <radialGradient id="tl-shad" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0F172A" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="tl-orb" cx="35%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="40%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#0369A1"/>
+    </radialGradient>
+    <linearGradient id="tl-stone-l" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#E2E8F0"/>
+    </linearGradient>
+    <linearGradient id="tl-stone-r" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#CBD5E1"/>
+      <stop offset="100%" stop-color="#94A3B8"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="32" cy="54" rx="24" ry="6.5" fill="url(#tl-shad)"/>
+  <!-- Stepped architectural marble base -->
+  <rect x="12" y="46" width="40" height="5.5" rx="1.8" fill="url(#tl-stone-r)"/>
+  <rect x="12" y="45" width="40" height="3" rx="1.2" fill="url(#tl-stone-l)"/>
+  <!-- Left & Right columns with 3D lit/shaded faces -->
+  <rect x="17" y="25" width="4.5" height="20" fill="url(#tl-stone-l)"/>
+  <rect x="21.5" y="25" width="3.5" height="20" fill="url(#tl-stone-r)"/>
+  <rect x="39" y="25" width="4.5" height="20" fill="url(#tl-stone-l)"/>
+  <rect x="43.5" y="25" width="3.5" height="20" fill="url(#tl-stone-r)"/>
+  <!-- Sculpted lintel beam -->
+  <rect x="12" y="18" width="40" height="7" rx="1.8" fill="url(#tl-stone-r)"/>
+  <rect x="12" y="17.5" width="40" height="4" rx="1.5" fill="url(#tl-stone-l)"/>
+  <line x1="14" y1="18.5" x2="50" y2="18.5" stroke="#FFFFFF" stroke-width="1" opacity="0.9"/>
+  <!-- Luminous floating route orb -->
+  <circle cx="32" cy="35.5" r="9.5" fill="#38BDF8" opacity="0.28"/>
+  <circle cx="32" cy="35.5" r="5.4" fill="url(#tl-orb)"/>
+  <!-- Top golden star beacon -->
+  <path d="M32,7.5 L33.8,12 L38.3,13.8 L33.8,15.6 L32,20.1 L30.2,15.6 L25.7,13.8 L30.2,12 Z" fill="#FACC15"/>
+  <path d="M32,9.5 L33,12.8 L36.3,13.8 L33,14.8 L32,18.1 L31,14.8 L27.7,13.8 L31,12.8 Z" fill="#FEF9C3"/>
+</svg>

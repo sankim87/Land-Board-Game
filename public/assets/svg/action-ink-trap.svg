@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="먹물 함정 행동">
+  <defs>
+    <linearGradient id="ai-disc" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="100%" stop-color="#CBD5E1"/>
+    </linearGradient>
+    <linearGradient id="ai-ink" x1="20%" y1="10%" x2="80%" y2="90%">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+  </defs>
+  <circle cx="32" cy="34" r="25.5" fill="#0F172A" opacity="0.18"/>
+  <circle cx="32" cy="32" r="25.5" fill="url(#ai-disc)" stroke="#94A3B8" stroke-width="1.6"/>
+  <path d="M32,14.5 C35.5,14.5 36,21 40.5,20 C45,19 47.5,24 43.5,28.5 C48.5,31 49.5,37.5 44,40 C44.5,45.5 39,48.5 34.5,45 C32.5,49.5 26.5,49 25.5,44 C20,45.5 16,41 19,36.5 C14.5,34 15.5,27 20.5,26.5 C19.5,21.5 24,18 28,21 C29,16.5 30,14.5 32,14.5 Z" fill="url(#ai-ink)"/>
+  <circle cx="47.5" cy="20.5" r="2.5" fill="#1E293B"/>
+  <circle cx="17.5" cy="45.5" r="2.1" fill="#1E293B"/>
+  <polygon points="32,23 41,39 23,39" fill="#FACC15"/>
+  <polygon points="32,23 41,39 32,39" fill="#EAB308"/>
+  <rect x="30.8" y="28.5" width="2.4" height="5.5" rx="1" fill="#0F172A"/>
+  <circle cx="32" cy="36.4" r="1.3" fill="#0F172A"/>
+</svg>

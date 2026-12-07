@@ -1,0 +1,13 @@
+{
+  "name": "land-board-game-color-atlas",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Color Atlas (컬러 아틀라스) — 교실 영토전 및 교과 복습 보드게임 코어 엔진·에셋·WebAudio BGM 구현",
+  "scripts": {
+    "test": "node --test games/color-atlas/tests/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

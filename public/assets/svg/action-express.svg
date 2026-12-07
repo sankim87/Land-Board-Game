@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="급행 점프 카드">
+  <defs>
+    <linearGradient id="ae-disc" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#FFFBEB"/>
+      <stop offset="100%" stop-color="#FDE68A"/>
+    </linearGradient>
+    <linearGradient id="ae-bolt" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#FDE047"/>
+      <stop offset="50%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#B45309"/>
+    </linearGradient>
+  </defs>
+  <circle cx="32" cy="34" r="25.5" fill="#92400E" opacity="0.18"/>
+  <circle cx="32" cy="32" r="25.5" fill="url(#ae-disc)" stroke="#F59E0B" stroke-width="1.6"/>
+  <polygon points="35.5,14 18.5,36 30.5,36 27.5,52.5 46.5,30 34.5,30" fill="#92400E" opacity="0.22"/>
+  <polygon points="35,12.5 18,34.5 30,34.5 27,51 46,28.5 34,28.5" fill="url(#ae-bolt)"/>
+  <path d="M14,22 L21,22 M12,28 L18.5,28" stroke="#D97706" stroke-width="2.2" stroke-linecap="round"/>
+</svg>

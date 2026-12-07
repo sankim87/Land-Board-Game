@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="기본 점령 행동">
+  <defs>
+    <linearGradient id="ac-disc" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#EAE2D3"/>
+    </linearGradient>
+    <linearGradient id="ac-drop" x1="25%" y1="15%" x2="80%" y2="90%">
+      <stop offset="0%" stop-color="#FB7185"/>
+      <stop offset="55%" stop-color="#F43F5E"/>
+      <stop offset="100%" stop-color="#9F1239"/>
+    </linearGradient>
+  </defs>
+  <circle cx="32" cy="34" r="25.5" fill="#1E293B" opacity="0.16"/>
+  <circle cx="32" cy="32" r="25.5" fill="url(#ac-disc)" stroke="#D6C7AE" stroke-width="1.6"/>
+  <circle cx="32" cy="32" r="22" fill="none" stroke="#FFFFFF" stroke-width="1.2" opacity="0.8"/>
+  <path d="M32,15.5 C32,15.5 45,28.5 45,38 C45,45.2 39.2,50.2 32,50.2 C24.8,50.2 19,45.2 19,38 C19,28.5 32,15.5 32,15.5 Z" fill="#9F1239" opacity="0.22" transform="translate(0,2)"/>
+  <path d="M32,14.5 C32,14.5 45,27.5 45,37 C45,44.2 39.2,49.2 32,49.2 C24.8,49.2 19,44.2 19,37 C19,27.5 32,14.5 32,14.5 Z" fill="url(#ac-drop)"/>
+  <path d="M25.5,35 C25,39.2 27.2,42.8 30.8,44" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" opacity="0.85"/>
+  <circle cx="44" cy="21" r="3.4" fill="#38BDF8"/>
+  <circle cx="43" cy="20" r="1.2" fill="#FFFFFF" opacity="0.85"/>
+</svg>
