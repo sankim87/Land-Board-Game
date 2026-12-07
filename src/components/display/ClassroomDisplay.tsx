@@ -137,14 +137,14 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
           </div>
 
           {/* Public Event Feed — STRICTLY ZERO private prices or secret deals */}
-          <div className="hud-event-feed">
+          <div className="hud-event-feed" style={{ minHeight: 0, overflowY: 'auto' }}>
             <div style={{ fontSize: 11.5, fontWeight: 800, color: '#94A3B8', letterSpacing: '0.04em' }}>
               {view.phase === 'RESOLVE' ? '공개 운행 결과 (거래액 비공개)' : '공개 현황'}
             </div>
 
             {view.phase === 'RESOLVE' && view.lastResolution ? (
-              view.lastResolution.publicEvents.slice(0, 7).map((ev) => (
-                <div key={ev.id} className="hud-event-item">
+              view.lastResolution.publicEvents.slice(0, 5).map((ev) => (
+                <div key={ev.id} className="hud-event-item" style={{ padding: '6px 9px', fontSize: 12 }}>
                   <span
                     className="hud-event-bar"
                     style={{
@@ -190,20 +190,20 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
 
           {/* Scoreboard Compact Snapshot on Resolve/Debrief */}
           {(view.phase === 'RESOLVE' || view.phase === 'DEBRIEF') && view.leaderboard.length > 0 && (
-            <div style={{ borderTop: '1px solid rgba(255,255,255,0.12)', paddingTop: 10 }}>
-              <div style={{ fontSize: 11.5, fontWeight: 800, color: '#94A3B8', marginBottom: 6 }}>
-                현재 순위 TOP 5
+            <div style={{ borderTop: '1px solid rgba(255,255,255,0.12)', paddingTop: 8 }}>
+              <div style={{ fontSize: 11, fontWeight: 800, color: '#94A3B8', marginBottom: 5 }}>
+                현재 순위 TOP 4
               </div>
-              <div style={{ display: 'grid', gap: 5 }}>
-                {view.leaderboard.slice(0, 5).map((row) => (
+              <div style={{ display: 'grid', gap: 4 }}>
+                {view.leaderboard.slice(0, 4).map((row) => (
                   <div
                     key={row.trainId}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      fontSize: 13,
-                      padding: '4px 8px',
+                      fontSize: 12.5,
+                      padding: '3px 8px',
                       borderRadius: 7,
                       background: 'rgba(255,255,255,0.06)',
                     }}
@@ -220,7 +220,7 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
                         }}
                       />
                       <strong>{row.numberLabel}호</strong>
-                      <span style={{ color: '#CBD5E1', fontSize: 12 }}>{row.displayName}</span>
+                      <span style={{ color: '#CBD5E1', fontSize: 11.5 }}>{row.displayName}</span>
                     </span>
                     <span className="mono" style={{ fontWeight: 800, color: '#FFF' }}>{row.score}점</span>
                   </div>
@@ -232,17 +232,47 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
           {/* B2-v1.4 Verified Map Legend */}
           <div className="display-legend">
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <svg width="28" height="10" viewBox="0 0 28 10">
-                <line x1="2" y1="5" x2="26" y2="5" stroke="#94A3B8" strokeWidth="7" strokeLinecap="round" />
-                <line x1="2" y1="5" x2="26" y2="5" stroke="#E2E8F0" strokeWidth="3" strokeLinecap="round" />
+              <svg width="30" height="10" viewBox="0 0 30 10">
+                <line x1="2" y1="5" x2="28" y2="5" stroke="#94A3B8" strokeWidth="7" strokeLinecap="round" />
+                <line x1="2" y1="5" x2="28" y2="5" stroke="#E2E8F0" strokeWidth="3" strokeLinecap="round" />
               </svg>
               <span>공용선 (무료)</span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <svg width="28" height="10" viewBox="0 0 28 10">
-                <line x1="2" y1="5" x2="26" y2="5" stroke="#DC2626" strokeWidth="6" strokeLinecap="round" />
+              <svg width="30" height="10" viewBox="0 0 30 10">
+                <line x1="2" y1="5" x2="10" y2="5" stroke="#2563EB" strokeWidth="6" strokeLinecap="round" />
+                <line x1="12" y1="5" x2="19" y2="5" stroke="#DC2626" strokeWidth="6" strokeLinecap="round" />
+                <line x1="21" y1="5" x2="28" y2="5" stroke="#10B981" strokeWidth="6" strokeLinecap="round" />
               </svg>
               <span>개인 선로 · 통행표 필요</span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span
+                style={{
+                  width: 30,
+                  height: 12,
+                  borderRadius: 4,
+                  background: '#FEF9C3',
+                  border: '1.8px dashed #EAB308',
+                  display: 'inline-block',
+                  flexShrink: 0,
+                }}
+              />
+              <span>광장 포위 (참여자 무료)</span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span
+                style={{
+                  width: 30,
+                  height: 12,
+                  borderRadius: 99,
+                  background: '#FEF3C7',
+                  border: '1.5px solid #D97706',
+                  display: 'inline-block',
+                  flexShrink: 0,
+                }}
+              />
+              <span>공개 요청 팻말</span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
               <button

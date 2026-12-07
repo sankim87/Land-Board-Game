@@ -360,10 +360,11 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                         <div style={{ display: 'grid', gap: 8 }}>
                           {nextQ.choices.map((ch) => (
                             <button
-                              key={ch}
+                              key={`${nextQ.id}_${ch}`}
                               className="btn btn-outline"
                               style={{ justifyContent: 'flex-start', padding: '12px 14px', textAlign: 'left' }}
-                              onClick={() => {
+                              onClick={(e) => {
+                                e.currentTarget.blur();
                                 soundEngine.playClick();
                                 send('student:submitQuiz', { questionId: nextQ.id, answer: ch });
                               }}
@@ -452,7 +453,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                 </div>
               )}
 
-              {/* Compact Tab Switcher */}
+              {/* Compact Tab Switcher (consistent active dark-slate indicator across all 3 tabs) */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
                 <button
                   className={`btn btn-sm ${tab === 'map' ? 'btn-dark' : 'btn-outline'}`}
@@ -467,85 +468,97 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                   거래함 ({myOffers.filter((o) => o.status === 'pending' || o.status === 'agreed').length})
                 </button>
                 <button
-                  className={`btn btn-sm ${tab === 'route' ? 'btn-agree' : 'btn-outline'}`}
+                  className={`btn btn-sm ${tab === 'route' ? 'btn-dark' : 'btn-outline'}`}
                   onClick={() => setTab('route')}
                 >
                   경로·통행표
                 </button>
               </div>
 
-              {/* Interactive Mini Transit Map */}
-              <div className="card" style={{ padding: 6 }}>
-                <TransitBoardCanvas
-                  board={pub}
-                  compact
-                  highlightTrainId={myTrain.id}
-                  selectedEdgeId={selectedEdge?.id ?? null}
-                  draftRouteEdgeIds={myTrain.draft.routeEdgeIds}
-                  buildableEdgeIds={me.canEditRouteAndBuild ? buildableEdges : undefined}
-                  selectedBuildEdgeId={
-                    myTrain.draft.buildChoice.kind === 'build'
-                      ? myTrain.draft.buildChoice.edgeId
-                      : null
-                  }
-                  onEdgeClick={handleEdgeTap}
-                  onPostingClick={(posting) => {
-                    soundEngine.playClick();
-                    setSelectedPosting(posting);
-                    setSelectedEdge(pub.map.edges[posting.edgeId] ?? null);
-                  }}
-                />
-              </div>
+              {/* Interactive Mini Transit Map (shown on Map & Route tabs; hidden in Deals tab so inbox is immediately above the fold!) */}
+              {tab !== 'deals' && (
+                <div className="card" style={{ padding: 6 }}>
+                  <TransitBoardCanvas
+                    board={pub}
+                    compact
+                    highlightTrainId={myTrain.id}
+                    selectedEdgeId={selectedEdge?.id ?? null}
+                    draftRouteEdgeIds={myTrain.draft.routeEdgeIds}
+                    buildableEdgeIds={me.canEditRouteAndBuild ? buildableEdges : undefined}
+                    selectedBuildEdgeId={
+                      myTrain.draft.buildChoice.kind === 'build'
+                        ? myTrain.draft.buildChoice.edgeId
+                        : null
+                    }
+                    onEdgeClick={handleEdgeTap}
+                    onPostingClick={(posting) => {
+                      soundEngine.playClick();
+                      setSelectedPosting(posting);
+                      setSelectedEdge(pub.map.edges[posting.edgeId] ?? null);
+                    }}
+                  />
+                </div>
+              )}
 
               {/* TAB 1: MAP INTERACTION & BUILD/MAINTENANCE */}
               {tab === 'map' && (
                 <div style={{ display: 'grid', gap: 10 }}>
                   {/* Clicked Public Posting -> B2-v1.4 [2C 조건에 동의] + Escrow Warning */}
-                  {selectedPosting && selectedPosting.requesterTrainId !== myTrain.id && (
-                    <div className="ticket-card fx-float-in">
-                      <div style={{ fontSize: 12, fontWeight: 800, color: '#64748B' }}>
-                        전광판 공개 요청 · {pub.trains.find((t) => t.id === selectedPosting.requesterTrainId)?.numberLabel}호
+                  {selectedPosting && selectedPosting.requesterTrainId !== myTrain.id && (() => {
+                    const pEdge = pub.map.edges[selectedPosting.edgeId];
+                    const segLabel = pEdge
+                      ? (pEdge.bridgeName ?? `${pub.map.stations[pEdge.from]?.code ?? ''}–${pub.map.stations[pEdge.to]?.code ?? ''} 선로`)
+                      : '개인 선로';
+                    return (
+                      <div className="ticket-card fx-float-in">
+                        <div style={{ fontSize: 12, fontWeight: 800, color: '#64748B' }}>
+                          전광판 공개 요청 · {pub.trains.find((t) => t.id === selectedPosting.requesterTrainId)?.numberLabel}호
+                        </div>
+                        <div style={{ fontSize: 16, fontWeight: 900, marginTop: 4 }}>
+                          {segLabel} 사용 ·{' '}
+                          <span style={{ color: '#047857' }}>{selectedPosting.price}C</span>
+                        </div>
+                        <div
+                          style={{
+                            marginTop: 8,
+                            padding: '7px 10px',
+                            borderRadius: 8,
+                            background: '#1E293B',
+                            color: '#FDE68A',
+                            fontSize: 12,
+                            fontWeight: 700,
+                            textAlign: 'center',
+                          }}
+                        >
+                          <TicketIcon size={13} color="#FDE68A" /> {selectedPosting.price}C 예약 · 통행표는 마감 때 공개
+                        </div>
+                        <button
+                          className="btn btn-agree"
+                          style={{ width: '100%', marginTop: 10 }}
+                          disabled={!me.canEditOffersAndPass}
+                          onClick={() => {
+                            send('student:agreePublicPosting', { postingId: selectedPosting.id });
+                            setSelectedPosting(null);
+                            setTab('deals');
+                          }}
+                        >
+                          {selectedPosting.price}C 조건에 동의
+                        </button>
                       </div>
-                      <div style={{ fontSize: 16, fontWeight: 900, marginTop: 4 }}>
-                        {pub.map.edges[selectedPosting.edgeId]?.bridgeName ?? '개인 선로'} 사용 ·{' '}
-                        <span style={{ color: '#047857' }}>{selectedPosting.price}C</span>
-                      </div>
-                      <div
-                        style={{
-                          marginTop: 8,
-                          padding: '7px 10px',
-                          borderRadius: 8,
-                          background: '#1E293B',
-                          color: '#FDE68A',
-                          fontSize: 12,
-                          fontWeight: 700,
-                          textAlign: 'center',
-                        }}
-                      >
-                        <TicketIcon size={13} color="#FDE68A" /> {selectedPosting.price}C 예약 · 통행표는 마감 때 공개
-                      </div>
-                      <button
-                        className="btn btn-agree"
-                        style={{ width: '100%', marginTop: 10 }}
-                        disabled={!me.canEditOffersAndPass}
-                        onClick={() => {
-                          send('student:agreePublicPosting', { postingId: selectedPosting.id });
-                          setSelectedPosting(null);
-                          setTab('deals');
-                        }}
-                      >
-                        {selectedPosting.price}C 조건에 동의
-                      </button>
-                    </div>
-                  )}
+                    );
+                  })()}
 
                   {/* Clicked Private Rail -> Post Public Request or Send 1:1 Offer */}
-                  {selectedEdge && selectedEdge.kind === 'private' && selectedEdge.ownerTrainId && (
+                  {selectedEdge && selectedEdge.kind === 'private' && selectedEdge.ownerTrainId && (() => {
+                    const segCode = `${pub.map.stations[selectedEdge.from]?.code ?? ''}–${pub.map.stations[selectedEdge.to]?.code ?? ''}`;
+                    const railTitle = selectedEdge.bridgeName
+                      ? `${selectedEdge.bridgeName} (${segCode})`
+                      : `${segCode} 개인 선로`;
+                    return (
                     <div className="ticket-card fx-float-in">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <strong>
-                          {selectedEdge.bridgeName ?? '개인 선로'} (
-                          {pub.trains.find((t) => t.id === selectedEdge.ownerTrainId)?.numberLabel}호 소유)
+                          {railTitle} · {pub.trains.find((t) => t.id === selectedEdge.ownerTrainId)?.numberLabel}호 소유
                         </strong>
                         <button
                           className="btn btn-sm btn-outline"
@@ -657,7 +670,8 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                         </div>
                       )}
                     </div>
-                  )}
+                    );
+                  })()}
 
                   {/* Clicked Candidate Edge -> Build Reservation (Driver Role) */}
                   {selectedEdge && selectedEdge.kind === 'candidate' && (
@@ -753,7 +767,10 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                                 }}
                               >
                                 <div style={{ fontSize: 13 }}>
-                                  <strong>{req?.numberLabel}호</strong> · {edge?.bridgeName ?? '개인 선로'} ({p.price}C)
+                                  <strong>{req?.numberLabel}호</strong> ·{' '}
+                                  {edge?.bridgeName ??
+                                    `${pub.map.stations[edge?.from ?? '']?.code ?? ''}–${pub.map.stations[edge?.to ?? '']?.code ?? ''} 선로`}{' '}
+                                  ({p.price}C)
                                 </div>
                                 {canAgree && (
                                   <button
@@ -836,15 +853,16 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                                   </button>
                                 </div>
                               )}
-                              {(o.status === 'pending' || o.status === 'agreed') && me.canEditOffersAndPass && (
-                                <button
-                                  className="btn btn-sm btn-outline"
-                                  style={{ marginTop: 6, fontSize: 11.5, padding: '4px 8px' }}
-                                  onClick={() => send('student:respondOffer', { offerId: o.id, decision: 'withdraw' })}
-                                >
-                                  조건 철회
-                                </button>
-                              )}
+                              {((o.status === 'pending' && !isIncoming) || o.status === 'agreed') &&
+                                me.canEditOffersAndPass && (
+                                  <button
+                                    className="btn btn-sm btn-outline"
+                                    style={{ marginTop: 6, fontSize: 11.5, padding: '4px 8px' }}
+                                    onClick={() => send('student:respondOffer', { offerId: o.id, decision: 'withdraw' })}
+                                  >
+                                    조건 철회
+                                  </button>
+                                )}
                             </div>
                           );
                         })}
@@ -1016,85 +1034,97 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
 
           {/* PHASE 4: PRIVATE PERFORATED SETTLEMENT RECEIPT (B2-v1.4) */}
           {pub.phase === 'RESOLVE' && myReceipt && myTrain && (
-            <div className="ticket-card fx-float-in">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <strong style={{ fontSize: 17 }}>{myTrain.numberLabel}호 운행 영수증 (비공개)</strong>
-                <span className="badge badge-dark">R{myReceipt.round} 정산</span>
-              </div>
-              <hr className="ticket-divider" />
+            <div style={{ display: 'grid', gap: 12 }}>
+              <div className="ticket-card fx-float-in">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <strong style={{ fontSize: 17 }}>{myTrain.numberLabel}호 운행 영수증 (비공개)</strong>
+                  <span className="badge badge-dark">R{myReceipt.round} 정산</span>
+                </div>
+                <hr className="ticket-divider" />
 
-              <div style={{ display: 'grid', gap: 7, fontSize: 13.5 }}>
-                <div><strong>선로:</strong> {myReceipt.buildSummary}</div>
-                <div><strong>운행:</strong> {myReceipt.movementSummary}</div>
-                {myReceipt.stoppedReason && (
-                  <div style={{ color: '#BE123C', fontWeight: 700 }}>
-                    ✕ 멈춘 이유: {myReceipt.stoppedReason}
+                <div style={{ display: 'grid', gap: 7, fontSize: 13.5 }}>
+                  <div>
+                    <strong>선로 행동:</strong> {myReceipt.buildSummary.replace(/^선로\s+/, '')}
                   </div>
-                )}
-                {myReceipt.delivered && (
-                  <div style={{ color: '#047857', fontWeight: 900, fontSize: 15 }}>
-                    ★ 목적지 배송 완료! (+4점)
-                  </div>
-                )}
-              </div>
-
-              {myReceipt.tollTransactions.length > 0 && (
-                <>
-                  <hr className="ticket-divider" />
-                  <div style={{ fontSize: 12, fontWeight: 800, color: '#64748B', marginBottom: 4 }}>
-                    비공개 크레딧 정산 (당사자 폰에만 표시)
-                  </div>
-                  {myReceipt.tollTransactions.map((tx, i) => (
-                    <div
-                      key={i}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        fontSize: 13.5,
-                        fontWeight: 800,
-                        padding: '4px 0',
-                        color:
-                          tx.direction === 'paid'
-                            ? '#BE123C'
-                            : tx.direction === 'received'
-                              ? '#047857'
-                              : '#475569',
-                      }}
-                    >
-                      <span>{tx.counterpartyLabel} · {tx.reason}</span>
-                      <span className="mono">
-                        {tx.direction === 'paid'
-                          ? `통행료 −${tx.amount}C`
-                          : tx.direction === 'received'
-                            ? `통행료 +${tx.amount}C`
-                            : `반환 ${tx.amount}C`}
-                      </span>
+                  <div><strong>운행 결과:</strong> {myReceipt.movementSummary}</div>
+                  {myReceipt.stoppedReason && (
+                    <div style={{ color: '#BE123C', fontWeight: 700 }}>
+                      ✕ 멈춘 이유: {myReceipt.stoppedReason}
                     </div>
-                  ))}
-                </>
-              )}
-
-              {myReceipt.passContributionPoints > 0 && (
-                <div style={{ marginTop: 6, color: '#047857', fontWeight: 800, fontSize: 13.5 }}>
-                  +1점 통행 기여 점수 획득!
+                  )}
+                  {myReceipt.delivered && (
+                    <div style={{ color: '#047857', fontWeight: 900, fontSize: 15 }}>
+                      ★ 목적지 배송 완료! (+4점)
+                    </div>
+                  )}
                 </div>
-              )}
-              {myReceipt.passContributionSkippedConsecutive && (
-                <div style={{ marginTop: 6, color: '#64748B', fontSize: 12.5 }}>
-                  ※ 직전 라운드와 같은 상대의 연속 통행으로 이번 턴 기여 +1점은 쉬어요 (통행료는 정상 정산).
-                </div>
-              )}
 
-              {(myReceipt.teacherCreditDelta !== 0 || myReceipt.teacherScoreDelta !== 0) && (
-                <div style={{ marginTop: 6, fontSize: 12.5, color: '#B45309', fontWeight: 700 }}>
-                  교사 조정: 크레딧 {myReceipt.teacherCreditDelta >= 0 ? `+${myReceipt.teacherCreditDelta}C` : `${myReceipt.teacherCreditDelta}C`} / 점수 {myReceipt.teacherScoreDelta >= 0 ? `+${myReceipt.teacherScoreDelta}점` : `${myReceipt.teacherScoreDelta}점`}
-                </div>
-              )}
+                {myReceipt.tollTransactions.length > 0 && (
+                  <>
+                    <hr className="ticket-divider" />
+                    <div style={{ fontSize: 12, fontWeight: 800, color: '#64748B', marginBottom: 4 }}>
+                      비공개 크레딧 정산 (당사자 폰에만 표시)
+                    </div>
+                    {myReceipt.tollTransactions.map((tx, i) => (
+                      <div
+                        key={i}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          fontSize: 13.5,
+                          fontWeight: 800,
+                          padding: '4px 0',
+                          color:
+                            tx.direction === 'paid'
+                              ? '#BE123C'
+                              : tx.direction === 'received'
+                                ? '#047857'
+                                : '#475569',
+                        }}
+                      >
+                        <span>{tx.counterpartyLabel} · {tx.reason}</span>
+                        <span className="mono">
+                          {tx.direction === 'paid'
+                            ? `통행료 −${tx.amount}C`
+                            : tx.direction === 'received'
+                              ? `통행료 +${tx.amount}C`
+                              : `반환 ${tx.amount}C`}
+                        </span>
+                      </div>
+                    ))}
+                  </>
+                )}
 
-              <hr className="ticket-divider" />
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 900, fontSize: 15 }}>
-                <span>정산 후 잔액: <span className="mono" style={{ color: '#047857' }}>{myReceipt.walletAfter}C</span></span>
-                <span>누적 점수: <span className="mono">{myReceipt.scoreAfter}점</span></span>
+                {myReceipt.passContributionPoints > 0 && (
+                  <div style={{ marginTop: 6, color: '#047857', fontWeight: 800, fontSize: 13.5 }}>
+                    +1점 통행 기여 점수 획득!
+                  </div>
+                )}
+                {myReceipt.passContributionSkippedConsecutive && (
+                  <div style={{ marginTop: 6, color: '#64748B', fontSize: 12.5 }}>
+                    ※ 직전 라운드와 같은 상대의 연속 통행으로 이번 턴 기여 +1점은 쉬어요 (통행료는 정상 정산).
+                  </div>
+                )}
+
+                {(myReceipt.teacherCreditDelta !== 0 || myReceipt.teacherScoreDelta !== 0) && (
+                  <div style={{ marginTop: 6, fontSize: 12.5, color: '#B45309', fontWeight: 700 }}>
+                    교사 조정: 크레딧 {myReceipt.teacherCreditDelta >= 0 ? `+${myReceipt.teacherCreditDelta}C` : `${myReceipt.teacherCreditDelta}C`} / 점수 {myReceipt.teacherScoreDelta >= 0 ? `+${myReceipt.teacherScoreDelta}점` : `${myReceipt.teacherScoreDelta}점`}
+                  </div>
+                )}
+
+                <hr className="ticket-divider" />
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 900, fontSize: 15 }}>
+                  <span>정산 후 잔액: <span className="mono" style={{ color: '#047857' }}>{myReceipt.walletAfter}C</span></span>
+                  <span>누적 점수: <span className="mono">{myReceipt.scoreAfter}점</span></span>
+                </div>
+              </div>
+
+              {/* Round movement mini-map right beneath receipt so student sees where trains ended up */}
+              <div className="card" style={{ padding: 8 }}>
+                <div style={{ fontSize: 12, fontWeight: 800, color: '#475569', padding: '0 4px 6px' }}>
+                  이번 라운드 전체 운행 결과 지도
+                </div>
+                <TransitBoardCanvas board={pub} compact highlightTrainId={myTrain.id} />
               </div>
             </div>
           )}
@@ -1125,11 +1155,22 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
             justifyContent: 'space-between',
             alignItems: 'center',
             fontSize: 11.5,
-            color: '#64748B',
+            color: '#475569',
             background: '#FFFFFF',
           }}
         >
-          <span>{connected ? '● 실시간 연결됨' : '○ 재연결 중...'}</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
+            <span
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: 99,
+                background: connected ? '#10B981' : '#F59E0B',
+                display: 'inline-block',
+              }}
+            />
+            {connected ? '실시간 연결됨' : '재연결 중...'}
+          </span>
           <button
             onClick={onExit}
             style={{ border: 'none', background: 'transparent', color: '#64748B', fontWeight: 700 }}

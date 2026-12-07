@@ -238,19 +238,19 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
               {/* Fountain Icon in Center of Plaza */}
               <circle
                 cx={px + pw / 2}
-                cy={py + ph / 2 - 4}
-                r={compact ? 11 : 14}
+                cy={py + ph / 2 - 9}
+                r={compact ? 10 : 13}
                 fill="#E0F2FE"
                 stroke="#0284C7"
                 strokeWidth={1.8}
               />
-              <circle cx={px + pw / 2} cy={py + ph / 2 - 4} r={compact ? 5 : 6.5} fill="#7DD3FC" />
+              <circle cx={px + pw / 2} cy={py + ph / 2 - 9} r={compact ? 4.5 : 6} fill="#7DD3FC" />
               {/* Progress or Surround Badge */}
               {isSurrounded ? (
                 <g>
                   <rect
                     x={px - 6}
-                    y={py + ph - 16}
+                    y={py + ph - 24}
                     width={pw + 12}
                     height={19}
                     rx={9.5}
@@ -260,7 +260,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                   />
                   <text
                     x={px + pw / 2}
-                    y={py + ph - 3}
+                    y={py + ph - 11}
                     textAnchor="middle"
                     fontSize={compact ? 9 : 10}
                     fontWeight={800}
@@ -276,7 +276,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
               ) : (
                 <text
                   x={px + pw / 2}
-                  y={py + ph - 4}
+                  y={py + ph - 11}
                   textAnchor="middle"
                   fontSize={compact ? 9 : 10}
                   fontWeight={700}
@@ -508,41 +508,52 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                 </g>
               )}
 
-              {/* Public Posting Callout Tag (voluntarily broadcast by players) */}
-              {!isSelectedBuild && (postingsByEdge.get(edge.id)?.length ?? 0) > 0 && (
-                <g
-                  transform={`translate(${mx + (isHoriz ? 0 : 28)}, ${my + (edge.isBridge ? 36 : isHoriz ? -18 : 0)})`}
-                  onClick={(ev) => {
-                    ev.stopPropagation();
-                    const first = postingsByEdge.get(edge.id)?.[0];
-                    if (first) onPostingClick?.(first);
-                  }}
-                  style={{ cursor: onPostingClick ? 'pointer' : 'default' }}
-                >
-                  <rect
-                    x={-38}
-                    y={-10}
-                    width={76}
-                    height={20}
-                    rx={10}
-                    fill="#FEF3C7"
-                    stroke="#D97706"
-                    strokeWidth={1.6}
-                    filter="url(#tokenShadow)"
-                  />
-                  <text y={3.5} textAnchor="middle" fontSize={9.5} fontWeight={800} fill="#78350F">
-                    공개 요청 {postingsByEdge.get(edge.id)![0].price}C
-                    {(postingsByEdge.get(edge.id)?.length ?? 0) > 1
-                      ? ` +${postingsByEdge.get(edge.id)!.length - 1}`
-                      : ''}
-                  </text>
-                </g>
-              )}
+              {/* Public Posting Callout Tag (shown ONLY during active negotiation/finalize, never cluttering RESOLVE!) */}
+              {phase !== 'RESOLVE' &&
+                !isSelectedBuild &&
+                (postingsByEdge.get(edge.id)?.length ?? 0) > 0 && (
+                  <g
+                    transform={`translate(${
+                      mx + (edge.isBridge ? (compact ? -14 : 0) : isHoriz ? 0 : 32)
+                    }, ${my + (edge.isBridge ? (compact ? -45 : -48) : isHoriz ? -20 : 0)})`}
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      const first = postingsByEdge.get(edge.id)?.[0];
+                      if (first) onPostingClick?.(first);
+                    }}
+                    style={{ cursor: onPostingClick ? 'pointer' : 'default' }}
+                  >
+                    <rect
+                      x={compact ? -30 : -39}
+                      y={-10}
+                      width={compact ? 60 : 78}
+                      height={20}
+                      rx={10}
+                      fill="#FEF3C7"
+                      stroke="#D97706"
+                      strokeWidth={1.6}
+                      filter="url(#tokenShadow)"
+                    />
+                    <text
+                      y={3.5}
+                      textAnchor="middle"
+                      fontSize={compact ? 8.8 : 9.5}
+                      fontWeight={800}
+                      fill="#78350F"
+                    >
+                      {compact ? '요청 ' : '공개 요청 '}
+                      {postingsByEdge.get(edge.id)![0].price}C
+                      {(postingsByEdge.get(edge.id)?.length ?? 0) > 1
+                        ? ` +${postingsByEdge.get(edge.id)!.length - 1}`
+                        : ''}
+                    </text>
+                  </g>
+                )}
             </g>
           );
         })}
 
-        {/* 5. RESOLVE PHASE: TRAIN MOTION TRAILS & PER-TRAIN PASS/STOP BADGES */}
+        {/* 5. RESOLVE PHASE: TRAIN MOTION TRAILS & BLOCKED MARKERS (BELOW TOKENS) */}
         {phase === 'RESOLVE' && lastResolution && (
           <g>
             {lastResolution.movements.map((mov) => {
@@ -553,112 +564,48 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                   {mov.steps.map((step, sIdx) => {
                     const p1 = posOf(step.fromStationId);
                     const p2 = posOf(step.toStationId);
-                    const mx = (p1.x + p2.x) / 2;
-                    const my = (p1.y + p2.y) / 2;
-                    const offsetY = (sIdx % 2 === 0 ? -1 : 1) * 20;
 
                     if (step.outcome === 'blocked') {
-                      // Draw crisp red stop bar & per-train `09 ✕ 대기` tag!
-                      const bx = p1.x + (p2.x - p1.x) * 0.25;
-                      const by = p1.y + (p2.y - p1.y) * 0.25;
+                      const bx = p1.x + (p2.x - p1.x) * 0.38;
+                      const by = p1.y + (p2.y - p1.y) * 0.38;
                       return (
                         <g key={`blk_${mov.trainId}_${sIdx}`}>
                           <line
-                            x1={bx - 8}
-                            y1={by - 8}
-                            x2={bx + 8}
-                            y2={by + 8}
+                            x1={bx - 7}
+                            y1={by - 7}
+                            x2={bx + 7}
+                            y2={by + 7}
                             stroke="#E11D48"
                             strokeWidth={3.5}
                             strokeLinecap="round"
                           />
                           <line
-                            x1={bx + 8}
-                            y1={by - 8}
-                            x2={bx - 8}
-                            y2={by + 8}
+                            x1={bx + 7}
+                            y1={by - 7}
+                            x2={bx - 7}
+                            y2={by + 7}
                             stroke="#E11D48"
                             strokeWidth={3.5}
                             strokeLinecap="round"
                           />
-                          <g transform={`translate(${bx}, ${by + 20})`}>
-                            <rect
-                              x={-32}
-                              y={-10}
-                              width={64}
-                              height={20}
-                              rx={10}
-                              fill="#E11D48"
-                              stroke="#FFFFFF"
-                              strokeWidth={1.5}
-                              filter="url(#tokenShadow)"
-                            />
-                            <text y={3.5} textAnchor="middle" fontSize={10} fontWeight={800} fill="#FFFFFF">
-                              {step.badgeText ?? `${train.numberLabel} ✕ 대기`}
-                            </text>
-                          </g>
                         </g>
                       );
                     }
 
                     return (
-                      <g key={`st_${mov.trainId}_${sIdx}`}>
-                        {/* Sleek colored motion trail */}
-                        <line
-                          x1={p1.x}
-                          y1={p1.y}
-                          x2={p2.x}
-                          y2={p2.y}
-                          stroke={train.color}
-                          strokeWidth={4}
-                          strokeDasharray="8 5"
-                          opacity={0.75}
-                        />
-                        {/* Per-train `07 ✓ 통과` or `07 ✓ 무료` tag on other-owned crossings */}
-                        {(step.outcome === 'pass_ok' || step.outcome === 'plaza_free_ok') && (
-                          <g transform={`translate(${mx}, ${my + offsetY})`}>
-                            <rect
-                              x={-32}
-                              y={-10}
-                              width={64}
-                              height={20}
-                              rx={10}
-                              fill="#047857"
-                              stroke="#FFFFFF"
-                              strokeWidth={1.5}
-                              filter="url(#tokenShadow)"
-                            />
-                            <text y={3.5} textAnchor="middle" fontSize={10} fontWeight={800} fill="#FFFFFF">
-                              {step.badgeText ?? `${train.numberLabel} ✓ 통과`}
-                            </text>
-                          </g>
-                        )}
-                      </g>
+                      <line
+                        key={`st_${mov.trainId}_${sIdx}`}
+                        x1={p1.x}
+                        y1={p1.y}
+                        x2={p2.x}
+                        y2={p2.y}
+                        stroke={train.color}
+                        strokeWidth={4}
+                        strokeDasharray="8 5"
+                        opacity={0.75}
+                      />
                     );
                   })}
-
-                  {/* Delivery +4점 Golden Ribbon Stamp */}
-                  {mov.delivered && mov.deliveredStationId && (() => {
-                    const dp = posOf(mov.deliveredStationId);
-                    return (
-                      <g transform={`translate(${dp.x}, ${dp.y - 26})`}>
-                        <rect
-                          x={-34}
-                          y={-11}
-                          width={68}
-                          height={22}
-                          rx={11}
-                          fill="#F59E0B"
-                          stroke="#FFFFFF"
-                          strokeWidth={1.8}
-                          filter="url(#tokenShadow)"
-                        />
-                        <text y={4} textAnchor="middle" fontSize={10.5} fontWeight={900} fill="#1E293B">
-                          {train.numberLabel}호 +4점!
-                        </text>
-                      </g>
-                    );
-                  })()}
                 </g>
               );
             })}
@@ -683,29 +630,28 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                 />
               )}
               <rect
-                x={x - 9}
-                y={y - 9}
-                width={18}
-                height={18}
+                x={x - 9.5}
+                y={y - 9.5}
+                width={19}
+                height={19}
                 rx={5}
                 fill={isHighlightedDest ? '#FEF3C7' : '#FFFFFF'}
                 stroke={isHighlightedDest ? '#D97706' : '#334155'}
                 strokeWidth={isHighlightedDest ? 2.6 : 2}
               />
-              {!st.name && !compact && (
-                <text
-                  x={x}
-                  y={y + 3.2}
-                  textAnchor="middle"
-                  fontSize={7.8}
-                  fontWeight={700}
-                  fill="#64748B"
-                >
-                  {st.code}
-                </text>
-              )}
+              {/* Always show crisp coordinate code inside station square (including landmarks!) */}
+              <text
+                x={x}
+                y={y + 3.2}
+                textAnchor="middle"
+                fontSize={compact ? 7.2 : 8}
+                fontWeight={800}
+                fill={st.name ? '#1E293B' : '#64748B'}
+              >
+                {st.code}
+              </text>
               {st.name && (
-                <g transform={`translate(${x}, ${y + 20})`}>
+                <g transform={`translate(${x}, ${y + 21})`}>
                   <rect
                     x={-Math.max(24, st.name.length * 6.5)}
                     y={-9}
@@ -773,6 +719,96 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
             );
           });
         })}
+
+        {/* 8. TOP-MOST RESOLVE OVERLAYS (✓ 통과 / ✕ 대기 / +4점!) — zero overlap with trails, bridges, or plazas */}
+        {phase === 'RESOLVE' && lastResolution && (
+          <g>
+            {lastResolution.movements.map((mov) => {
+              const train = trainById.get(mov.trainId);
+              if (!train) return null;
+              return (
+                <g key={`res_badges_${mov.trainId}`}>
+                  {mov.steps.map((step, sIdx) => {
+                    const p1 = posOf(step.fromStationId);
+                    const p2 = posOf(step.toStationId);
+                    const mx = (p1.x + p2.x) / 2;
+                    const my = (p1.y + p2.y) / 2;
+                    const edgeObj = map.edges[step.edgeId];
+                    const isBridge = Boolean(edgeObj?.isBridge);
+                    // On bridges, place cleanly above the bridge name banner (-47); on normal rails, place cleanly below the rail (+22)
+                    const badgeY = isBridge ? my - 47 : my + 22;
+
+                    if (step.outcome === 'blocked') {
+                      return (
+                        <g key={`blk_b_${mov.trainId}_${sIdx}`} transform={`translate(${mx}, ${badgeY})`}>
+                          <rect
+                            x={-33}
+                            y={-10}
+                            width={66}
+                            height={20}
+                            rx={10}
+                            fill="#E11D48"
+                            stroke="#FFFFFF"
+                            strokeWidth={1.6}
+                            filter="url(#tokenShadow)"
+                          />
+                          <text y={3.5} textAnchor="middle" fontSize={10} fontWeight={800} fill="#FFFFFF">
+                            {step.badgeText ?? `${train.numberLabel} ✕ 대기`}
+                          </text>
+                        </g>
+                      );
+                    }
+
+                    if (step.outcome === 'pass_ok' || step.outcome === 'plaza_free_ok') {
+                      return (
+                        <g key={`ok_b_${mov.trainId}_${sIdx}`} transform={`translate(${mx}, ${badgeY})`}>
+                          <rect
+                            x={-33}
+                            y={-10}
+                            width={66}
+                            height={20}
+                            rx={10}
+                            fill="#047857"
+                            stroke="#FFFFFF"
+                            strokeWidth={1.6}
+                            filter="url(#tokenShadow)"
+                          />
+                          <text y={3.5} textAnchor="middle" fontSize={10} fontWeight={800} fill="#FFFFFF">
+                            {step.badgeText ?? `${train.numberLabel} ✓ 통과`}
+                          </text>
+                        </g>
+                      );
+                    }
+                    return null;
+                  })}
+
+                  {/* Delivery +4점 Golden Ribbon Stamp — rendered last so nothing ever crosses over it */}
+                  {mov.delivered && mov.deliveredStationId && (() => {
+                    const dp = posOf(mov.deliveredStationId);
+                    return (
+                      <g transform={`translate(${dp.x}, ${dp.y - 31})`}>
+                        <rect
+                          x={-35}
+                          y={-11}
+                          width={70}
+                          height={22}
+                          rx={11}
+                          fill="#F59E0B"
+                          stroke="#1E293B"
+                          strokeWidth={1.6}
+                          filter="url(#tokenShadow)"
+                        />
+                        <text y={4} textAnchor="middle" fontSize={10.5} fontWeight={900} fill="#1E293B">
+                          {train.numberLabel}호 +4점!
+                        </text>
+                      </g>
+                    );
+                  })()}
+                </g>
+              );
+            })}
+          </g>
+        )}
       </svg>
     </div>
   );

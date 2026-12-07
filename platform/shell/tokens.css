@@ -82,6 +82,8 @@ body,
   font-family: var(--font-sans);
   background: var(--bg-stage);
   color: var(--ink-primary);
+  word-break: keep-all;
+  overflow-wrap: break-word;
   -webkit-font-smoothing: antialiased;
 }
 

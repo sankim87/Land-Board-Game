@@ -6,7 +6,6 @@ import { TransitBoardCanvas } from '../board/TransitBoardCanvas.js';
 import {
   BookIcon,
   ClockIcon,
-  CoinIcon,
   SoundIcon,
   TrainIcon,
 } from '../icons/GameIcons.js';
@@ -128,6 +127,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
             <button
               className="btn btn-sm btn-outline"
               style={{ background: 'rgba(255,255,255,0.08)', color: '#FFF', borderColor: 'rgba(255,255,255,0.28)' }}
+              aria-label="소리 켜기/끄기"
               onClick={() => {
                 const next = !muted;
                 soundEngine.setMuted(next);
@@ -354,7 +354,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                   <h3 style={{ margin: 0, fontSize: 16, fontWeight: 900 }}>
                     열차 운영 · 크레딧 / 벌점 즉시 조정
                   </h3>
-                  <CoinIcon size={20} />
+                  <span className="badge badge-slate">{view.trainOps.length}대</span>
                 </div>
 
                 <input
@@ -365,7 +365,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                   onChange={(e) => setAdjustReason(e.target.value)}
                 />
 
-                <div style={{ display: 'grid', gap: 8, maxHeight: 370, overflowY: 'auto' }}>
+                <div style={{ display: 'grid', gap: 8, maxHeight: 480, overflowY: 'auto', paddingRight: 2 }}>
                   {view.trainOps.map((tr) => (
                     <div
                       key={tr.trainId}
@@ -375,7 +375,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                         background: '#FAF8F4',
                         border: '1px solid #E2DCD0',
                         display: 'grid',
-                        gap: 6,
+                        gap: 7,
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -384,21 +384,20 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                           <strong>{tr.numberLabel}호</strong>
                           <span style={{ fontSize: 13, color: '#475569' }}>{tr.displayName}</span>
                         </div>
-                        <div className="mono" style={{ fontSize: 13, fontWeight: 800 }}>
-                          {tr.score}점 · {tr.credits}C
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span style={{ fontSize: 11.5, color: '#64748B', fontWeight: 700 }}>
+                            경로 {tr.hasDraftRoute ? '✓' : '대기'} · 선로 {tr.hasBuildChoice ? '✓' : '-'}
+                          </span>
+                          <span className="mono" style={{ fontSize: 13, fontWeight: 800 }}>
+                            {tr.score}점 · {tr.credits}C
+                          </span>
                         </div>
                       </div>
 
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
-                        <span className={`badge ${tr.hasDraftRoute ? 'badge-green' : 'badge-slate'}`}>
-                          경로 {tr.hasDraftRoute ? '✓' : '대기'}
-                        </span>
-                        <span className={`badge ${tr.hasBuildChoice ? 'badge-green' : 'badge-slate'}`}>
-                          선로 {tr.hasBuildChoice ? '✓' : '-'}
-                        </span>
                         <button
                           className="btn btn-sm btn-outline"
-                          style={{ padding: '4px 8px' }}
+                          style={{ padding: '4px 9px' }}
                           onClick={() =>
                             send('teacher:adjustTrain', {
                               trainId: tr.trainId,
@@ -412,7 +411,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                         </button>
                         <button
                           className="btn btn-sm btn-outline"
-                          style={{ padding: '4px 8px' }}
+                          style={{ padding: '4px 9px' }}
                           onClick={() =>
                             send('teacher:adjustTrain', {
                               trainId: tr.trainId,
@@ -426,7 +425,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                         </button>
                         <button
                           className="btn btn-sm btn-outline"
-                          style={{ padding: '4px 8px', color: '#047857' }}
+                          style={{ padding: '4px 9px', color: '#047857' }}
                           onClick={() =>
                             send('teacher:adjustTrain', {
                               trainId: tr.trainId,
@@ -440,7 +439,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                         </button>
                         <button
                           className="btn btn-sm btn-outline"
-                          style={{ padding: '4px 8px', color: '#E11D48' }}
+                          style={{ padding: '4px 9px', color: '#E11D48' }}
                           onClick={() =>
                             send('teacher:adjustTrain', {
                               trainId: tr.trainId,
@@ -454,7 +453,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                         </button>
                         <button
                           className="btn btn-sm btn-outline"
-                          style={{ padding: '4px 8px', background: tr.partnerTakeoverEnabled ? '#FEF3C7' : '#FFF' }}
+                          style={{ padding: '4px 9px', background: tr.partnerTakeoverEnabled ? '#FEF3C7' : '#FFF' }}
                           onClick={() => send('teacher:toggleTakeover', { trainId: tr.trainId })}
                           title="파트너 오프라인 시 대리 입력 허용"
                         >
@@ -471,7 +470,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                 <h3 style={{ margin: '0 0 8px', fontSize: 15, fontWeight: 900 }}>
                   학생 접속 · 재입장 PIN 목록
                 </h3>
-                <div style={{ display: 'grid', gap: 6, maxHeight: 190, overflowY: 'auto' }}>
+                <div style={{ display: 'grid', gap: 6, maxHeight: 260, overflowY: 'auto' }}>
                   {view.participants.map((p) => (
                     <div
                       key={p.id}
@@ -480,12 +479,23 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                         justifyContent: 'space-between',
                         alignItems: 'center',
                         fontSize: 12.5,
-                        padding: '5px 8px',
+                        padding: '6px 9px',
                         borderRadius: 8,
-                        background: p.connected ? '#F8FAFC' : '#FFF1F2',
+                        background: '#F8FAFC',
+                        border: '1px solid #E2E8F0',
                       }}
                     >
-                      <span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <span
+                          style={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: 99,
+                            background: p.connected || p.isBot ? '#10B981' : '#94A3B8',
+                            display: 'inline-block',
+                          }}
+                          title={p.connected || p.isBot ? '접속 중' : '자리비움'}
+                        />
                         <strong>{p.trainNumber ? `${p.trainNumber}호` : '-'}</strong> {p.name}{' '}
                         <span className="badge badge-slate" style={{ fontSize: 11 }}>
                           {p.role === 'driver' ? '기관사' : p.role === 'stationmaster' ? '역장' : '1인'}

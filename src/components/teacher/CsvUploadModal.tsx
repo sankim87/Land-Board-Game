@@ -45,7 +45,13 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-panel fx-float-in" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal-panel fx-float-in"
+        role="dialog"
+        aria-modal="true"
+        aria-label="교사 CSV 문제팩 설정"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div
           style={{
             padding: '16px 22px',
@@ -78,7 +84,7 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
               1. 기본 탑재 샘플 팩 (원클릭 적용)
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
-              {SAMPLE_CSV_PACKS.map((pack) => (
+              {SAMPLE_CSV_PACKS.map((pack, idx) => (
                 <button
                   key={pack.id}
                   onClick={() => {
@@ -93,7 +99,7 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
                     background: currentPackName === pack.name ? '#ECFDF5' : '#FAF7F0',
                   }}
                 >
-                  <span className="badge badge-green">{pack.badge}</span>
+                  <span className={`badge ${idx === 0 ? 'badge-amber' : 'badge-slate'}`}>{pack.badge}</span>
                   <div style={{ fontWeight: 800, fontSize: 14, marginTop: 6, color: '#1E293B' }}>
                     {pack.name}
                   </div>

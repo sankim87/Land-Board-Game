@@ -193,34 +193,53 @@ export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({ open, onClose })
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-panel fx-float-in" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal-panel fx-float-in"
+        role="dialog"
+        aria-modal="true"
+        aria-label="분기점 1분 규칙 가이드"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Progress Stepper Bar */}
         <div
           style={{
-            padding: '16px 22px',
+            padding: '14px 18px',
             background: '#26323D',
             color: '#FFF',
             display: 'flex',
+            flexWrap: 'wrap',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: 12,
+            gap: 10,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span className="badge badge-amber">단계별 가이드 {step.stepNum} / {STEPS.length}</span>
-            <strong style={{ fontSize: 15 }}>분기점 1분 규칙 투어</strong>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+            <span className="badge badge-amber" style={{ whiteSpace: 'nowrap' }}>
+              단계별 가이드 {step.stepNum} / {STEPS.length}
+            </span>
+            <strong style={{ fontSize: 15, whiteSpace: 'nowrap' }}>분기점 1분 규칙 투어</strong>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
             <button
               className="btn btn-sm btn-outline"
-              style={{ background: autoPlay ? '#F59E0B' : 'transparent', color: autoPlay ? '#1E293B' : '#FFF', borderColor: 'rgba(255,255,255,0.35)' }}
+              style={{
+                background: autoPlay ? '#F59E0B' : 'transparent',
+                color: autoPlay ? '#1E293B' : '#FFF',
+                borderColor: 'rgba(255,255,255,0.35)',
+                whiteSpace: 'nowrap',
+              }}
               onClick={() => setAutoPlay((v) => !v)}
             >
               {autoPlay ? '자동 재생 중' : '자동 넘기기'}
             </button>
             <button
               className="btn btn-sm btn-outline"
-              style={{ background: 'transparent', color: '#FFF', borderColor: 'rgba(255,255,255,0.35)' }}
+              style={{
+                background: 'transparent',
+                color: '#FFF',
+                borderColor: 'rgba(255,255,255,0.35)',
+                whiteSpace: 'nowrap',
+              }}
               onClick={onClose}
             >
               닫기
