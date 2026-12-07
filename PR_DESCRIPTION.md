@@ -1,27 +1,28 @@
-# feat(color-atlas): 규칙·운영 오류 검토 반영 코어 엔진, 3차 검수 SVG/이미지 에셋 및 WebAudio BGM 구현
+## 검토할 장면
+
+이슈 #1의 A2 v1.4와 PR #4의 컬러 아틀라스 레퍼런스를 기준으로 다듬은 보드 시뮬레이터입니다. 첫 화면에서 선샤인이 D4 수도를 점령해 세 칸을 포위한 뒤의 판정을 확인할 수 있습니다. 수도의 짙은 받침은 지형을, 금빛 타일과 태양 인장은 소유 팀을 나타냅니다.
+
+| 교사 전광판 | 학생 조작 |
+| --- | --- |
+| ![교사 전광판에서 마지막 점령 타일과 포위 점수를 확인하는 화면](https://github.com/sankim87/Land-Board-Game/blob/feat/color-atlas-mvp/docs/previews/teacher.png?raw=true) | ![학생이 선택한 타일을 확대하고 출격을 확정하는 화면](https://github.com/sankim87/Land-Board-Game/blob/feat/color-atlas-mvp/docs/previews/student.png?raw=true) |
+
+## 에셋과 화면
+
+- 수도·크리스탈·신전·본부·초원·항구의 투명 WebP 모형 6종. 본부 깃발, 수도의 금관과 석재 받침, 크리스탈 능선까지 실제 타일 크기에 맞춰 실루엣을 분리했습니다. 항구는 심화 모드용 도감 시안입니다.
+- 팀 인장 5종과 행동·표적 아이콘 6종을 같은 도형 언어로 정리했습니다. 보드·버튼·도감이 같은 파일을 읽어 수정 결과가 일치합니다.
+- 로비 키 아트와 우승 키 아트 2종은 에셋 도감에서 확인할 수 있습니다.
+- 교사 화면은 지도·점수·판정 요약에 집중합니다. 학생 조작 화면은 타일 선택, 확대, 기본 행동, 확정 순서로 배치하며 특수 행동은 펼쳐서 선택합니다. 키보드 포커스 및 움직임 감소 설정을 지원합니다.
+
+## 재현
+
+1. 저장소 루트에서 `python -m http.server 4317 -d public` 실행 후 `http://localhost:4317` 접속.
+2. 기본 예시에서 **D4 점령 → 3칸 포위 → 포위 +30점**을 확인. 초기화 후 **수도 포위 장면 보기**로 복귀.
+3. **학생 조작**에서 D3 선택 → 선택 타일 확대 → 점령 확정. **에셋 도감**에서 배너·지형 말·표식을 확인.
+
+## 검증 및 범위
+
+- `npm test` 기존 엔진·CSV 테스트 7개 통과.
+- Chromium 교사 1440×900, 학생 390×844에서 실제 화면 캡처. 1280×720에서 3·4·5팀 전환, 키보드 타일 확정, 로컬 파일 실행, 갤러리 이미지 디코딩 확인.
+- 기존 PR의 규칙 판정 코어, CSV·로컬 전송 모듈, WebAudio BGM·효과음은 유지합니다. 이 화면은 한 기기에서 역할을 전환하는 디자인 초안이며, 별도 기기 동기화·비공개 권한 분리와 실제 교실 투사 검증은 후속 범위입니다.
 
 Refs #1
-
-## 변경 요약
-1. **규칙 및 운영 오류 8건 검토·보완 (`docs/COLOR_ATLAS_RULES_AUDIT.md`)**
-   - 본부 타일 포위 불가침 처리, 해안선 1칸 포위 악용 방지(최소 아군 2칸 접촉), 동시 스냅샷 포위 판정
-   - 방어 코팅/먹물 함정 설치 대상·중복 차감 방지·1라운드 만료 규칙 명확화
-   - 이월 상한(`30`) 선적용 후 크리스탈 `+30` 순환 정수 분할 적용
-   - 랜드마크 노선 연결의 연결 요소(Connected Component)별 점수 합산
-   - 3팀 모드 언더독 수혜 팀 수 스케일링(`1팀`) 및 Phase 3 동시 10초 번개 퀴즈 윈도우 설계
-2. **코어 게임 엔진 및 플랫폼 모듈 구현**
-   - `games/color-atlas/shared/`: `themeTokens.js`(A2 Vivid Paper Atlas + WCAG AA), `hexGrid.js`, `scaling.js`
-   - `games/color-atlas/engine/boardResolver.js`: 점령/충돌/방어/함정/관문/포위/노선/점수 계산 일괄 처리
-   - `platform/csv/quizCsvParser.js`: UTF-8 BOM 및 EUC-KR(CP949) 자동 감지 RFC 4180 파서
-   - `platform/transport/localBroadcastTransport.js`: 교실 로컬 멀티탭 테스트용 BroadcastChannel 어댑터
-   - `games/color-atlas/tests/atlasEngine.test.mjs`: Node 내장 테스트 러너 기반 전체 규칙·엣지 케이스 검증
-3. **비주얼 에셋 생성 및 SVG 3차 시각 검수**
-   - `public/assets/images/`: A2 페이퍼 크래프트 톤의 키 아트(`hero-key-art.png`), 바다 지도 보드판(`atlas-ocean-backdrop.png`), 우승 세리머니 배너(`victory-ceremony-banner.png`)
-   - `public/assets/svg/`: 팀 문양 5종, 지형 아이콘 7종, 액션/상태 아이콘 6종(총 18종) — 1차 생성 → 2차 조형/초원·안개유적·먹물함정·물감폭탄 리디자인 → 3차 동계열 팀 컬러 타일 가독성 검증 → 4차 미니멀 럭셔리 2.5D 입체감(방향성 그라데이션·면 분할 음영·부드러운 접지 그림자) 전면 고도화 완료
-4. **코드 기반 프로시저럴 WebAudio BGM & SFX (`platform/shell/audioEngine.js`)**
-   - 외부 음원 파일 없이 Web Audio API로 페이즈별 6종 다이내믹 BGM(`LOBBY`, `QUIZ`, `STRATEGY`, `REVEAL`, `FEVER_5R`, `VICTORY`) 및 10종 효과음 실시간 합성
-
-## 테스트 방법
-```bash
-npm test
-```
