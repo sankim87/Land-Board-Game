@@ -76,3 +76,52 @@ body[data-screen=teacher] .legend-legal {display:none}
 body[data-screen=teacher] #zoom-map {display:none}
 #zoom-map {min-height:36px}
 button:disabled {opacity:1}
+
+/* Leave the water and pressed tile faces uninterrupted between turns. */
+.stage-wrap {background:#40beb9 url(assets/board/sea.webp) center / cover no-repeat;border:1px solid #bcb49e;border-radius:12px;overflow:hidden}
+.stage-wrap::before {display:none}
+.hud-strip {margin:0;border-radius:0;background:#fffcf2;padding:9px 14px}
+#hex-svg {height:min(72vh,740px)}
+.play-grid {grid-template-columns:minmax(0,3.7fr) minmax(270px,1fr)}
+.view-bar {margin-bottom:10px}
+.view-bar h1 {font-size:22px;letter-spacing:-.045em}
+.stage-legend {min-height:40px;gap:12px;background:#fbf6e8}
+.stage-legend b {font-size:16px;color:#674812}
+.stage-legend [aria-pressed=true] {background:#263544;color:white}
+.hex-tile-group:hover {transform:none;filter:brightness(1.05)}
+.tile-label {display:none}
+.tile-label.fixed,.tile-label.inspect,.all-labels .tile-label {display:block}
+.tile-label rect {fill:#27343a;stroke:#f9e1a6;stroke-width:.55}
+.tile-label text {font:bold 7px system-ui;fill:white}
+.legal-outline,.selected-outline,.anchor-outline,.ping-outline {fill:none;stroke-linejoin:round}
+.legal-outline {stroke:#382e27;stroke-width:1.25;stroke-dasharray:3 2;filter:drop-shadow(0 0 .7px ivory)}
+.selected-outline {stroke:#102c47;stroke-width:2.6;filter:drop-shadow(0 0 1px ivory)}
+.anchor-outline {stroke:#513d29;stroke-width:1.6;filter:drop-shadow(0 0 1px #ffe287)}
+.ping-outline {stroke:#af2347;stroke-width:2;stroke-dasharray:4 2}
+.history summary {cursor:pointer;margin:0;display:list-item}
+.history[open] summary {margin-bottom:10px}
+@media(max-width:850px){
+  .play-grid {grid-template-columns:1fr}
+  #hex-svg {height:min(49vh,420px)}
+  .stage-legend {gap:6px 9px}
+  .stage-legend .btn {min-height:36px}
+}
+/* Print-style scoring leaves one uninterrupted line for each team name. */
+.team-row {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
+  gap:2px 6px;padding:9px 10px;margin-bottom:0;border:0;border-bottom:1px solid #e3dac8;
+  border-left:3px solid var(--team);border-radius:0;background:transparent!important;text-align:left
+}
+.team-row.selected {background:#faf3df!important;border-color:#dccda9;border-left-color:var(--team)}
+.team-row:last-child {border-bottom:0}
+.team-left {gap:6px;white-space:nowrap}
+.team-icon {background:transparent}
+.score-total {font-size:23px;line-height:1;letter-spacing:-.045em}
+.score-total span {font-size:12px;margin-left:2px}
+.score-detail {grid-column:1/-1;padding-left:31px;color:#4b585e;font-size:11px;font-weight:550}
+#hud-summary {word-break:keep-all;text-wrap:balance;line-height:1.5}
+.card {box-shadow:0 2px 0 #dfd6c5;border-radius:10px}
+@media(max-width:850px){
+  .stage-legend {justify-content:flex-start}
+  body[data-screen=student] .view-bar {justify-content:flex-end}
+}

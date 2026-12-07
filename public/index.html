@@ -410,7 +410,7 @@
 <main>
   <!-- TAB 1: PLAYABLE 2.5D BOARD -->
   <section id="tab-play" class="panel active">
-    <div class="view-bar"><div><h1>컬러 아틀라스</h1><p>전략 배치 · 보드 시뮬레이터</p></div>
+    <div class="view-bar"><h1>영토 지도</h1>
   <div class="mode-switch" aria-label="화면 전환"><button data-screen="teacher">교사 전광판</button><button data-screen="student">학생 조작</button></div></div>
   <div class="play-grid">
       <div class="stage-wrap">
@@ -428,7 +428,7 @@
           </div>
         </div>
         <svg id="hex-svg" viewBox="-222 -205 444 410" aria-label="컬러 아틀라스 육각 지도"></svg>
-        <div class="stage-legend"><button type="button" id="zoom-map" class="btn btn-ivory">중앙 확대</button><span class="legend-legal"><i></i> 출격 가능</span><span><i class="last"></i> 마지막 점령</span></div>
+        <div class="stage-legend"><button type="button" id="zoom-map" class="btn btn-ivory">중앙 확대</button><button type="button" id="coords" class="btn btn-ivory" aria-pressed="false">좌표 표시</button><span class="legend-legal"><i></i> 출격 가능</span><span><i class="last"></i> 마지막 점령</span><span id="flip-legend"><b aria-hidden="true">◇</b> 포위로 바뀐 칸</span></div>
       </div>
 
       <aside class="sidebar"><div class="card"><h3 class="card-title">이번 판정</h3><p id="hud-summary" aria-live="polite"></p><button id="reference-scene" class="btn btn-ivory">수도 포위 장면 보기</button></div>
@@ -447,10 +447,9 @@
           </div>
         </div>
 
-        <div class="card">
-          <h3 class="card-title"><span>리빌 &amp; 판정 로그</span><span class="card-kicker">LIVE</span></h3>
+        <details class="card history"><summary class="card-title">판정 기록</summary>
           <div id="event-log" class="log-box"></div>
-        </div>
+        </details>
       </aside>
     </div>
   </section>
@@ -505,6 +504,7 @@
   </section>
 </main>
 
+<script src="board-art.js"></script>
 <script>
 const SVG_NAMES = ["action-capture.svg", "action-express.svg", "action-ink-trap.svg", "action-paint-bomb.svg", "action-shield.svg", "icon-target-ping.svg", "team-cobalt.svg", "team-coral.svg", "team-emerald.svg", "team-gold.svg", "team-violet.svg", "terrain-base.svg", "terrain-capital.svg", "terrain-crystal.svg", "terrain-fog-ruins.svg", "terrain-harbor.svg", "terrain-landmark.svg", "terrain-meadow.svg"];
 function assetIcon(name) {
@@ -858,16 +858,10 @@ function hexDist(a, b) {
 }
 function hexToPixel(q, r, size) {
   const x = size * (Math.sqrt(3) * q + (Math.sqrt(3) / 2) * r);
-  const y = size * (1.46 * r); // Subtle 2.5D isometric foreshortening
-  return [x, y];
+  return [x, size * 1.5 * BOARD_TILT * r];
 }
-function hexPoints(cx, cy, size, yScale = 0.96) {
-  const pts = [];
-  for (let i = 0; i < 6; i++) {
-    const ang = (Math.PI / 180) * (60 * i - 30);
-    pts.push(`${(cx + size * Math.cos(ang)).toFixed(1)},${(cy + size * Math.sin(ang) * yScale).toFixed(1)}`);
-  }
-  return pts.join(' ');
+function hexPoints(cx, cy, size) {
+  return pointsText(hexVertices(cx, cy, size));
 }
 
 function initBoard(studentCount) {
@@ -885,6 +879,7 @@ function initBoard(studentCount) {
   state.encircleBonuses = {};
   state.teams.forEach(t => state.encircleBonuses[t.id] = 0);
   state.anchorKey = null;
+  state.flippedKeys = new Set();
   state.pingKey = null;
   state.logs = [];
 
@@ -961,6 +956,7 @@ function checkEncirclement(teamId, anchorKey) {
       comp.forEach(t => { t.ownerTeamId = teamId; flippedAll.push(t); });
     }
   }
+  state.flippedKeys = new Set(flippedAll.map(tile => tile.key));
   if (flippedAll.length > 0) {
     const bonus = flippedAll.length * 10;
     state.encircleBonuses[teamId] = (state.encircleBonuses[teamId] || 0) + bonus;
@@ -1089,114 +1085,45 @@ function handleTileClick(key) {
 
 function renderBoard() {
   const svg = document.getElementById('hex-svg');
+  document.getElementById('flip-legend').hidden = !state.flippedKeys.size;
   const closeUp = screenMode === 'student' && zoomed;
   const centre = state.tiles.get(draftKey || '0,0');
   const R = state.studentCount <= 19 ? 3 : 4;
   const size = R === 3 ? 34 : 26.5;
   const [focusX,focusY] = hexToPixel(centre.q,centre.r,size);
-  svg.setAttribute('viewBox', closeUp ? [focusX-126,focusY-102,252,204].join(' ') : '-222 -205 444 410');
+  svg.setAttribute('viewBox', closeUp ? [focusX-126,focusY-94,252,188].join(' ') : '-231 -163 462 348');
   document.getElementById('zoom-map').textContent = closeUp ? '전체 지도' : draftKey ? '선택 타일 확대' : '중앙 확대';
-  const depth = R === 3 ? 6.5 : 5;
   const legal = getLegalTargets(state.selectedTeamId, state.selectedAction === 'EXPRESS' || state.selectedAction === 'BOMB');
-
-  // Painter's order (top-to-bottom by r) so 2.5D extruded tile skirts overlap naturally
   const sortedTiles = [...state.tiles.values()].sort((a, b) => a.r - b.r || a.q - b.q);
-
-  let defs = `<defs>
-    <filter id="island-shadow" x="-15%" y="-15%" width="130%" height="135%">
-      <feDropShadow dx="0" dy="9" stdDeviation="7" flood-color="#0C4A6E" flood-opacity="0.34"/>
-    </filter>
-    <linearGradient id="neutral-top" x1="15%" y1="5%" x2="85%" y2="95%">
-      <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="60%" stop-color="#FAF7F0"/>
-      <stop offset="100%" stop-color="#EFE8DA"/>
-    </linearGradient>
-    <linearGradient id="top-sheen" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.32"/>
-      <stop offset="55%" stop-color="#FFFFFF" stop-opacity="0"/>
-      <stop offset="100%" stop-color="#0F172A" stop-opacity="0.1"/>
-    </linearGradient>`;
-  for (const t of TEAMS_META) {
-    defs += `<linearGradient id="grad-${t.id}" x1="15%" y1="5%" x2="85%" y2="95%">
-      <stop offset="0%" stop-color="${t.top}"/>
-      <stop offset="55%" stop-color="${t.main}"/>
-      <stop offset="100%" stop-color="${t.side}"/>
-    </linearGradient>`;
-  }
-  defs += `</defs>`;
-
-  // Layer 1: Soft coastal parchment shoreline halo + ocean drop shadow
-  let coastLayer = `<g filter="url(#island-shadow)">`;
-  for (const tile of sortedTiles) {
-    const [cx, cy] = hexToPixel(tile.q, tile.r, size);
-    coastLayer += `<polygon points="${hexPoints(cx, cy + depth + 1, size + 4.5)}" fill="#F5EAD6" opacity="0.92"/>`;
-  }
-  coastLayer += `</g>`;
-
-  // Layer 2: 2.5D Extruded Tactile Hex Tiles
-  let tilesLayer = '';
+  let faces = '', pieces = '', outlines = '', marks = '';
   for (const tile of sortedTiles) {
     const [cx, cy] = hexToPixel(tile.q, tile.r, size);
     const owner = state.teams.find(t => t.id === tile.ownerTeamId);
-    const topFill = owner ? `url(#grad-${owner.id})` : 'url(#neutral-top)';
-    const sideFill = owner ? owner.side : '#D6CCB9';
-    const isLegal = legal.has(tile.key);
-    const isAnchor = state.anchorKey === tile.key;
-
-    tilesLayer += `<g class="hex-tile-group" data-key="${tile.key}">`;
-    // 2.5D extruded thickness skirt
-    tilesLayer += `<polygon points="${hexPoints(cx, cy + depth, size - 1.2)}" fill="${sideFill}"/>`;
-    // Main sculpted top hex face
-    tilesLayer += `<polygon points="${hexPoints(cx, cy, size - 1.2)}" fill="${topFill}" stroke="${owner ? 'rgba(255,255,255,0.42)' : 'rgba(255,255,255,0.85)'}" stroke-width="1.2"/>`;
-    // Subtle directional sheen overlay
-    tilesLayer += `<polygon points="${hexPoints(cx, cy, size - 1.8)}" fill="url(#top-sheen)" pointer-events="none"/>`;
-
-    // Legal target indicator (refined dashed inner contour)
-    if (isLegal && screenMode === 'student' && ['CAPTURE','EXPRESS','BOMB'].includes(state.selectedAction)) {
-      tilesLayer += `<polygon points="${hexPoints(cx, cy, size - 4.5)}" fill="none" stroke="${owner ? '#FEF08A' : '#1E293B'}" stroke-width="1.4" stroke-dasharray="3.5 3" opacity="0.58"/>`;
+    const label = tile.label + ' · ' + TERRAIN_INFO[tile.terrain].label + ' · ' + (owner?.name || '중립');
+    const anchor = state.anchorKey === tile.key;
+    const selected = screenMode === 'student' && tile.key === draftKey;
+    const ping = state.pingKey === tile.key;
+    const outline = hexPoints(cx,cy,size-2);
+    faces += `<g class="hex-tile-group" data-key="${tile.key}" aria-label="${label}"><title>${label}</title>
+      ${renderTileFace(tile, cx, cy, size, owner)}</g>`;
+    pieces += renderMiniature(tile,cx,cy,size,owner);
+    if (legal.has(tile.key) && screenMode === 'student' && ['CAPTURE','EXPRESS','BOMB'].includes(state.selectedAction)) {
+      outlines += `<polygon points="${hexPoints(cx,cy,size-4)}" class="legal-outline"/>`;
     }
-    // Encirclement / Capture Decision Anchor Ring
-    if (isAnchor) {
-      tilesLayer += `<polygon points="${hexPoints(cx, cy, size - 1.5)}" fill="none" stroke="#263544" class="hex-anchor-ring"/>`;
+    if (anchor || selected || ping) {
+      outlines += `<polygon points="${outline}" class="${selected ? 'selected-outline' : ping ? 'ping-outline' : 'anchor-outline'}"/>`;
     }
-
-    // 2.5D Miniature Terrain SVG
-    const terrain = tile.terrain.toLowerCase();
-    const meadow = terrain === 'meadow';
-    // Leave open ground quiet; the territory stamp survives even when a model occupies the centre.
-    const modelSize = size * (terrain === 'capital' ? 1.39 : meadow ? 0.65 : 1.13);
-    const modelY = cy - modelSize / 2 - size * 0.12;
-    if (!meadow || !owner) {
-      tilesLayer += `<image href="assets/pieces/${terrain}.webp" x="${cx-modelSize/2}" y="${modelY}" width="${modelSize}" height="${modelSize}" pointer-events="none"/>`;
+    if (tile.shield || (tile.inkTrap && screenMode === 'student' && tile.trapOwner === state.selectedTeamId)) {
+      const icon = tile.shield ? 'action-shield' : 'action-ink-trap';
+      marks += `<circle cx="${cx+size*.5}" cy="${cy-size*.32}" r="${size*.19}" fill="#fff3da"/>
+        <image href="assets/svg/${icon}.svg" x="${cx+size*.33}" y="${cy-size*.49}" width="${size*.34}" height="${size*.34}"/>`;
     }
-    if (owner) {
-      const stampSize = size * (meadow ? 0.62 : 0.34);
-      const stampX = meadow ? cx : cx - size * 0.5;
-      const stampY = meadow ? cy - size * 0.12 : cy + size * 0.32;
-      tilesLayer += `<circle cx="${stampX}" cy="${stampY}" r="${stampSize*.57}" fill="#fff7df" opacity="${meadow ? .65 : 1}"/>
-        <image href="assets/svg/${owner.svg}" x="${stampX-stampSize/2}" y="${stampY-stampSize/2}" width="${stampSize}" height="${stampSize}"/>`;
-    }
-    tilesLayer += `<rect x="${cx-9}" y="${cy+size*.42}" width="18" height="10" rx="4" fill="#fff9e9"/>
-      <text x="${cx}" y="${cy+size*.42+7.5}" text-anchor="middle" font-size="7.3" font-weight="800" fill="#233041">${tile.label}</text>`;
-    if (screenMode === 'student' && tile.key === draftKey) {
-      tilesLayer += `<polygon points="${hexPoints(cx,cy,size-3)}" fill="none" stroke="#152f48" stroke-width="3.5"/>`;
-    }
-
-    // Shield / Ink Trap / Target Ping indicators
-    if (tile.shield) {
-      tilesLayer += `<circle cx="${(cx + size*0.44).toFixed(1)}" cy="${(cy - size*0.42).toFixed(1)}" r="8.2" fill="#EFF6FF" stroke="#1E3A8A" stroke-width="1.4"/>`;
-      tilesLayer += `<text x="${(cx + size*0.44).toFixed(1)}" y="${(cy - size*0.42 + 3).toFixed(1)}" text-anchor="middle" font-size="8.5" pointer-events="none">🛡</text>`;
-    }
-    if (tile.inkTrap && screenMode === 'student' && tile.trapOwner === state.selectedTeamId) {
-      tilesLayer += `<circle cx="${(cx + size*0.44).toFixed(1)}" cy="${(cy - size*0.42).toFixed(1)}" r="8.2" fill="#0F172A" stroke="#FACC15" stroke-width="1.4"/>`;
-      tilesLayer += `<text x="${(cx + size*0.44).toFixed(1)}" y="${(cy - size*0.42 + 3).toFixed(1)}" text-anchor="middle" font-size="8.5" pointer-events="none">⚠</text>`;
-    }
-    if (state.pingKey === tile.key) {
-      tilesLayer += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(size*0.72).toFixed(1)}" fill="none" stroke="#E11D48" stroke-width="2.4" stroke-dasharray="5 3" pointer-events="none"/>`;
-    }
-    tilesLayer += `</g>`;
+    const changed = state.flippedKeys.has(tile.key);
+    if (changed) marks += `<path d="M${cx-size*.38-3},${cy+size*.41} l3,-3 3,3 -3,3Z" fill="#fff1ad" stroke="#64451a" stroke-width="1"/>`;
+    const fixed = anchor || selected || ping;
+    marks += `<g class="tile-label ${fixed ? 'fixed' : ''}" data-label-key="${tile.key}" transform="translate(${cx},${cy+size*.53})">
+      <rect x="-8" y="-4.5" width="16" height="9.5" rx="2.5"/><text text-anchor="middle" y="2.5">${tile.label}</text></g>`;
   }
-
   // Layer 3: Luminous Landmark Route Beams
   let beamLayer = '';
   for (const team of state.teams) {
@@ -1209,14 +1136,20 @@ function renderBoard() {
     }
   }
 
-  svg.innerHTML = defs + coastLayer + tilesLayer + beamLayer;
+  svg.innerHTML = boardArtDefs() + renderShore(state.tiles,size) + faces +
+    `<g pointer-events="none">${beamLayer}${outlines}${pieces}${marks}</g>`;
   svg.querySelectorAll('.hex-tile-group').forEach(el => {
+    const label = svg.querySelector(`[data-label-key="${el.dataset.key}"]`);
+    for (const [enter,leave] of [['pointerenter','pointerleave'],['focus','blur']]) {
+      el.addEventListener(enter, () => label.classList.add('inspect'));
+      el.addEventListener(leave, () => label.classList.remove('inspect'));
+    }
     if (screenMode !== 'student') return;
     const tile = state.tiles.get(el.dataset.key);
     el.setAttribute('aria-pressed',String(el.dataset.key === draftKey));
     el.setAttribute('role','button');
     el.setAttribute('tabindex','0');
-    el.setAttribute('aria-label', tile.label + ' ' + TERRAIN_INFO[tile.terrain].label);
+
     function selectTile() {
       draftKey = tile.key;
       renderAll();
@@ -1237,7 +1170,7 @@ function renderSidebar() {
     const sel = t.id === state.selectedTeamId ? 'selected' : '';
     return `<button type="button" class="team-row ${sel}" data-team="${t.id}" style="--team:${t.main}" ${screenMode === 'teacher' ? 'disabled' : ''}>
       <div class="team-left"><span class="team-icon">${assetIcon(t.svg)}</span><span>${t.name}</span></div>
-      <span class="score"><b>${sc.total}점</b><small>영토 ${sc.tilePts} · 노선 ${sc.routeBonus} · 포위 ${sc.encBonus}</small></span>
+      <b class="score-total">${sc.total}<span>점</span></b><small class="score-detail">영토 ${sc.tilePts} · 노선 ${sc.routeBonus} · 포위 ${sc.encBonus}</small>
     </button>`;
   }).join('');
   list.querySelectorAll('.team-row').forEach(el => {
@@ -1418,6 +1351,10 @@ document.querySelectorAll('button[data-screen]').forEach(b => b.addEventListener
 document.getElementById('order').addEventListener('click', () => {
   if (draftKey === null) return;
   const key = draftKey; draftKey = null; handleTileClick(key); renderAll();
+});
+document.getElementById('coords').addEventListener('click', event => {
+  const visible = document.getElementById('hex-svg').classList.toggle('all-labels');
+  event.currentTarget.setAttribute('aria-pressed', String(visible));
 });
 document.getElementById('zoom-map').addEventListener('click', () => { zoomed = !zoomed; renderBoard(); });
 function referenceScene() {
