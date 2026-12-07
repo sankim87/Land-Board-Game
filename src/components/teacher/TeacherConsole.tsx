@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { PairingMode, TeacherControlView } from '../../../games/junction/shared/types.js';
 import { soundEngine } from '../../../platform/audio/soundEngine.js';
 import { useRoomConnection } from '../../hooks/useRoomConnection.js';
+import { getAppBaseUrl, isStaticModeEnabled, localRoomRuntime } from '../../runtime/localRoomRuntime.js';
 import { TransitBoardCanvas } from '../board/TransitBoardCanvas.js';
 import {
   ArrowRightIcon,
@@ -51,7 +52,11 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
 
   useEffect(() => {
     if (view?.publicBoard.phase !== 'LOBBY' || qrData) return;
-    const base = window.location.origin;
+    if (isStaticModeEnabled() || localRoomRuntime.hasLocalRoom(roomCode)) {
+      void localRoomRuntime.generateQrDataUrl(roomCode).then((d) => setQrData(d)).catch(() => {});
+      return;
+    }
+    const base = getAppBaseUrl().replace(/\/$/, '');
     fetch(`/api/rooms/${roomCode}/qr?baseUrl=${encodeURIComponent(base)}`)
       .then((r) => r.json())
       .then((d: { ok?: boolean; joinUrl?: string; dataUrl?: string }) => {
@@ -59,7 +64,9 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
           setQrData({ joinUrl: d.joinUrl, dataUrl: d.dataUrl });
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        void localRoomRuntime.generateQrDataUrl(roomCode).then((d) => setQrData(d)).catch(() => {});
+      });
   }, [roomCode, view?.publicBoard.phase, qrData]);
 
   if (error) {
@@ -83,7 +90,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
   }
 
   const pub = view.publicBoard;
-  const studentUrl = `${window.location.origin}/?view=student&room=${roomCode}`;
+  const studentUrl = `${getAppBaseUrl()}?view=student&room=${encodeURIComponent(roomCode)}`;
 
   return (
     <div className="lbg-stage">

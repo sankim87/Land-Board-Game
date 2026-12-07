@@ -19,6 +19,7 @@ import {
 import { StudentMobile } from './components/student/StudentMobile.js';
 import { TeacherConsole } from './components/teacher/TeacherConsole.js';
 import { GuidedTutorial } from './components/tutorial/GuidedTutorial.js';
+import { getAppBaseUrl, isStaticModeEnabled, localRoomRuntime } from './runtime/localRoomRuntime.js';
 
 type ActiveView =
   | { kind: 'portal' }
@@ -83,6 +84,17 @@ export const App: React.FC = () => {
       setJoinCode(r);
       const saved = loadStudentSession();
       if (saved && saved.roomCode === r) {
+        if (isStaticModeEnabled()) {
+          if (localRoomRuntime.reconnect(r, saved.playerId, saved.pin)) {
+            setActive({
+              kind: 'student',
+              roomCode: saved.roomCode,
+              playerId: saved.playerId,
+              pin: saved.pin,
+            });
+          }
+          return;
+        }
         fetch(`/api/rooms/${r}/reconnect`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -114,18 +126,28 @@ export const App: React.FC = () => {
   const createTeacherRoom = async () => {
     setBusy(true);
     setFormError(null);
+    const openLocalRoom = () => {
+      const data = localRoomRuntime.createRoom();
+      saveHostSession({ roomCode: data.roomCode, hostToken: data.hostToken, savedAt: Date.now() });
+      setDemoCtx(null);
+      setActive({ kind: 'teacher', roomCode: data.roomCode, hostToken: data.hostToken });
+    };
     try {
+      if (isStaticModeEnabled()) {
+        openLocalRoom();
+        return;
+      }
       const res = await fetch('/api/rooms', { method: 'POST' });
       if (!res.ok) {
-        const text = await res.text();
-        throw new Error(`HTTP ${res.status}: ${text.slice(0, 120)}`);
+        openLocalRoom();
+        return;
       }
       const data = (await res.json()) as { roomCode: string; hostToken: string };
       saveHostSession({ roomCode: data.roomCode, hostToken: data.hostToken, savedAt: Date.now() });
       setDemoCtx(null);
       setActive({ kind: 'teacher', roomCode: data.roomCode, hostToken: data.hostToken });
-    } catch (err) {
-      setFormError(`방 생성 실패 (${err instanceof Error ? err.message : '서버 연결 오류'})`);
+    } catch {
+      openLocalRoom();
     } finally {
       setBusy(false);
     }
@@ -134,21 +156,11 @@ export const App: React.FC = () => {
   const launchInstantDemo = async (botCount = 5, pairingMode: 'auto' | 'pair' = 'auto') => {
     setBusy(true);
     setFormError(null);
-    try {
-      const res = await fetch('/api/rooms/demo', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ studentName: '지우(나)', botCount, pairingMode, autoStart: true }),
-      });
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(`HTTP ${res.status}: ${text.slice(0, 120)}`);
-      }
-      const data = (await res.json()) as {
-        roomCode: string;
-        hostToken: string;
-        demoStudent: { id: string; name: string; pin: string };
-      };
+    const applyDemoData = (data: {
+      roomCode: string;
+      hostToken: string;
+      demoStudent: { id: string; name: string; pin: string };
+    }) => {
       const ctx: DemoSwitchContext = {
         roomCode: data.roomCode,
         hostToken: data.hostToken,
@@ -170,8 +182,51 @@ export const App: React.FC = () => {
         playerId: ctx.playerId,
         pin: ctx.pin,
       });
-    } catch (err) {
-      setFormError(`체험 방 생성 실패 (${err instanceof Error ? err.message : '서버 연결 오류'})`);
+    };
+
+    try {
+      if (isStaticModeEnabled()) {
+        applyDemoData(
+          localRoomRuntime.createDemoRoom({
+            studentName: '지우(나)',
+            botCount,
+            pairingMode,
+            autoStart: true,
+          }),
+        );
+        return;
+      }
+      const res = await fetch('/api/rooms/demo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ studentName: '지우(나)', botCount, pairingMode, autoStart: true }),
+      });
+      if (!res.ok) {
+        applyDemoData(
+          localRoomRuntime.createDemoRoom({
+            studentName: '지우(나)',
+            botCount,
+            pairingMode,
+            autoStart: true,
+          }),
+        );
+        return;
+      }
+      const data = (await res.json()) as {
+        roomCode: string;
+        hostToken: string;
+        demoStudent: { id: string; name: string; pin: string };
+      };
+      applyDemoData(data);
+    } catch {
+      applyDemoData(
+        localRoomRuntime.createDemoRoom({
+          studentName: '지우(나)',
+          botCount,
+          pairingMode,
+          autoStart: true,
+        }),
+      );
     } finally {
       setBusy(false);
     }
@@ -183,6 +238,28 @@ export const App: React.FC = () => {
     setFormError(null);
     try {
       const code = joinCode.trim();
+      if (isStaticModeEnabled() || localRoomRuntime.hasLocalRoom(code)) {
+        const data = localRoomRuntime.joinParticipant(code, joinName, joinPin || undefined);
+        if (!data.ok || !data.roomCode || !data.playerId || !data.pin) {
+          setFormError(data.error ?? '입장에 실패했어요.');
+          return;
+        }
+        saveStudentSession({
+          roomCode: data.roomCode,
+          playerId: data.playerId,
+          playerName: data.playerName ?? joinName,
+          pin: data.pin,
+          savedAt: Date.now(),
+        });
+        setActive({
+          kind: 'student',
+          roomCode: data.roomCode,
+          playerId: data.playerId,
+          pin: data.pin,
+        });
+        return;
+      }
+
       const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/join`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -221,7 +298,7 @@ export const App: React.FC = () => {
   };
 
   const openDisplayWindow = (code: string) => {
-    window.open(`${window.location.origin}/?view=display&room=${code}`, '_blank');
+    window.open(`${getAppBaseUrl()}?view=display&room=${encodeURIComponent(code)}`, '_blank');
   };
 
   // Floating 3-Screen Demo Switcher

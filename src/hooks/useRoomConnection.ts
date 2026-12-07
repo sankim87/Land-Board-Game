@@ -5,6 +5,7 @@ import type {
   TeacherControlView,
 } from '../../games/junction/shared/types.js';
 import { soundEngine } from '../../platform/audio/soundEngine.js';
+import { isStaticModeEnabled, localRoomRuntime } from '../runtime/localRoomRuntime.js';
 
 export type AnyRoleView = PublicBoardView | StudentPrivateView | TeacherControlView;
 
@@ -46,14 +47,93 @@ export function useRoomConnection<T extends AnyRoleView>(
 
   const clearToast = useCallback(() => setToast(null), []);
 
+  const applyViewAudioCue = useCallback((nextView: T) => {
+    const roleView = nextView as AnyRoleView;
+    const pub: PublicBoardView =
+      roleView.viewKind === 'public' ? roleView : roleView.publicBoard;
+
+    if (prevPhaseRef.current && prevPhaseRef.current !== pub.phase) {
+      if (pub.phase === 'RESOLVE') {
+        soundEngine.playWhistle();
+      } else if (pub.phase === 'FINALIZE') {
+        soundEngine.playTick(true);
+      } else if (pub.phase === 'DEBRIEF') {
+        soundEngine.playDelivery();
+      }
+    }
+    prevPhaseRef.current = pub.phase;
+
+    if (
+      pub.lastResolution &&
+      prevResolutionRoundRef.current !== pub.lastResolution.round
+    ) {
+      prevResolutionRoundRef.current = pub.lastResolution.round;
+      if (pub.lastResolution.newlySurroundedPlazas.length > 0) {
+        setTimeout(() => soundEngine.playPlazaBloom(), 450);
+      }
+      if (pub.lastResolution.movements.some((m) => m.delivered)) {
+        setTimeout(() => soundEngine.playDelivery(), 700);
+      }
+      if (nextView.viewKind === 'student' && nextView.myReceipt) {
+        const hasToll = nextView.myReceipt.tollTransactions.some(
+          (tx) => tx.direction === 'paid' || tx.direction === 'received',
+        );
+        if (hasToll) {
+          setTimeout(() => soundEngine.playCoin(), 600);
+        }
+      }
+    }
+  }, []);
+
+  const useLocalRuntime = Boolean(
+    params?.roomCode &&
+      (isStaticModeEnabled() || localRoomRuntime.hasLocalRoom(params.roomCode)),
+  );
+
   useEffect(() => {
     if (!params?.roomCode) return;
 
     let cancelled = false;
-    let retryTimer: number | null = null;
     setView(null);
     setError(null);
 
+    // -------------------- STATIC / IN-BROWSER LOCAL RUNTIME MODE --------------------
+    if (useLocalRuntime) {
+      const pullLocal = () => {
+        void localRoomRuntime
+          .getSnapshotOrRemote({
+            roomCode: params.roomCode,
+            role: params.role,
+            hostToken: params.hostToken,
+            playerId: params.playerId,
+            pin: params.pin,
+          })
+          .then((res) => {
+            if (cancelled) return;
+            if (res.ok && res.view) {
+              const next = res.view as T;
+              setView(next);
+              setConnected(true);
+              setError(null);
+              applyViewAudioCue(next);
+            } else if (res.error) {
+              setConnected(false);
+              setError(res.error);
+            }
+          });
+      };
+
+      pullLocal();
+      const unsub = localRoomRuntime.subscribe(params.roomCode, pullLocal);
+      return () => {
+        cancelled = true;
+        unsub();
+        if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      };
+    }
+
+    // -------------------- REAL EXPRESS + WEBSOCKET BACKEND MODE --------------------
+    let retryTimer: number | null = null;
     const qs = new URLSearchParams({
       room: params.roomCode,
       role: params.role,
@@ -80,10 +160,8 @@ export function useRoomConnection<T extends AnyRoleView>(
         .catch(() => {});
     };
 
-    // Fetch immediate authenticated snapshot first so view transitions render in <20ms
     fetchSnapshot();
 
-    // Gentle fallback sync if WS is unavailable (e.g. restrictive school Wi-Fi)
     const pollTimer = window.setInterval(() => {
       if (cancelled) return;
       if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
@@ -110,42 +188,7 @@ export function useRoomConnection<T extends AnyRoleView>(
           if (msg.type === 'state' && msg.view) {
             const nextView = msg.view as T;
             setView(nextView);
-
-            const roleView = nextView as AnyRoleView;
-            const pub: PublicBoardView =
-              roleView.viewKind === 'public' ? roleView : roleView.publicBoard;
-
-            if (prevPhaseRef.current && prevPhaseRef.current !== pub.phase) {
-              if (pub.phase === 'RESOLVE') {
-                soundEngine.playWhistle();
-              } else if (pub.phase === 'FINALIZE') {
-                soundEngine.playTick(true);
-              } else if (pub.phase === 'DEBRIEF') {
-                soundEngine.playDelivery();
-              }
-            }
-            prevPhaseRef.current = pub.phase;
-
-            if (
-              pub.lastResolution &&
-              prevResolutionRoundRef.current !== pub.lastResolution.round
-            ) {
-              prevResolutionRoundRef.current = pub.lastResolution.round;
-              if (pub.lastResolution.newlySurroundedPlazas.length > 0) {
-                setTimeout(() => soundEngine.playPlazaBloom(), 450);
-              }
-              if (pub.lastResolution.movements.some((m) => m.delivered)) {
-                setTimeout(() => soundEngine.playDelivery(), 700);
-              }
-              if (nextView.viewKind === 'student' && nextView.myReceipt) {
-                const hasToll = nextView.myReceipt.tollTransactions.some(
-                  (tx) => tx.direction === 'paid' || tx.direction === 'received',
-                );
-                if (hasToll) {
-                  setTimeout(() => soundEngine.playCoin(), 600);
-                }
-              }
-            }
+            applyViewAudioCue(nextView);
           } else if (msg.type === 'action_result') {
             if (msg.ok && typeof msg.notice === 'string' && msg.notice) {
               showToast(msg.notice);
@@ -178,7 +221,6 @@ export function useRoomConnection<T extends AnyRoleView>(
       };
     };
 
-    // Defer WS handshake slightly so rapid view switches don't collide with closing sockets
     wsStartTimer = window.setTimeout(connect, 250);
 
     return () => {
@@ -193,19 +235,61 @@ export function useRoomConnection<T extends AnyRoleView>(
         sock.close();
       }
     };
-  }, [params?.roomCode, params?.role, params?.hostToken, params?.playerId, params?.pin, showToast]);
+  }, [
+    params?.roomCode,
+    params?.role,
+    params?.hostToken,
+    params?.playerId,
+    params?.pin,
+    useLocalRuntime,
+    showToast,
+    applyViewAudioCue,
+  ]);
 
   const send = useCallback(
     (action: string, payload: Record<string, unknown> = {}) => {
       if (!params?.roomCode) return;
       const actionId = `${action}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+      if (useLocalRuntime) {
+        void localRoomRuntime
+          .dispatchActionOrRemote({
+            roomCode: params.roomCode,
+            role: params.role,
+            hostToken: params.hostToken,
+            playerId: params.playerId,
+            pin: params.pin,
+            action,
+            actionId,
+            payload,
+          })
+          .then((res) => {
+            if (res.view) {
+              const next = res.view as T;
+              setView(next);
+              applyViewAudioCue(next);
+            }
+            if (res.ok && res.notice) {
+              showToast(res.notice);
+              if (res.notice.includes('예약 완료') || res.notice.includes('동의')) {
+                soundEngine.playAgree();
+              } else {
+                soundEngine.playClick();
+              }
+            } else if (!res.ok && res.error) {
+              showToast(res.error);
+              soundEngine.playWrong();
+            }
+          });
+        return;
+      }
+
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ action, actionId, ...payload }));
         return;
       }
 
-      // Seamless HTTP fallback if WS is still handshaking -> zero dropped clicks!
       fetch(`/api/rooms/${encodeURIComponent(params.roomCode)}/action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -235,7 +319,16 @@ export function useRoomConnection<T extends AnyRoleView>(
           showToast('서버와 연결 중이에요. 잠시 후 다시 시도해 주세요.');
         });
     },
-    [params?.roomCode, params?.role, params?.hostToken, params?.playerId, params?.pin, showToast],
+    [
+      params?.roomCode,
+      params?.role,
+      params?.hostToken,
+      params?.playerId,
+      params?.pin,
+      useLocalRuntime,
+      showToast,
+      applyViewAudioCue,
+    ],
   );
 
   return { view, connected, error, toast, send, clearToast };

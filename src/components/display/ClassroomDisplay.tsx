@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { PublicBoardView } from '../../../games/junction/shared/types.js';
 import { soundEngine } from '../../../platform/audio/soundEngine.js';
 import { useRoomConnection } from '../../hooks/useRoomConnection.js';
+import { getAppBaseUrl, isStaticModeEnabled, localRoomRuntime } from '../../runtime/localRoomRuntime.js';
 import { TransitBoardCanvas } from '../board/TransitBoardCanvas.js';
 import {
   ClockIcon,
@@ -49,13 +50,19 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
 
   useEffect(() => {
     if (view?.phase !== 'LOBBY' || qrUrl) return;
-    const base = window.location.origin;
+    if (isStaticModeEnabled() || localRoomRuntime.hasLocalRoom(roomCode)) {
+      void localRoomRuntime.generateQrDataUrl(roomCode).then((d) => setQrUrl(d.dataUrl)).catch(() => {});
+      return;
+    }
+    const base = getAppBaseUrl().replace(/\/$/, '');
     fetch(`/api/rooms/${roomCode}/qr?baseUrl=${encodeURIComponent(base)}`)
       .then((r) => r.json())
       .then((d: { ok?: boolean; dataUrl?: string }) => {
         if (d.ok && d.dataUrl) setQrUrl(d.dataUrl);
       })
-      .catch(() => {});
+      .catch(() => {
+        void localRoomRuntime.generateQrDataUrl(roomCode).then((d) => setQrUrl(d.dataUrl)).catch(() => {});
+      });
   }, [roomCode, view?.phase, qrUrl]);
 
   if (error) {
@@ -417,7 +424,7 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
             <div className="card card-pad" style={{ display: 'grid', gap: 20 }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 18 }}>
                 <img
-                  src="/assets/junction-trophy.jpg"
+                  src="./assets/junction-trophy.jpg"
                   alt="분기점 우승 브라스 기관차 트로피"
                   style={{
                     width: 84,

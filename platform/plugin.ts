@@ -79,8 +79,8 @@ export const PLATFORM_GAME_MODES: GameModePluginMeta[] = [
     minPlayers: 4,
     maxPlayers: 30,
     recommendedMinutes: 45,
-    accentColor: '#047857',
-    bannerImage: '/assets/junction-banner.jpg',
+    accentColor: '#066E50',
+    bannerImage: './assets/junction-banner.jpg',
   },
   {
     id: 'color-atlas',
@@ -90,7 +90,7 @@ export const PLATFORM_GAME_MODES: GameModePluginMeta[] = [
     minPlayers: 6,
     maxPlayers: 30,
     recommendedMinutes: 40,
-    accentColor: '#2563EB',
-    bannerImage: '/assets/atlas-banner.jpg',
+    accentColor: '#2154B3',
+    bannerImage: './assets/atlas-banner.jpg',
   },
 ];
