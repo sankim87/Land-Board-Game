@@ -1,0 +1,1331 @@
+import React, { useId, useMemo, useState } from 'react';
+import type {
+  PublicBoardView,
+  PublicPosting,
+  RailEdge,
+} from '../../../games/junction/shared/types.js';
+import { Cube25dIcon } from '../icons/GameIcons.js';
+
+interface TransitBoardCanvasProps {
+  board: PublicBoardView;
+  highlightTrainId?: string | null;
+  selectedEdgeId?: string | null;
+  draftRouteEdgeIds?: string[];
+  buildableEdgeIds?: Set<string>;
+  selectedBuildEdgeId?: string | null;
+  compact?: boolean;
+  defaultTilted?: boolean;
+  onEdgeClick?: (edge: RailEdge) => void;
+  onPostingClick?: (posting: PublicPosting) => void;
+}
+
+/**
+ * B2-v1.4 2.5D Architectural Diorama Transit Board
+ * - Multi-stop linearRGB gradients, colored slate-navy shadows, tactile paper grain
+ * - 2.5D extruded cityscape blocks, botanical parks, recessed cerulean river with animated flow
+ * - Sculpted sandstone arch bridges, tiered marble fountain plaza, wooden harbor pier & sailboat
+ * - High-contrast #3B4D61 public double rails (>4.4:1 over river) & enamel private rails
+ * - Handcrafted 2.5D lacquered locomotive tokens with chassis extrusion, headlight & steam puffs
+ * - STRICTLY ZERO private prices or coin amounts rendered anywhere on this board!
+ */
+export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
+  board,
+  highlightTrainId,
+  selectedEdgeId,
+  draftRouteEdgeIds = [],
+  buildableEdgeIds,
+  selectedBuildEdgeId,
+  compact = false,
+  defaultTilted = false,
+  onEdgeClick,
+  onPostingClick,
+}) => {
+  const uid = useId().replace(/:/g, '');
+  const [tilted, setTilted] = useState(!compact && defaultTilted);
+  const { map, trains, publicPostings, hotspotActive, hotspotEdgeIds, lastResolution, phase } = board;
+
+  const cell = compact ? 84 : 98;
+  const padX = compact ? 58 : 74;
+  const padY = compact ? 58 : 74;
+  const width = padX * 2 + (map.cols - 1) * cell;
+  const height = padY * 2 + (map.rows - 1) * cell;
+
+  const posOf = (stationId: string) => {
+    const s = map.stations[stationId];
+    return {
+      x: padX + (s?.col ?? 0) * cell,
+      y: padY + (s?.row ?? 0) * cell,
+    };
+  };
+
+  const trainById = useMemo(() => new Map(trains.map((t) => [t.id, t])), [trains]);
+  const draftRouteSet = useMemo(() => new Set(draftRouteEdgeIds), [draftRouteEdgeIds]);
+  const hotspotSet = useMemo(() => new Set(hotspotEdgeIds), [hotspotEdgeIds]);
+
+  const trainsByStation = useMemo(() => {
+    const m = new Map<string, typeof trains>();
+    for (const t of trains) {
+      const list = m.get(t.stationId) ?? [];
+      list.push(t);
+      m.set(t.stationId, list);
+    }
+    return m;
+  }, [trains]);
+
+  const postingsByEdge = useMemo(() => {
+    const m = new Map<string, PublicPosting[]>();
+    for (const p of publicPostings) {
+      const list = m.get(p.edgeId) ?? [];
+      list.push(p);
+      m.set(p.edgeId, list);
+    }
+    return m;
+  }, [publicPostings]);
+
+  // River geometry between riverAfterCol and riverAfterCol + 1
+  const riverCenterX = padX + (map.riverAfterCol + 0.5) * cell;
+  const riverHalfW = cell * 0.35;
+
+  const riverLeftPath = `
+    M ${riverCenterX - riverHalfW + 8} -4
+    C ${riverCenterX - riverHalfW - 14} ${height * 0.28},
+      ${riverCenterX - riverHalfW + 18} ${height * 0.65},
+      ${riverCenterX - riverHalfW - 10} ${height + 4}
+  `;
+
+  const riverPath = `
+    ${riverLeftPath}
+    L ${riverCenterX + riverHalfW + 16} ${height + 4}
+    C ${riverCenterX + riverHalfW + 26} ${height * 0.65},
+      ${riverCenterX + riverHalfW - 8} ${height * 0.28},
+      ${riverCenterX + riverHalfW + 18} -4
+    Z
+  `;
+
+  // Shaded west embankment wall giving recessed 2.5D depth drop from city deck into water
+  const riverBankWallPath = `
+    M ${riverCenterX - riverHalfW + 8} -4
+    C ${riverCenterX - riverHalfW - 14} ${height * 0.28},
+      ${riverCenterX - riverHalfW + 18} ${height * 0.65},
+      ${riverCenterX - riverHalfW - 10} ${height + 4}
+    L ${riverCenterX - riverHalfW - 1} ${height + 4}
+    C ${riverCenterX - riverHalfW + 27} ${height * 0.65},
+      ${riverCenterX - riverHalfW - 5} ${height * 0.28},
+      ${riverCenterX - riverHalfW + 17} -4
+    Z
+  `;
+
+  const highlightedTrain = highlightTrainId ? trainById.get(highlightTrainId) : null;
+  const destPos = highlightedTrain ? posOf(highlightedTrain.currentDestinationId) : null;
+
+  const idBoardGrad = `${uid}_boardGrad`;
+  const idPaperGrain = `${uid}_grain`;
+  const idRiverGrad = `${uid}_riverGrad`;
+  const idStoneGrad = `${uid}_stoneGrad`;
+  const idFountainGrad = `${uid}_fountainGrad`;
+  const idPlazaGold = `${uid}_plazaGold`;
+  const idSoftGlow = `${uid}_softGlow`;
+  const idTokenShadow = `${uid}_tokenShadow`;
+  const idPlaqueShadow = `${uid}_plaqueShadow`;
+
+  const harborX = riverCenterX + riverHalfW * 0.12;
+  const harborY = height - padY * 0.85;
+
+  return (
+    <div
+      className={`board-25d-wrapper ${compact ? 'is-compact' : ''}`}
+      data-phase={phase}
+    >
+      {!compact && (
+        <button
+          type="button"
+          className="board-view-toggle"
+          onClick={() => setTilted((v) => !v)}
+          aria-pressed={tilted}
+          title="2.5D 입체 시점과 평면 시점을 전환합니다"
+        >
+          <Cube25dIcon size={15} color={tilted ? '#F2C96B' : '#CBD5E1'} />
+          <span>{tilted ? '2.5D 입체' : '평면 시점'}</span>
+        </button>
+      )}
+
+      <div className={`board-25d-slab ${tilted && !compact ? 'is-tilted' : ''}`}>
+        <div className="board-25d-surface">
+          <svg
+            viewBox={`0 0 ${width} ${height}`}
+            style={{
+              width: '100%',
+              height: '100%',
+              maxHeight: compact ? 370 : 'calc(100vh - 46px)',
+              display: 'block',
+              userSelect: 'none',
+            }}
+            role="img"
+            aria-label="분기점 2.5D 도시 철도 지도"
+          >
+            <defs>
+              {/* Warm sunlit archival board stock (4-stop linearRGB) */}
+              <linearGradient id={idBoardGrad} x1="0%" y1="0%" x2="100%" y2="100%" colorInterpolation="linearRGB">
+                <stop offset="0%" stopColor="#FBF8F0" />
+                <stop offset="38%" stopColor="#F5F0E4" />
+                <stop offset="76%" stopColor="#EFE8D9" />
+                <stop offset="100%" stopColor="#E9E0CE" />
+              </linearGradient>
+
+              {/* Subtle tactile paper grain (breaks synthetic vector flatness) */}
+              <filter id={idPaperGrain} x="0%" y="0%" width="100%" height="100%" colorInterpolationFilters="linearRGB">
+                <feTurbulence type="fractalNoise" baseFrequency="0.72" numOctaves="3" stitchTiles="stitch" result="noise" />
+                <feColorMatrix type="saturate" values="0" in="noise" result="gray" />
+                <feComponentTransfer in="gray" result="soft">
+                  <feFuncA type="linear" slope="0.042" />
+                </feComponentTransfer>
+                <feMerge>
+                  <feMergeNode in="SourceGraphic" />
+                  <feMergeNode in="soft" />
+                </feMerge>
+              </filter>
+
+              {/* Cerulean river 5-stop depth gradient */}
+              <linearGradient id={idRiverGrad} x1="0%" y1="0%" x2="100%" y2="12%" colorInterpolation="linearRGB">
+                <stop offset="0%" stopColor="#65A1CB" />
+                <stop offset="22%" stopColor="#86BFE2" />
+                <stop offset="52%" stopColor="#A6D4EE" />
+                <stop offset="82%" stopColor="#7EB7DC" />
+                <stop offset="100%" stopColor="#5F9AC5" />
+              </linearGradient>
+
+              {/* Carved sandstone bridge gradient */}
+              <linearGradient id={idStoneGrad} x1="0%" y1="0%" x2="0%" y2="100%" colorInterpolation="linearRGB">
+                <stop offset="0%" stopColor="#FAF6EC" />
+                <stop offset="35%" stopColor="#ECE3D0" />
+                <stop offset="78%" stopColor="#D7CAB3" />
+                <stop offset="100%" stopColor="#BFB097" />
+              </linearGradient>
+
+              {/* Fountain basin radial water */}
+              <radialGradient id={idFountainGrad} cx="38%" cy="34%" r="68%" colorInterpolation="linearRGB">
+                <stop offset="0%" stopColor="#E6F7FF" />
+                <stop offset="40%" stopColor="#9EDAF6" />
+                <stop offset="78%" stopColor="#4BAAD9" />
+                <stop offset="100%" stopColor="#2679A8" />
+              </radialGradient>
+
+              {/* Golden plaza sanctuary aura */}
+              <radialGradient id={idPlazaGold} cx="50%" cy="46%" r="58%" colorInterpolation="linearRGB">
+                <stop offset="0%" stopColor="#FFFCE6" />
+                <stop offset="55%" stopColor="#FEF2B8" />
+                <stop offset="85%" stopColor="#F9DF82" />
+                <stop offset="100%" stopColor="#E9BE4B" />
+              </radialGradient>
+
+              {/* Warm glow for surrounded plazas */}
+              <filter id={idSoftGlow} x="-35%" y="-35%" width="170%" height="170%" colorInterpolationFilters="linearRGB">
+                <feGaussianBlur stdDeviation="6" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+
+              {/* Colored slate-navy lifted token shadow (NEVER pure black!) */}
+              <filter id={idTokenShadow} x="-35%" y="-35%" width="170%" height="185%" colorInterpolationFilters="linearRGB">
+                <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="blur" />
+                <feOffset in="blur" dx="2.5" dy="5" result="offset" />
+                <feFlood floodColor="#182B44" floodOpacity="0.28" result="color" />
+                <feComposite in="color" in2="offset" operator="in" result="shadow" />
+                <feMerge>
+                  <feMergeNode in="shadow" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+
+              {/* Crisp architectural plaque shadow */}
+              <filter id={idPlaqueShadow} x="-25%" y="-25%" width="150%" height="170%" colorInterpolationFilters="linearRGB">
+                <feGaussianBlur in="SourceAlpha" stdDeviation="1.8" result="blur" />
+                <feOffset in="blur" dx="1" dy="2.5" result="offset" />
+                <feFlood floodColor="#182B44" floodOpacity="0.22" result="color" />
+                <feComposite in="color" in2="offset" operator="in" result="shadow" />
+                <feMerge>
+                  <feMergeNode in="shadow" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
+
+            {/* 1. ARCHITECTURAL TABLETOP BOARD GROUND WITH SUBTLE PAPER GRAIN */}
+            <rect x="0" y="0" width={width} height={height} fill={`url(#${idBoardGrad})`} filter={`url(#${idPaperGrain})`} />
+
+            {/* Subtle inset architectural hairline mat frame */}
+            <rect
+              x="12"
+              y="12"
+              width={width - 24}
+              height={height - 24}
+              rx={14}
+              fill="none"
+              stroke="#D8CEBC"
+              strokeWidth={1.2}
+              opacity={0.75}
+            />
+
+            {/* 2. LAYERED 2.5D BOTANICAL PARKS & MINIATURE TREES */}
+            <g opacity={0.92}>
+              {/* Southwest Botanical Park */}
+              <rect
+                x={padX - 28}
+                y={padY + (map.rows - 2.35) * cell}
+                width={cell * 2.15}
+                height={cell * 2.05}
+                rx={22}
+                fill="#C4D8B9"
+                transform="translate(0, 3.5)"
+              />
+              <rect
+                x={padX - 28}
+                y={padY + (map.rows - 2.35) * cell}
+                width={cell * 2.15}
+                height={cell * 2.05}
+                rx={22}
+                fill="#D8E8CE"
+                stroke="#BDD2B1"
+                strokeWidth={1.2}
+              />
+              {/* Miniature 2.5D trees in SW Park */}
+              {[
+                { x: padX - 10, y: padY + (map.rows - 2.05) * cell, r: 9 },
+                { x: padX + 12, y: padY + (map.rows - 1.92) * cell, r: 7.5 },
+                { x: padX + 0.35 * cell, y: padY + (map.rows - 0.85) * cell, r: 8.5 },
+              ].map((tree, idx) => (
+                <g key={`sw_tree_${idx}`}>
+                  <ellipse cx={tree.x + 3.5} cy={tree.y + 4.5} rx={tree.r} ry={tree.r * 0.72} fill="#8CA884" opacity={0.42} />
+                  <circle cx={tree.x} cy={tree.y} r={tree.r} fill="#7AA672" />
+                  <circle cx={tree.x - 1.8} cy={tree.y - 2} r={tree.r * 0.68} fill="#9BC291" />
+                  <circle cx={tree.x - 3} cy={tree.y - 3.2} r={tree.r * 0.28} fill="#CBE2C3" />
+                </g>
+              ))}
+
+              {/* Northwest Courtyard Park */}
+              <rect
+                x={padX + 0.22 * cell}
+                y={padY - 26}
+                width={cell * 2.25}
+                height={cell * 1.45}
+                rx={20}
+                fill="#CADBC0"
+                transform="translate(0, 3)"
+              />
+              <rect
+                x={padX + 0.22 * cell}
+                y={padY - 26}
+                width={cell * 2.25}
+                height={cell * 1.45}
+                rx={20}
+                fill="#DFECDA"
+                stroke="#C5D7BC"
+                strokeWidth={1.2}
+              />
+              {[
+                { x: padX + 0.52 * cell, y: padY - 10, r: 7.5 },
+                { x: padX + 1.92 * cell, y: padY - 8, r: 8.5 },
+                { x: padX + 2.15 * cell, y: padY + 4, r: 6.5 },
+              ].map((tree, idx) => (
+                <g key={`nw_tree_${idx}`}>
+                  <ellipse cx={tree.x + 3} cy={tree.y + 4} rx={tree.r} ry={tree.r * 0.7} fill="#8CA884" opacity={0.38} />
+                  <circle cx={tree.x} cy={tree.y} r={tree.r} fill="#7CA874" />
+                  <circle cx={tree.x - 1.5} cy={tree.y - 1.8} r={tree.r * 0.65} fill="#A1C798" />
+                </g>
+              ))}
+            </g>
+
+            {/* 3. 2.5D EXTRUDED ARCHITECTURAL CITY BLOCKS (With cast shadow, side walls & sunlit roof!) */}
+            {Array.from({ length: map.rows - 1 }).map((_, r) =>
+              Array.from({ length: map.cols - 1 }).map((__, c) => {
+                if (c === map.riverAfterCol) return null;
+                const isPlaza = map.plazas.some((p) => p.row === r && p.col === c);
+                if (isPlaza) return null;
+                if ((r * 2 + c) % 3 !== 0) return null;
+
+                const bx = padX + c * cell + cell * 0.19;
+                const by = padY + r * cell + cell * 0.20;
+                const w1 = cell * 0.30;
+                const h1 = cell * 0.24;
+                const ext1 = 7;
+
+                const bx2 = bx + cell * 0.35;
+                const by2 = by + cell * 0.13;
+                const w2 = cell * 0.24;
+                const h2 = cell * 0.33;
+                const ext2 = 9;
+
+                return (
+                  <g key={`blk_${r}_${c}`} opacity={0.86}>
+                    {/* Building 1: Ground shadow + 2.5D front/side extrusion + sunlit roof */}
+                    <rect x={bx + 5} y={by + 7} width={w1} height={h1} rx={3} fill="#C7BDA9" opacity={0.55} />
+                    <rect x={bx} y={by} width={w1} height={h1 + ext1} rx={3.5} fill="#D5CBB7" stroke="#BFB39C" strokeWidth={0.9} />
+                    <rect x={bx} y={by} width={w1} height={h1} rx={3.5} fill="#F4EFE3" stroke="#CFC4AE" strokeWidth={1} />
+                    <rect x={bx + 4} y={by + 4} width={w1 - 8} height={h1 - 8} rx={2} fill="#EAE3D3" opacity={0.8} />
+
+                    {/* Building 2: Taller 2.5D tower block */}
+                    <rect x={bx2 + 6} y={by2 + 8} width={w2} height={h2} rx={3} fill="#C4B9A4" opacity={0.55} />
+                    <rect x={bx2} y={by2 - 2} width={w2} height={h2 + ext2} rx={3.5} fill="#CEC3AE" stroke="#B6A891" strokeWidth={0.9} />
+                    <rect x={bx2} y={by2 - 2} width={w2} height={h2} rx={3.5} fill="#F7F3E9" stroke="#CFC4AE" strokeWidth={1} />
+                    <rect x={bx2 + 3.5} y={by2 + 2} width={w2 - 7} height={h2 - 8} rx={1.5} fill="#E6DFCE" />
+                  </g>
+                );
+              }),
+            )}
+
+            {/* 4. RECESSED 2.5D CERULEAN RIVER, SHADED EMBANKMENT & HARBOR PIER */}
+            <g>
+              {/* Soft outer embankment lip */}
+              <path d={riverPath} fill="#7CAFD4" stroke="#C5B9A3" strokeWidth={6} strokeLinejoin="round" />
+              {/* Main luminous water fill */}
+              <path d={riverPath} fill={`url(#${idRiverGrad})`} />
+              {/* Recessed vertical embankment shadow wall along west shore (gives 2.5D height drop!) */}
+              <path d={riverBankWallPath} fill="#4D7FA3" opacity={0.42} />
+              {/* Animated flowing river currents */}
+              <path
+                d={`M ${riverCenterX - 6} 18 Q ${riverCenterX + 8} ${height * 0.34}, ${riverCenterX - 7} ${height * 0.68} T ${riverCenterX + 5} ${height - 14}`}
+                fill="none"
+                stroke="#D8F0FF"
+                strokeWidth={2.4}
+                strokeDasharray="12 14"
+                strokeLinecap="round"
+                opacity={0.78}
+                className="fx-river-drift"
+              />
+              <path
+                d={`M ${riverCenterX + 12} 44 Q ${riverCenterX + 2} ${height * 0.45}, ${riverCenterX + 14} ${height * 0.78}`}
+                fill="none"
+                stroke="#E8F7FF"
+                strokeWidth={1.6}
+                strokeDasharray="7 17"
+                strokeLinecap="round"
+                opacity={0.62}
+                className="fx-river-drift"
+              />
+
+              {/* 2.5D Waterfront Wooden Harbor Pier & Miniature Sailboat (matching B2 diorama!) */}
+              <g transform={`translate(${harborX}, ${harborY})`} opacity={0.94}>
+                {/* Pier water shadow */}
+                <rect x={2} y={6} width={28} height={11} rx={2} fill="#3C7196" opacity={0.35} />
+                {/* Wooden pier pilings */}
+                <rect x={4} y={9} width={3} height={7} fill="#7B5E3F" />
+                <rect x={14} y={9} width={3} height={7} fill="#7B5E3F" />
+                <rect x={24} y={9} width={3} height={7} fill="#7B5E3F" />
+                {/* Wooden pier deck */}
+                <rect x={0} y={2} width={30} height={9} rx={2} fill="#C9A678" stroke="#8C6B43" strokeWidth={1.1} />
+                <line x1={8} y1={2} x2={8} y2={11} stroke="#9E7B4F" strokeWidth={0.9} />
+                <line x1={16} y1={2} x2={16} y2={11} stroke="#9E7B4F" strokeWidth={0.9} />
+                <line x1={23} y1={2} x2={23} y2={11} stroke="#9E7B4F" strokeWidth={0.9} />
+                {/* Miniature Sailboat moored beside pier */}
+                <g transform="translate(-18, -6)">
+                  <ellipse cx="7" cy="14" rx="10" ry="3.2" fill="#3D769E" opacity={0.35} />
+                  <path d="M 0 11 L 14 11 L 11.5 14.5 L 2.5 14.5 Z" fill="#8C5230" stroke="#5E331A" strokeWidth={0.9} />
+                  <line x1="7" y1="11" x2="7" y2="-4" stroke="#5E331A" strokeWidth={1.2} />
+                  <polygon points="7,-3 14.5,9 7,9" fill="#FFFDF8" stroke="#CBD5E1" strokeWidth={0.7} />
+                  <polygon points="6.5,-1 1.5,9 6.5,9" fill="#F3EFE4" stroke="#CBD5E1" strokeWidth={0.7} />
+                </g>
+              </g>
+            </g>
+
+            {/* 5. 2.5D SCULPTED FOUNTAIN PLAZA BLOCKS (광장 포위 구역 — round-aware badge!) */}
+            {map.plazas.map((plaza) => {
+              const px = padX + plaza.col * cell + 9;
+              const py = padY + plaza.row * cell + 9;
+              const pw = cell - 18;
+              const ph = cell - 18;
+              const cx = px + pw / 2;
+              const cy = py + ph / 2 - 7;
+              const builtCount = plaza.edgeIds.filter((eid) => map.edges[eid]?.kind !== 'candidate').length;
+              const isSurrounded = plaza.surroundedRound !== null;
+              const isFreeNow = plaza.freeActiveRound === board.round;
+              const isFreeNext = plaza.freeActiveRound === board.round + 1;
+
+              return (
+                <g key={plaza.id}>
+                  {/* Plaza 2.5D stepped base shadow & thickness */}
+                  <rect
+                    x={px + 2}
+                    y={py + 4.5}
+                    width={pw}
+                    height={ph}
+                    rx={14}
+                    fill={isSurrounded ? '#C7921B' : '#C8C2B3'}
+                    opacity={isSurrounded ? 0.55 : 0.45}
+                  />
+                  <rect
+                    x={px}
+                    y={py}
+                    width={pw}
+                    height={ph}
+                    rx={14}
+                    fill={isSurrounded ? `url(#${idPlazaGold})` : '#F6F4EA'}
+                    stroke={isSurrounded ? '#C88A14' : builtCount === 3 ? '#D8961C' : '#C9C1B0'}
+                    strokeWidth={isSurrounded ? 3 : builtCount === 3 ? 2.4 : 1.6}
+                    strokeDasharray={isSurrounded ? 'none' : '6 4'}
+                    filter={isSurrounded ? `url(#${idSoftGlow})` : undefined}
+                  />
+
+                  {/* Subtle architectural inner paving ring */}
+                  <rect
+                    x={px + 4.5}
+                    y={py + 4.5}
+                    width={pw - 9}
+                    height={ph - 9}
+                    rx={10}
+                    fill="none"
+                    stroke={isSurrounded ? '#EAB83C' : '#DDD5C4'}
+                    strokeWidth={1}
+                  />
+
+                  {/* 2.5D Tiered Marble Fountain */}
+                  <g>
+                    {/* Cast shadow */}
+                    <ellipse cx={cx + 2.5} cy={cy + 4.5} rx={compact ? 14 : 17.5} ry={compact ? 11.5 : 14} fill="#182B44" opacity={0.16} />
+                    {/* Outer marble rim base thickness */}
+                    <ellipse cx={cx} cy={cy + 2.5} rx={compact ? 13.5 : 17} ry={compact ? 11 : 13.5} fill="#C6BEAD" />
+                    {/* Outer marble rim top */}
+                    <ellipse cx={cx} cy={cy} rx={compact ? 13.5 : 17} ry={compact ? 11 : 13.5} fill="#FAF7F0" stroke="#B7AEA0" strokeWidth={1.2} />
+                    {/* Luminous fountain basin water */}
+                    <ellipse cx={cx} cy={cy} rx={compact ? 10.5 : 13.2} ry={compact ? 8.2 : 10.2} fill={`url(#${idFountainGrad})`} />
+                    {/* Animated water ripple ring */}
+                    <ellipse
+                      cx={cx}
+                      cy={cy}
+                      rx={compact ? 6.5 : 8}
+                      ry={compact ? 4.8 : 6}
+                      fill="none"
+                      stroke="#E6F7FF"
+                      strokeWidth={1.1}
+                      className="fx-fountain-ripple"
+                    />
+                    {/* Upper marble tier pedestal */}
+                    <ellipse cx={cx} cy={cy - 1.5} rx={compact ? 5.2 : 6.4} ry={compact ? 4 : 4.8} fill="#FFFDF8" stroke="#A79F90" strokeWidth={1} />
+                    <circle cx={cx} cy={cy - 3.2} r={compact ? 2.4 : 3} fill="#BAE6FD" stroke="#0284C7" strokeWidth={0.9} />
+                  </g>
+
+                  {/* Surround Status Plaque or 4-Dot Progress */}
+                  {isSurrounded ? (
+                    <g filter={`url(#${idPlaqueShadow})`}>
+                      <rect
+                        x={px}
+                        y={py + ph - 20}
+                        width={pw}
+                        height={19}
+                        rx={9.5}
+                        fill="#1B2632"
+                        stroke="#E0A42E"
+                        strokeWidth={1.5}
+                      />
+                      <text
+                        x={cx}
+                        y={py + ph - 7}
+                        textAnchor="middle"
+                        fontSize={compact ? 8.8 : 9.8}
+                        fontWeight={800}
+                        fill="#FCE49C"
+                      >
+                        {isFreeNow
+                          ? '이번 운행 무료'
+                          : isFreeNext
+                            ? '다음 운행 무료'
+                            : '광장 포위 완료'}
+                      </text>
+                    </g>
+                  ) : (
+                    <g>
+                      <rect
+                        x={cx - 28}
+                        y={py + ph - 20}
+                        width={56}
+                        height={17}
+                        rx={8.5}
+                        fill={builtCount === 3 ? '#FDF2CF' : '#FFFFFF'}
+                        stroke={builtCount === 3 ? '#C88A14' : '#C9C0AE'}
+                        strokeWidth={1.2}
+                      />
+                      <text
+                        x={cx}
+                        y={py + ph - 8.2}
+                        textAnchor="middle"
+                        fontSize={compact ? 9.5 : 10.5}
+                        fontWeight={800}
+                        fill={builtCount === 3 ? '#7D4D05' : '#4B5B6D'}
+                      >
+                        광장 {builtCount}/4
+                      </text>
+                    </g>
+                  )}
+                </g>
+              );
+            })}
+
+            {/* 6. RAIL EDGES (Candidate / High-Contrast Public / Enamel Private + 2.5D Stone Bridges) */}
+            {Object.values(map.edges).map((edge) => {
+              const p1 = posOf(edge.from);
+              const p2 = posOf(edge.to);
+              const mx = (p1.x + p2.x) / 2;
+              const my = (p1.y + p2.y) / 2;
+              const isHoriz = Math.abs(p1.y - p2.y) < 1;
+
+              const owner = edge.ownerTrainId ? trainById.get(edge.ownerTrainId) : null;
+              const isSelected = selectedEdgeId === edge.id;
+              const isDraftRoute = draftRouteSet.has(edge.id);
+              const isBuildable = buildableEdgeIds?.has(edge.id) ?? false;
+              const isSelectedBuild = selectedBuildEdgeId === edge.id;
+              const isHotspot = hotspotActive && hotspotSet.has(edge.id);
+
+              return (
+                <g
+                  key={edge.id}
+                  className="board-edge-group"
+                  onClick={() => onEdgeClick?.(edge)}
+                  style={{ cursor: onEdgeClick ? 'pointer' : 'default' }}
+                >
+                  {/* Generous invisible hit area for effortless desktop & touch tapping */}
+                  <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="transparent" strokeWidth={28} />
+
+                  {/* Hover highlight halo */}
+                  {onEdgeClick && (
+                    <line
+                      x1={p1.x}
+                      y1={p1.y}
+                      x2={p2.x}
+                      y2={p2.y}
+                      stroke="#1B2632"
+                      strokeWidth={18}
+                      strokeLinecap="round"
+                      opacity={0}
+                      className="edge-hover-halo"
+                    />
+                  )}
+
+                  {/* 30-Second Hotspot Golden Aura */}
+                  {isHotspot && (
+                    <line
+                      x1={p1.x}
+                      y1={p1.y}
+                      x2={p2.x}
+                      y2={p2.y}
+                      stroke="#E0A42E"
+                      strokeWidth={26}
+                      strokeLinecap="round"
+                      opacity={0.38}
+                      className="fx-hotspot-pulse"
+                    />
+                  )}
+
+                  {/* 2.5D SCULPTED ARCHED SANDSTONE BRIDGE */}
+                  {edge.isBridge && (
+                    <g>
+                      {/* Bridge shadow cast onto river below */}
+                      <rect
+                        x={mx - cell * 0.37}
+                        y={my - 9}
+                        width={cell * 0.74}
+                        height={30}
+                        rx={8}
+                        fill="#2A587B"
+                        opacity={0.32}
+                      />
+                      {/* Lower arched stone piers (2.5D elevation above river!) */}
+                      <path
+                        d={`
+                          M ${mx - cell * 0.36} ${my + 8}
+                          L ${mx + cell * 0.36} ${my + 8}
+                          L ${mx + cell * 0.36} ${my + 20}
+                          L ${mx + cell * 0.24} ${my + 20}
+                          A ${cell * 0.11} 10 0 0 0 ${mx + cell * 0.04} ${my + 20}
+                          L ${mx - cell * 0.04} ${my + 20}
+                          A ${cell * 0.11} 10 0 0 0 ${mx - cell * 0.24} ${my + 20}
+                          L ${mx - cell * 0.36} ${my + 20}
+                          Z
+                        `}
+                        fill="#B9AB92"
+                        stroke="#7D705B"
+                        strokeWidth={1.3}
+                      />
+                      {/* Bridge main carved sandstone deck */}
+                      <rect
+                        x={mx - cell * 0.37}
+                        y={my - 15}
+                        width={cell * 0.74}
+                        height={28}
+                        rx={7}
+                        fill={`url(#${idStoneGrad})`}
+                        stroke="#7E725E"
+                        strokeWidth={1.8}
+                      />
+                      {/* Parapet top stone rim highlight */}
+                      <line
+                        x1={mx - cell * 0.33}
+                        y1={my - 12}
+                        x2={mx + cell * 0.33}
+                        y2={my - 12}
+                        stroke="#FFFDF9"
+                        strokeWidth={2}
+                        strokeLinecap="round"
+                        opacity={0.85}
+                      />
+                      <line
+                        x1={mx - cell * 0.33}
+                        y1={my + 10}
+                        x2={mx + cell * 0.33}
+                        y2={my + 10}
+                        stroke="#A89B84"
+                        strokeWidth={1.6}
+                        strokeLinecap="round"
+                      />
+
+                      {/* Elevated Bridge Nameplate */}
+                      {edge.bridgeName && (
+                        <g filter={`url(#${idPlaqueShadow})`}>
+                          <rect
+                            x={mx - 40}
+                            y={my - 36}
+                            width={80}
+                            height={21}
+                            rx={10.5}
+                            fill="#FFFDF9"
+                            stroke="#3B4D61"
+                            strokeWidth={1.5}
+                          />
+                          <text
+                            x={mx}
+                            y={my - 21.8}
+                            textAnchor="middle"
+                            fontSize={compact ? 10.5 : 11.8}
+                            fontWeight={800}
+                            fill="#18222D"
+                          >
+                            {edge.bridgeName}
+                          </text>
+                        </g>
+                      )}
+                    </g>
+                  )}
+
+                  {/* CANDIDATE EDGE (Unbuilt Architectural Blueprint Track) */}
+                  {edge.kind === 'candidate' && (
+                    <g>
+                      <line
+                        x1={p1.x}
+                        y1={p1.y}
+                        x2={p2.x}
+                        y2={p2.y}
+                        stroke={isSelectedBuild ? '#066E50' : isBuildable ? '#56687A' : '#C8C0B2'}
+                        strokeWidth={isSelectedBuild ? 7 : isBuildable ? 4.2 : 2.6}
+                        strokeDasharray={isSelectedBuild ? 'none' : '5 5'}
+                        strokeLinecap="round"
+                      />
+                      {isBuildable && !isSelectedBuild && (
+                        <circle
+                          cx={mx}
+                          cy={my}
+                          r={4.5}
+                          fill="#066E50"
+                          stroke="#FFFDF9"
+                          strokeWidth={1.6}
+                          opacity={0.9}
+                        />
+                      )}
+                    </g>
+                  )}
+
+                  {/* FREE PUBLIC DOUBLE RAIL — High-contrast #3B4D61 (>4.4:1 over cerulean river!) */}
+                  {edge.kind === 'public' && (
+                    <g>
+                      {/* Subtle rail ground shadow */}
+                      <line
+                        x1={p1.x}
+                        y1={p1.y + 2.5}
+                        x2={p2.x}
+                        y2={p2.y + 2.5}
+                        stroke="#182B44"
+                        strokeWidth={10.5}
+                        strokeLinecap="round"
+                        opacity={0.14}
+                      />
+                      {/* Dark slate rail bed */}
+                      <line
+                        x1={p1.x}
+                        y1={p1.y}
+                        x2={p2.x}
+                        y2={p2.y}
+                        stroke="#3B4D61"
+                        strokeWidth={10}
+                        strokeLinecap="round"
+                      />
+                      {/* Silver-ivory twin track core */}
+                      <line
+                        x1={p1.x}
+                        y1={p1.y}
+                        x2={p2.x}
+                        y2={p2.y}
+                        stroke="#E7EEF5"
+                        strokeWidth={4.6}
+                        strokeLinecap="round"
+                      />
+                      {/* Cross-tie sleeper cadence */}
+                      <line
+                        x1={p1.x}
+                        y1={p1.y}
+                        x2={p2.x}
+                        y2={p2.y}
+                        stroke="#3B4D61"
+                        strokeWidth={6}
+                        strokeDasharray="2.2 7.5"
+                      />
+                    </g>
+                  )}
+
+                  {/* PRIVATE ENAMEL RAIL (Pass Required) — Fixed Owner Color + Sculpted Owner Plaque */}
+                  {edge.kind === 'private' && owner && (
+                    <g>
+                      {/* Cast rail shadow */}
+                      <line
+                        x1={p1.x}
+                        y1={p1.y + 3}
+                        x2={p2.x}
+                        y2={p2.y + 3}
+                        stroke="#182B44"
+                        strokeWidth={12.5}
+                        strokeLinecap="round"
+                        opacity={0.16}
+                      />
+                      {/* Ivory ceramic track bed */}
+                      <line
+                        x1={p1.x}
+                        y1={p1.y}
+                        x2={p2.x}
+                        y2={p2.y}
+                        stroke="#FFFDF9"
+                        strokeWidth={12.5}
+                        strokeLinecap="round"
+                      />
+                      {/* Enamel lacquer track color */}
+                      <line
+                        x1={p1.x}
+                        y1={p1.y}
+                        x2={p2.x}
+                        y2={p2.y}
+                        stroke={owner.color}
+                        strokeWidth={8.2}
+                        strokeLinecap="round"
+                      />
+                      {/* Subtle specular gloss line along track top */}
+                      <line
+                        x1={p1.x}
+                        y1={p1.y - (isHoriz ? 1.8 : 0)}
+                        x2={p2.x - (isHoriz ? 0 : 1.8)}
+                        y2={p2.y - (isHoriz ? 1.8 : 0)}
+                        stroke="#FFFFFF"
+                        strokeWidth={1.6}
+                        strokeLinecap="round"
+                        opacity={0.34}
+                      />
+
+                      {/* Fixed Owner Plaque (`12호 소유` on bridges, `#12` on regular segments) */}
+                      <g filter={`url(#${idPlaqueShadow})`}>
+                        <rect
+                          x={mx - (edge.isBridge ? 33 : 18)}
+                          y={edge.isBridge ? my + 14 : my - 10}
+                          width={edge.isBridge ? 66 : 36}
+                          height={20}
+                          rx={10}
+                          fill={edge.isBridge ? '#FDF4DC' : owner.color}
+                          stroke={edge.isBridge ? owner.color : '#FFFDF9'}
+                          strokeWidth={1.8}
+                        />
+                        <text
+                          x={mx}
+                          y={edge.isBridge ? my + 27.5 : my + 3.8}
+                          textAnchor="middle"
+                          fontSize={compact ? 10 : 11}
+                          fontWeight={800}
+                          fill={edge.isBridge ? '#18222D' : owner.textOnColor}
+                        >
+                          {edge.isBridge ? `${owner.numberLabel}호 소유` : `#${owner.numberLabel}`}
+                        </text>
+                      </g>
+                    </g>
+                  )}
+
+                  {/* Student Draft Route Animated Marching Trail */}
+                  {isDraftRoute && (
+                    <line
+                      x1={p1.x}
+                      y1={p1.y}
+                      x2={p2.x}
+                      y2={p2.y}
+                      stroke="#0EA5E9"
+                      strokeWidth={4.5}
+                      strokeDasharray="8 6"
+                      strokeLinecap="round"
+                      className="fx-route-march"
+                    />
+                  )}
+
+                  {/* Selected Edge Active Ring */}
+                  {isSelected && (
+                    <line
+                      x1={p1.x}
+                      y1={p1.y}
+                      x2={p2.x}
+                      y2={p2.y}
+                      stroke="#18222D"
+                      strokeWidth={15}
+                      strokeLinecap="round"
+                      opacity={0.22}
+                    />
+                  )}
+
+                  {/* Selected Build Reservation Marker */}
+                  {isSelectedBuild && (
+                    <g transform={`translate(${mx}, ${my})`} filter={`url(#${idTokenShadow})`}>
+                      <circle r={12.5} fill="#066E50" stroke="#FFFDF9" strokeWidth={2.2} />
+                      <text y={4.5} textAnchor="middle" fontSize={14} fontWeight={900} fill="#FFFFFF">
+                        +
+                      </text>
+                    </g>
+                  )}
+
+                  {/* Public Posting Callout Sign (Collision-aware: avoids plazas above & landmarks above bridges) */}
+                  {phase !== 'RESOLVE' &&
+                    !isSelectedBuild &&
+                    (postingsByEdge.get(edge.id)?.length ?? 0) > 0 && (() => {
+                      const st1 = map.stations[edge.from];
+                      const st2 = map.stations[edge.to];
+                      const minCol = Math.min(st1?.col ?? 0, st2?.col ?? 0);
+                      const minRow = Math.min(st1?.row ?? 0, st2?.row ?? 0);
+                      const leftSt = (st1?.col ?? 0) <= (st2?.col ?? 0) ? st1 : st2;
+                      const rightSt = (st1?.col ?? 0) <= (st2?.col ?? 0) ? st2 : st1;
+                      const plazaAbove =
+                        isHoriz &&
+                        map.plazas.some((pl) => pl.col === minCol && pl.row + 1 === minRow);
+                      const landmarkShiftX =
+                        !edge.isBridge && isHoriz && plazaAbove
+                          ? leftSt?.name && !rightSt?.name
+                            ? 16
+                            : rightSt?.name && !leftSt?.name
+                              ? -16
+                              : 0
+                          : 0;
+                      const offsetX = edge.isBridge ? 0 : isHoriz ? landmarkShiftX : 36;
+                      // On bridges, place below the owner plaque over open cerulean river; on bottom edges of plazas, place below rail
+                      const offsetY = edge.isBridge
+                        ? edge.kind === 'private'
+                          ? 46
+                          : 32
+                        : isHoriz
+                          ? plazaAbove
+                            ? 24
+                            : -23
+                          : 0;
+                      const edgePostings = postingsByEdge.get(edge.id)!;
+                      return (
+                        <g
+                          transform={`translate(${mx + offsetX}, ${my + offsetY})`}
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            const first = edgePostings[0];
+                            if (first) onPostingClick?.(first);
+                          }}
+                          style={{ cursor: onPostingClick ? 'pointer' : 'default' }}
+                          filter={`url(#${idPlaqueShadow})`}
+                        >
+                          <rect
+                            x={compact ? -35 : -45}
+                            y={-11.5}
+                            width={compact ? 70 : 90}
+                            height={23}
+                            rx={11.5}
+                            fill="#FDF3D4"
+                            stroke="#C48417"
+                            strokeWidth={1.8}
+                          />
+                          <text
+                            y={4}
+                            textAnchor="middle"
+                            fontSize={compact ? 10 : 11}
+                            fontWeight={800}
+                            fill="#6A4205"
+                          >
+                            {compact ? '요청 ' : '공개 요청 '}
+                            {edgePostings[0].price}C
+                            {edgePostings.length > 1 ? ` +${edgePostings.length - 1}` : ''}
+                          </text>
+                        </g>
+                      );
+                    })()}
+                </g>
+              );
+            })}
+
+            {/* 7. RESOLVE PHASE: ANIMATED TRAIN TRAILS & BARRICADE MARKERS */}
+            {phase === 'RESOLVE' && lastResolution && (
+              <g>
+                {lastResolution.movements.map((mov) => {
+                  const train = trainById.get(mov.trainId);
+                  if (!train) return null;
+                  return (
+                    <g key={`mov_${mov.trainId}`}>
+                      {mov.steps.map((step, sIdx) => {
+                        const p1 = posOf(step.fromStationId);
+                        const p2 = posOf(step.toStationId);
+
+                        if (step.outcome === 'blocked') {
+                          // Position at 26% from approaching station so midpoint owner badge (#03) stays 100% unobstructed
+                          const bx = p1.x + (p2.x - p1.x) * 0.25;
+                          const by = p1.y + (p2.y - p1.y) * 0.25;
+                          return (
+                            <g key={`blk_${mov.trainId}_${sIdx}`} filter={`url(#${idPlaqueShadow})`}>
+                              <circle cx={bx} cy={by} r={9.5} fill="#C52840" stroke="#FFFDF9" strokeWidth={2} />
+                              <line x1={bx - 3.8} y1={by - 3.8} x2={bx + 3.8} y2={by + 3.8} stroke="#FFF" strokeWidth={2.3} strokeLinecap="round" />
+                              <line x1={bx + 3.8} y1={by - 3.8} x2={bx - 3.8} y2={by + 3.8} stroke="#FFF" strokeWidth={2.3} strokeLinecap="round" />
+                            </g>
+                          );
+                        }
+
+                        return (
+                          <line
+                            key={`st_${mov.trainId}_${sIdx}`}
+                            x1={p1.x}
+                            y1={p1.y}
+                            x2={p2.x}
+                            y2={p2.y}
+                            stroke={train.color}
+                            strokeWidth={4.5}
+                            strokeDasharray="9 5"
+                            strokeLinecap="round"
+                            opacity={0.85}
+                            className="fx-route-march"
+                          />
+                        );
+                      })}
+                    </g>
+                  );
+                })}
+              </g>
+            )}
+
+            {/* 8. 2.5D CERAMIC STATION TILES & LANDMARK PLAQUES */}
+            {Object.values(map.stations).map((st) => {
+              const { x, y } = posOf(st.id);
+              const isHighlightedDest = destPos && highlightedTrain?.currentDestinationId === st.id;
+              const tileSize = compact ? 22 : 24;
+              const half = tileSize / 2;
+
+              return (
+                <g key={st.id}>
+                  {/* Destination Pulsing Brass Compass Beacon */}
+                  {isHighlightedDest && (
+                    <g>
+                      <circle
+                        cx={x}
+                        cy={y}
+                        r={22}
+                        fill="#FDF3D4"
+                        opacity={0.42}
+                        className="fx-hotspot-pulse"
+                      />
+                      <circle
+                        cx={x}
+                        cy={y}
+                        r={19}
+                        fill="none"
+                        stroke="#C48417"
+                        strokeWidth={3}
+                        strokeDasharray="5 3"
+                        className="fx-hotspot-pulse"
+                      />
+                    </g>
+                  )}
+
+                  {/* 2.5D Station Tile Extrusion Base */}
+                  <rect
+                    x={x - half}
+                    y={y - half + 3.2}
+                    width={tileSize}
+                    height={tileSize}
+                    rx={6.5}
+                    fill={isHighlightedDest ? '#B87810' : '#2F3E4F'}
+                    opacity={0.82}
+                  />
+                  {/* Station Tile Top Ivory Face */}
+                  <rect
+                    x={x - half}
+                    y={y - half}
+                    width={tileSize}
+                    height={tileSize}
+                    rx={6.5}
+                    fill={isHighlightedDest ? '#FEF3C7' : '#FFFDF8'}
+                    stroke={isHighlightedDest ? '#C48417' : '#324254'}
+                    strokeWidth={isHighlightedDest ? 2.4 : 1.9}
+                  />
+                  {/* Crisp Coordinate Code (Legible!) */}
+                  <text
+                    x={x}
+                    y={y + 3.8}
+                    textAnchor="middle"
+                    fontSize={compact ? 9 : 10}
+                    fontWeight={800}
+                    fontFamily="var(--font-mono)"
+                    fill={st.name || isHighlightedDest ? '#18222D' : '#4E5F72'}
+                  >
+                    {st.code}
+                  </text>
+
+                  {/* Named City Landmark Sign Plaque */}
+                  {st.name && (
+                    <g transform={`translate(${x}, ${y + 25})`} filter={`url(#${idPlaqueShadow})`}>
+                      <rect
+                        x={-Math.max(28, st.name.length * 7.5 + 8)}
+                        y={-10.5}
+                        width={Math.max(56, st.name.length * 15 + 16)}
+                        height={21}
+                        rx={7.5}
+                        fill={isHighlightedDest ? '#1B2632' : '#FFFDF9'}
+                        stroke={isHighlightedDest ? '#E0A42E' : '#324254'}
+                        strokeWidth={1.6}
+                      />
+                      <text
+                        y={4}
+                        textAnchor="middle"
+                        fontSize={compact ? 10.5 : 11.8}
+                        fontWeight={800}
+                        fill={isHighlightedDest ? '#FCE49C' : '#18222D'}
+                      >
+                        {st.name}
+                      </text>
+                    </g>
+                  )}
+                </g>
+              );
+            })}
+
+            {/* 9. HANDCRAFTED 2.5D MINIATURE LACQUERED LOCOMOTIVE TOKENS */}
+            {Array.from(trainsByStation.entries()).map(([stId, stationTrains]) => {
+              const base = posOf(stId);
+              return stationTrains.map((train, i) => {
+                const angle = (i * 2 * Math.PI) / Math.max(1, stationTrains.length);
+                const spread = stationTrains.length === 1 ? 0 : 17;
+                const tx = base.x + Math.cos(angle) * spread;
+                const ty = base.y + Math.sin(angle) * spread - (stationTrains.length === 1 ? 5 : 2);
+                const isMine = highlightTrainId === train.id;
+
+                return (
+                  <g
+                    key={train.id}
+                    className="train-token-group"
+                    transform={`translate(${tx}, ${ty})`}
+                    filter={`url(#${idTokenShadow})`}
+                  >
+                    {/* Player Ownership Ground Halo */}
+                    {isMine && (
+                      <ellipse
+                        cx={0}
+                        cy={4}
+                        rx={23}
+                        ry={17}
+                        fill="none"
+                        stroke={train.color}
+                        strokeWidth={2.6}
+                        strokeDasharray="4 3"
+                        opacity={0.9}
+                      />
+                    )}
+
+                    {/* Animated Steam Puff from Smokestack on Highlighted or Resolve Trains */}
+                    {(isMine || phase === 'RESOLVE') && (
+                      <g className="fx-steam-puff">
+                        <circle cx={11} cy={-18} r={3.6} fill="#FFFFFF" opacity={0.85} />
+                        <circle cx={14.5} cy={-22} r={2.4} fill="#F1F5F9" opacity={0.7} />
+                      </g>
+                    )}
+
+                    {/* 2.5D Dark-Lacquer Chassis Extrusion Base (Gives true physical piece height!) */}
+                    <rect
+                      x={-18}
+                      y={-7.5}
+                      width={36}
+                      height={23}
+                      rx={7.5}
+                      fill={train.darkColor}
+                      stroke="#FFFDF9"
+                      strokeWidth={2}
+                    />
+                    {/* Miniature Brass Wheels Accent */}
+                    <circle cx={-9.5} cy={14.5} r={2.8} fill="#1B2632" stroke="#E0A42E" strokeWidth={1.1} />
+                    <circle cx={0} cy={14.5} r={2.8} fill="#1B2632" stroke="#E0A42E" strokeWidth={1.1} />
+                    <circle cx={9.5} cy={14.5} r={2.8} fill="#1B2632" stroke="#E0A42E" strokeWidth={1.1} />
+
+                    {/* Sculpted Smokestack with Brass Rim */}
+                    <rect
+                      x={7.5}
+                      y={-17.5}
+                      width={7}
+                      height={7.5}
+                      rx={2}
+                      fill={train.darkColor}
+                      stroke="#FFFDF9"
+                      strokeWidth={1.4}
+                    />
+                    <rect x={6.8} y={-18.5} width={8.4} height={2.5} rx={1.2} fill="#E0A42E" />
+
+                    {/* Main Glossy Enamel Locomotive Body */}
+                    <rect
+                      x={-18}
+                      y={-12}
+                      width={36}
+                      height={23}
+                      rx={7.5}
+                      fill={train.color}
+                      stroke="#FFFDF9"
+                      strokeWidth={2.1}
+                    />
+                    {/* Top Specular Lacquer Sheen Strip */}
+                    <rect
+                      x={-14}
+                      y={-9.6}
+                      width={28}
+                      height={4}
+                      rx={2}
+                      fill="#FFFFFF"
+                      opacity={0.28}
+                    />
+                    {/* Brass Headlamp Dot */}
+                    <circle cx={14.5} cy={-1} r={2.2} fill="#FEF08A" stroke={train.darkColor} strokeWidth={0.8} />
+
+                    {/* Crisp Locomotive Number */}
+                    <text
+                      x={-1}
+                      y={4.2}
+                      textAnchor="middle"
+                      fontSize={12.5}
+                      fontWeight={900}
+                      fill={train.textOnColor}
+                      fontFamily="var(--font-mono)"
+                    >
+                      {train.numberLabel}
+                    </text>
+                  </g>
+                );
+              });
+            })}
+
+            {/* 10. TOP-MOST RESOLVE STAMP OVERLAYS (✓ 통과 / ✕ 대기 / +4점!) — inner <g> animates scale without overriding translate! */}
+            {phase === 'RESOLVE' && lastResolution && (
+              <g>
+                {lastResolution.movements.map((mov) => {
+                  const train = trainById.get(mov.trainId);
+                  if (!train) return null;
+                  return (
+                    <g key={`res_badges_${mov.trainId}`}>
+                      {mov.steps.map((step, sIdx) => {
+                        const p1 = posOf(step.fromStationId);
+                        const p2 = posOf(step.toStationId);
+                        const mx = (p1.x + p2.x) / 2;
+                        const my = (p1.y + p2.y) / 2;
+                        const edgeObj = map.edges[step.edgeId];
+                        const isBridge = Boolean(edgeObj?.isBridge);
+                        const isHorizStep = Math.abs(p1.y - p2.y) < 1;
+                        const sFrom = map.stations[step.fromStationId];
+                        const sTo = map.stations[step.toStationId];
+                        const leftSt = (sFrom?.col ?? 0) <= (sTo?.col ?? 0) ? sFrom : sTo;
+                        const rightSt = (sFrom?.col ?? 0) <= (sTo?.col ?? 0) ? sTo : sFrom;
+                        const landmarkNudgeX =
+                          !isBridge && isHorizStep
+                            ? leftSt?.name && !rightSt?.name
+                              ? 14
+                              : rightSt?.name && !leftSt?.name
+                                ? -14
+                                : 0
+                            : 0;
+                        const rawBadgeY = isBridge ? my + 48 : my + 27;
+                        const badgeY = Math.max(24, Math.min(height - 20, rawBadgeY));
+                        const badgeX = Math.max(46, Math.min(width - 46, mx + landmarkNudgeX));
+
+                        if (step.outcome === 'blocked') {
+                          return (
+                            <g key={`blk_b_${mov.trainId}_${sIdx}`} transform={`translate(${badgeX}, ${badgeY})`}>
+                              <g className="fx-stamp-pop" filter={`url(#${idTokenShadow})`}>
+                                <rect
+                                  x={-39}
+                                  y={-12}
+                                  width={78}
+                                  height={24}
+                                  rx={12}
+                                  fill="#C52840"
+                                  stroke="#FFFDF9"
+                                  strokeWidth={2}
+                                />
+                                <text y={4.2} textAnchor="middle" fontSize={11.5} fontWeight={800} fill="#FFFFFF">
+                                  {step.badgeText ?? `${train.numberLabel} ✕ 대기`}
+                                </text>
+                              </g>
+                            </g>
+                          );
+                        }
+
+                        if (step.outcome === 'pass_ok' || step.outcome === 'plaza_free_ok') {
+                          return (
+                            <g key={`ok_b_${mov.trainId}_${sIdx}`} transform={`translate(${badgeX}, ${badgeY})`}>
+                              <g className="fx-stamp-pop" filter={`url(#${idTokenShadow})`}>
+                                <rect
+                                  x={-39}
+                                  y={-12}
+                                  width={78}
+                                  height={24}
+                                  rx={12}
+                                  fill="#066E50"
+                                  stroke="#FFFDF9"
+                                  strokeWidth={2}
+                                />
+                                <text y={4.2} textAnchor="middle" fontSize={11.5} fontWeight={800} fill="#FFFFFF">
+                                  {step.badgeText ?? `${train.numberLabel} ✓ 통과`}
+                                </text>
+                              </g>
+                            </g>
+                          );
+                        }
+                        return null;
+                      })}
+
+                      {/* Delivery +4점 Celebratory Brass Ribbon (clamped cleanly inside SVG viewBox) */}
+                      {mov.delivered && mov.deliveredStationId && (() => {
+                        const dp = posOf(mov.deliveredStationId);
+                        const rx = Math.max(52, Math.min(width - 52, dp.x));
+                        const ry = Math.max(26, dp.y - 38);
+                        return (
+                          <g transform={`translate(${rx}, ${ry})`}>
+                            <g className="fx-stamp-pop" filter={`url(#${idTokenShadow})`}>
+                              <rect
+                                x={-44}
+                                y={-13}
+                                width={88}
+                                height={26}
+                                rx={13}
+                                fill="#E0A42E"
+                                stroke="#1B2632"
+                                strokeWidth={2}
+                              />
+                              <text y={4.5} textAnchor="middle" fontSize={12} fontWeight={900} fill="#18222D">
+                                {train.numberLabel}호 +4점!
+                              </text>
+                            </g>
+                          </g>
+                        );
+                      })()}
+                    </g>
+                  );
+                })}
+              </g>
+            )}
+          </svg>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,1314 @@
+import React, { useMemo, useState } from 'react';
+import {
+  evaluateDeliveryOption,
+  getAdjacentEdges,
+  getBuildableCandidateEdges,
+  getOtherStation,
+} from '../../../games/junction/shared/maps.js';
+import type {
+  OfferType,
+  PublicPosting,
+  RailEdge,
+  StudentPrivateView,
+} from '../../../games/junction/shared/types.js';
+import { soundEngine } from '../../../platform/audio/soundEngine.js';
+import { useRoomConnection } from '../../hooks/useRoomConnection.js';
+import { TransitBoardCanvas } from '../board/TransitBoardCanvas.js';
+import {
+  AlertIcon,
+  AnchorIcon,
+  BoltIcon,
+  BookIcon,
+  CoinIcon,
+  CompassIcon,
+  DriverCapIcon,
+  HandshakeIcon,
+  SparkIcon,
+  TicketIcon,
+  TrainIcon,
+  TrophyIcon,
+  WrenchIcon,
+} from '../icons/GameIcons.js';
+
+interface StudentMobileProps {
+  roomCode: string;
+  playerId: string;
+  pin: string;
+  onOpenTutorial: () => void;
+  onExit: () => void;
+}
+
+export const StudentMobile: React.FC<StudentMobileProps> = ({
+  roomCode,
+  playerId,
+  pin,
+  onOpenTutorial,
+  onExit,
+}) => {
+  const { view, connected, error, toast, send } = useRoomConnection<StudentPrivateView>({
+    roomCode,
+    role: 'student',
+    playerId,
+    pin,
+  });
+
+  const [shortAnswer, setShortAnswer] = useState('');
+  const [selectedEdge, setSelectedEdge] = useState<RailEdge | null>(null);
+  const [selectedPosting, setSelectedPosting] = useState<PublicPosting | null>(null);
+  const [offerPrice, setOfferPrice] = useState(2);
+  const [offerType, setOfferType] = useState<OfferType>('paid_pass');
+  const [tab, setTab] = useState<'map' | 'deals' | 'route'>('map');
+  const [partnerNoteInput, setPartnerNoteInput] = useState('');
+
+  const myTrain = view?.myTrain ?? null;
+  const pub = view?.publicBoard ?? null;
+
+  const buildableEdges = useMemo(() => {
+    if (!pub || !myTrain) return new Set<string>();
+    return new Set(getBuildableCandidateEdges(pub.map, myTrain.stationId, 3).map((e) => e.id));
+  }, [pub, myTrain]);
+
+  const deliveryComparison = useMemo(() => {
+    if (!pub || !myTrain) return null;
+    return evaluateDeliveryOption(
+      pub.map,
+      myTrain.id,
+      myTrain.stationId,
+      myTrain.currentDestinationId,
+    );
+  }, [pub, myTrain]);
+
+  const routeTailStationId = useMemo(() => {
+    if (!pub || !myTrain) return null;
+    let curr = myTrain.stationId;
+    for (const eid of myTrain.draft.routeEdgeIds) {
+      const edge = pub.map.edges[eid];
+      if (!edge) break;
+      curr = getOtherStation(edge, curr);
+    }
+    return curr;
+  }, [pub, myTrain]);
+
+  const nextStepEdges = useMemo(() => {
+    if (!pub || !routeTailStationId || !myTrain) return [];
+    if (myTrain.draft.routeEdgeIds.length >= 3) return [];
+    return getAdjacentEdges(pub.map, routeTailStationId);
+  }, [pub, routeTailStationId, myTrain]);
+
+  if (error) {
+    return (
+      <div className="mobile-frame-outer">
+        <div className="mobile-app" style={{ padding: 28, justifyContent: 'center', textAlign: 'center', gap: 14 }}>
+          <h2 style={{ margin: 0, fontSize: 22 }}>연결 오류</h2>
+          <p style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: 15 }}>{error}</p>
+          <button className="btn btn-dark" onClick={onExit}>다시 입장하기</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!view || !pub) {
+    return (
+      <div className="mobile-frame-outer">
+        <div className="mobile-app" style={{ padding: 28, justifyContent: 'center', alignItems: 'center', gap: 12 }}>
+          <TrainIcon size={40} color="#066E50" />
+          <div style={{ fontWeight: 800, fontSize: 16 }}>방 {roomCode}에 연결 중...</div>
+        </div>
+      </div>
+    );
+  }
+
+  const { me, myQuiz, myOffers, myReceipt } = view;
+  const roleLabel =
+    me.role === 'driver' ? '기관사 · 경로/건설' : me.role === 'stationmaster' ? '역장 · 협상/통행표' : '1인 열차 운영';
+
+  const nowActionGuide = (() => {
+    if (pub.phase === 'LOBBY') return '교사가 게임을 시작할 때까지 대기해요. 규칙 가이드를 미리 볼 수 있어요.';
+    if (pub.phase === 'QUIZ') return '1단계 · 퀴즈 최대 3문항에 도전해 미리보기·크레딧·우선권 부스트를 챙기세요.';
+    if (pub.phase === 'NEGOTIATE') {
+      if (me.role === 'driver') return '2단계 [기관사] 지도에서 건설할 점선 선로 1개를 예약하거나 정비를 고르세요.';
+      if (me.role === 'stationmaster') return '2단계 [역장] 남의 선로를 눌러 공개 요청을 걸거나 1:1 조건에 동의하세요.';
+      return '2단계 · 지도의 선로를 눌러 협상하거나 선로 1개 건설(또는 정비 +1C)을 고르세요.';
+    }
+    if (pub.phase === 'FINALIZE') {
+      if (me.role === 'driver') return '3단계 [기관사] [경로·통행표] 탭에서 최대 3구간 경로를 확정하세요.';
+      if (me.role === 'stationmaster') return '3단계 [역장] [경로·통행표] 탭에서 단 1장의 통행표 대상을 확정하세요.';
+      return '3단계 마감 전 · [경로·통행표] 탭에서 3구간 경로와 단 1장의 통행표를 확정하세요.';
+    }
+    if (pub.phase === 'RESOLVE') return '4단계 · 운행 완료! 아래 내 비공개 영수증에서 통행료와 점수를 확인하세요.';
+    return '게임 종료! 최종 순위와 오답 복기를 전광판에서 확인하세요.';
+  })();
+
+  const handleEdgeTap = (edge: RailEdge) => {
+    soundEngine.playClick();
+    setSelectedPosting(null);
+    setSelectedEdge(edge);
+
+    if (tab === 'route' && me.canEditRouteAndBuild && myTrain && (pub.phase === 'NEGOTIATE' || pub.phase === 'FINALIZE')) {
+      if (nextStepEdges.some((e) => e.id === edge.id)) {
+        const nextRoute = [...myTrain.draft.routeEdgeIds, edge.id];
+        send('student:setRoute', { routeEdgeIds: nextRoute, lock: false });
+      }
+    }
+  };
+
+  const agreedGrantableOffers = myOffers.filter(
+    (o) =>
+      o.status === 'agreed' &&
+      myTrain &&
+      ((o.type === 'paid_pass' && o.sellerTrainId === myTrain.id) ||
+        (o.type !== 'paid_pass' &&
+          (o.proposerTrainId === myTrain.id || o.counterpartyTrainId === myTrain.id))),
+  );
+
+  const activeDealCount = myOffers.filter((o) => o.status === 'pending' || o.status === 'agreed').length;
+
+  return (
+    <div className="mobile-frame-outer">
+      <div className="mobile-app">
+        {/* TOP B2-v1.4 MIDNIGHT SLATE HEADER */}
+        <header className="mobile-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
+            {myTrain ? (
+              <span
+                className="train-number-pill"
+                style={{
+                  background: myTrain.color,
+                  color: myTrain.textOnColor,
+                }}
+              >
+                {myTrain.numberLabel}호
+              </span>
+            ) : (
+              <TrainIcon size={24} color="#FAF6EE" />
+            )}
+            <div>
+              <div style={{ fontSize: 14.5, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6, color: '#FFFFFF' }}>
+                <DriverCapIcon size={15} color="#F2C96B" />
+                <span>{roleLabel}</span>
+              </div>
+              <div style={{ fontSize: 12.5, color: '#CBD5E1', marginTop: 1 }}>
+                {me.playerName} · PIN <span className="mono" style={{ color: '#F8FAFC', fontWeight: 700 }}>{me.pin}</span>
+                {me.partnerName ? ` · 짝: ${me.partnerName}` : ''}
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {myTrain && (
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: 11.5, color: '#9FB0C2', fontWeight: 700 }}>목적지</div>
+                <div style={{ fontSize: 14, fontWeight: 800, color: '#FCE49C', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <AnchorIcon size={13} color="#FCE49C" />
+                  {myTrain.currentDestinationLabel.split(' ')[0]}
+                </div>
+              </div>
+            )}
+            <button
+              className="btn btn-sm btn-ghost-dark"
+              style={{ padding: '6px 10px', minHeight: 36 }}
+              onClick={onOpenTutorial}
+              aria-label="규칙 도움말"
+            >
+              <BookIcon size={16} />
+            </button>
+          </div>
+        </header>
+
+        {/* PHASE CLOCK & INTUITIVE ACTION GUIDE */}
+        <div className="mobile-action-banner">
+          <span
+            className="mono"
+            style={{
+              background: '#1B2632',
+              color: '#FCE49C',
+              padding: '4px 9px',
+              borderRadius: 8,
+              fontSize: 13.5,
+              fontWeight: 800,
+              flexShrink: 0,
+            }}
+          >
+            {pub.phase === 'LOBBY' || pub.phase === 'DEBRIEF'
+              ? `R${pub.round}`
+              : `${Math.floor(pub.timerRemainingSec / 60)}:${String(pub.timerRemainingSec % 60).padStart(2, '0')}`}
+          </span>
+          <span>{nowActionGuide}</span>
+        </div>
+
+        {/* WALLET & STATUS STRIP */}
+        {myTrain && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '11px 18px',
+              background: '#FFFDF9',
+              borderBottom: '1.5px solid var(--border-light)',
+              fontSize: 14,
+              fontWeight: 800,
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+              <CoinIcon size={19} />
+              <span style={{ color: 'var(--ink-secondary)', fontWeight: 700 }}>사용 가능</span>
+              <span className="mono" style={{ color: '#066E50', fontSize: 15.5 }}>{myTrain.walletAvailable}C</span>
+              <span style={{ color: 'var(--border-strong)' }}>|</span>
+              <span style={{ color: 'var(--ink-secondary)', fontWeight: 700 }}>예약</span>
+              <span className="mono" style={{ color: '#B87810', fontSize: 15.5 }}>{myTrain.walletReserved}C</span>
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+              {myTrain.hasPriorityBoost && (
+                <span className="badge badge-amber" style={{ padding: '3px 8px', fontSize: 12 }}>
+                  <BoltIcon size={12} color="#6A4205" /> 우선권
+                </span>
+              )}
+              <span className="mono" style={{ color: 'var(--ink-primary)', fontSize: 15.5 }}>{myTrain.score}점</span>
+            </span>
+          </div>
+        )}
+
+        {/* MAIN CONTENT BY PHASE */}
+        <div style={{ padding: '16px 16px 20px', display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
+          {/* LOBBY */}
+          {pub.phase === 'LOBBY' && (
+            <div className="ticket-card" style={{ textAlign: 'center', padding: '26px 22px', display: 'grid', gap: 14 }}>
+              <img
+                src="/assets/junction-trophy.jpg"
+                alt="분기점 브라스 기관차"
+                style={{
+                  width: 96,
+                  height: 96,
+                  borderRadius: 18,
+                  objectFit: 'cover',
+                  margin: '0 auto',
+                  border: '2px solid #DFD4BE',
+                  boxShadow: '0 8px 20px rgba(24,34,45,0.12)',
+                }}
+              />
+              <div>
+                <h2 style={{ margin: '0 0 6px', fontSize: 22, fontWeight: 900, letterSpacing: '-0.025em' }}>
+                  입장 완료!
+                </h2>
+                <p style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: 15 }}>
+                  <strong style={{ color: 'var(--ink-primary)' }}>{me.playerName}</strong>님, 방{' '}
+                  <strong className="mono">{pub.roomCode}</strong>에 연결되었어요.
+                </p>
+              </div>
+
+              <div
+                style={{
+                  padding: '13px 14px',
+                  borderRadius: 12,
+                  background: '#FFFFFF',
+                  border: '1.5px dashed var(--border-strong)',
+                  fontSize: 14,
+                }}
+              >
+                재입장 PIN:{' '}
+                <strong className="mono" style={{ fontSize: 19, color: '#066E50', letterSpacing: '0.08em' }}>
+                  {me.pin}
+                </strong>
+                <div style={{ fontSize: 13, color: 'var(--ink-muted)', marginTop: 4 }}>
+                  새로고침하거나 연결이 끊겨도 이 번호로 바로 복구돼요
+                </div>
+              </div>
+
+              <button className="btn btn-lg btn-agree" style={{ width: '100%' }} onClick={onOpenTutorial}>
+                <BookIcon size={17} /> 시작 전 1분 규칙 가이드 보기
+              </button>
+            </div>
+          )}
+
+          {/* PHASE 1: QUIZ */}
+          {pub.phase === 'QUIZ' && myQuiz && (
+            <div style={{ display: 'grid', gap: 14 }}>
+              <div className="ticket-card" style={{ padding: '20px 20px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <span className="badge badge-dark">라운드 {pub.round} 퀴즈</span>
+                  <span className="badge badge-green">
+                    {myQuiz.isPair
+                      ? `페어 합산 ${myQuiz.teamCorrectCount}/6 · 티어 ${myQuiz.currentTier}`
+                      : `정답 ${myQuiz.myCorrectCount}/3 · 티어 ${myQuiz.currentTier}`}
+                  </span>
+                </div>
+
+                {(() => {
+                  const nextQ = myQuiz.questions.find(
+                    (q) => !myQuiz.attempts.some((a) => a.questionId === q.id),
+                  );
+                  if (!nextQ) {
+                    return (
+                      <div style={{ marginTop: 18, textAlign: 'center', display: 'grid', gap: 10 }}>
+                        <div style={{ fontSize: 18, fontWeight: 900, color: '#066E50' }}>
+                          이번 라운드 3문항 도전 완료!
+                        </div>
+                        <div style={{ fontSize: 14, color: 'var(--ink-secondary)', lineHeight: 1.5 }}>
+                          {myQuiz.currentTier === 0
+                            ? '오답이어도 선로 건설·협상·운행은 모두 정상 진행돼요.'
+                            : '아래에서 이번 라운드 퀴즈 보상을 골라 두세요.'}
+                        </div>
+
+                        {myQuiz.currentTier === 1 && pub.round < pub.totalRounds && (
+                          <div className="cta-row" style={{ marginTop: 6 }}>
+                            <button
+                              className={`btn ${myQuiz.rewardChoice === 'preview' ? 'btn-agree' : 'btn-outline'}`}
+                              onClick={() => send('student:chooseQuizReward', { choice: 'preview' })}
+                            >
+                              다음 목적지 미리보기
+                            </button>
+                            <button
+                              className={`btn ${myQuiz.rewardChoice === 'credit' ? 'btn-agree' : 'btn-outline'}`}
+                              onClick={() => send('student:chooseQuizReward', { choice: 'credit' })}
+                            >
+                              즉시 +1C 받기
+                            </button>
+                          </div>
+                        )}
+                        {myQuiz.currentTier >= 2 && pub.round < pub.totalRounds && (
+                          <div className="cta-row" style={{ marginTop: 6 }}>
+                            <button
+                              className={`btn ${myQuiz.rewardChoice === 'both' ? 'btn-agree' : 'btn-outline'}`}
+                              onClick={() => send('student:chooseQuizReward', { choice: 'both' })}
+                            >
+                              미리보기 + 1C
+                            </button>
+                            <button
+                              className={`btn ${myQuiz.rewardChoice === 'two_credits' ? 'btn-agree' : 'btn-outline'}`}
+                              onClick={() => send('student:chooseQuizReward', { choice: 'two_credits' })}
+                            >
+                              즉시 +2C 받기
+                            </button>
+                          </div>
+                        )}
+                        {myQuiz.currentTier === 3 && (
+                          <div className="badge badge-amber" style={{ justifyContent: 'center', padding: '8px 12px', fontSize: 13.5 }}>
+                            <BoltIcon size={14} color="#6A4205" /> 3단계 달성 · 건설 우선권 부스트 자동 예약됨
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  const qNum = myQuiz.attempts.length + 1;
+                  return (
+                    <div style={{ marginTop: 16 }}>
+                      <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--ink-muted)' }}>
+                        문항 {qNum} / {myQuiz.questions.length}
+                        {nextQ.category ? ` · 구역 주제 [${nextQ.category}]` : ''}
+                      </div>
+                      <h3 style={{ margin: '8px 0 16px', fontSize: 18, fontWeight: 800, lineHeight: 1.5, letterSpacing: '-0.015em' }}>
+                        {nextQ.question}
+                      </h3>
+
+                      {nextQ.choices.length >= 2 ? (
+                        <div style={{ display: 'grid', gap: 10 }}>
+                          {nextQ.choices.map((ch, idx) => (
+                            <button
+                              key={`${nextQ.id}_${ch}`}
+                              className="btn btn-outline"
+                              style={{ justifyContent: 'flex-start', padding: '13px 16px', textAlign: 'left', fontSize: 15 }}
+                              onClick={(e) => {
+                                e.currentTarget.blur();
+                                soundEngine.playClick();
+                                send('student:submitQuiz', { questionId: nextQ.id, answer: ch });
+                              }}
+                            >
+                              <span
+                                className="mono"
+                                style={{
+                                  width: 24,
+                                  height: 24,
+                                  borderRadius: 7,
+                                  background: 'var(--surface-subtle)',
+                                  color: 'var(--ink-primary)',
+                                  display: 'inline-grid',
+                                  placeItems: 'center',
+                                  fontSize: 12.5,
+                                  fontWeight: 800,
+                                  flexShrink: 0,
+                                }}
+                              >
+                                {idx + 1}
+                              </span>
+                              <span>{ch}</span>
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            if (!shortAnswer.trim()) return;
+                            send('student:submitQuiz', { questionId: nextQ.id, answer: shortAnswer });
+                            setShortAnswer('');
+                          }}
+                          style={{ display: 'flex', gap: 8 }}
+                        >
+                          <input
+                            className="input-field"
+                            placeholder="정답을 입력하세요"
+                            value={shortAnswer}
+                            onChange={(e) => setShortAnswer(e.target.value)}
+                          />
+                          <button type="submit" className="btn btn-agree" style={{ flexShrink: 0 }}>
+                            제출
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {myQuiz.attempts.length > 0 && (
+                <div style={{ display: 'grid', gap: 8 }}>
+                  {myQuiz.attempts.map((a, i) => (
+                    <div
+                      key={a.questionId}
+                      style={{
+                        padding: '11px 14px',
+                        borderRadius: 12,
+                        background: a.correct ? 'var(--accent-emerald-soft)' : 'var(--accent-crimson-soft)',
+                        border: `1.5px solid ${a.correct ? 'var(--accent-emerald-border)' : 'var(--accent-crimson-border)'}`,
+                        fontSize: 13.5,
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      <strong style={{ color: a.correct ? 'var(--accent-emerald-ink)' : 'var(--accent-crimson-ink)' }}>
+                        {i + 1}번 {a.correct ? '✓ 정답!' : `✕ 오답 (정답: ${a.correctAnswer})`}
+                      </strong>
+                      {a.explanation && <div style={{ color: 'var(--ink-secondary)', marginTop: 3 }}>{a.explanation}</div>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* PHASE 2 & 3: NEGOTIATION + BUILD + FINAL ROUTE & PASS */}
+          {(pub.phase === 'NEGOTIATE' || pub.phase === 'FINALIZE') && myTrain && (
+            <>
+              {/* Delivery Distance Shortcut Banner (B2-v1.4: 3칸 vs 5칸) */}
+              {deliveryComparison && (
+                <div
+                  style={{
+                    background: 'linear-gradient(135deg, #213040 0%, #16202B 100%)',
+                    color: '#FFFFFF',
+                    borderRadius: 13,
+                    padding: '11px 15px',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontSize: 13.5,
+                    fontWeight: 700,
+                    boxShadow: '0 4px 12px rgba(24,34,45,0.16)',
+                  }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <CompassIcon size={15} color="#FCE49C" />
+                    목적지 <strong style={{ color: '#FCE49C' }}>{myTrain.currentDestinationLabel}</strong>
+                  </span>
+                  <span className="mono" style={{ fontSize: 13, color: '#E2E8F0' }}>
+                    지름길 {deliveryComparison.allTracksSteps}칸({deliveryComparison.allTracksTurns}턴) vs 공용 {deliveryComparison.publicSteps}칸({deliveryComparison.publicTurns}턴)
+                  </span>
+                </div>
+              )}
+
+              {myTrain.nextDestinationPreview && (
+                <div className="badge badge-green" style={{ justifyContent: 'center', padding: '8px 12px', fontSize: 13.5 }}>
+                  <SparkIcon size={14} color="#054F39" /> 다음 배송지 미리보기: {myTrain.nextDestinationPreview.label}
+                </div>
+              )}
+
+              {/* Crisp Segmented 3-Tab Switcher */}
+              <div className="segmented-tabs" role="tablist">
+                <button
+                  role="tab"
+                  aria-selected={tab === 'map'}
+                  className={`segmented-tab ${tab === 'map' ? 'is-active' : ''}`}
+                  onClick={() => setTab('map')}
+                >
+                  지도·건설
+                </button>
+                <button
+                  role="tab"
+                  aria-selected={tab === 'deals'}
+                  className={`segmented-tab ${tab === 'deals' ? 'is-active' : ''}`}
+                  onClick={() => setTab('deals')}
+                >
+                  거래함 ({activeDealCount})
+                </button>
+                <button
+                  role="tab"
+                  aria-selected={tab === 'route'}
+                  className={`segmented-tab ${tab === 'route' ? 'is-active' : ''}`}
+                  onClick={() => setTab('route')}
+                >
+                  경로·통행표
+                </button>
+              </div>
+
+              {/* Interactive Mini 2.5D Transit Map */}
+              {tab !== 'deals' && (
+                <div className="card" style={{ padding: 6 }}>
+                  <TransitBoardCanvas
+                    board={pub}
+                    compact
+                    highlightTrainId={myTrain.id}
+                    selectedEdgeId={selectedEdge?.id ?? null}
+                    draftRouteEdgeIds={myTrain.draft.routeEdgeIds}
+                    buildableEdgeIds={me.canEditRouteAndBuild ? buildableEdges : undefined}
+                    selectedBuildEdgeId={
+                      myTrain.draft.buildChoice.kind === 'build'
+                        ? myTrain.draft.buildChoice.edgeId
+                        : null
+                    }
+                    onEdgeClick={handleEdgeTap}
+                    onPostingClick={(posting) => {
+                      soundEngine.playClick();
+                      setSelectedPosting(posting);
+                      setSelectedEdge(pub.map.edges[posting.edgeId] ?? null);
+                    }}
+                  />
+                </div>
+              )}
+
+              {/* TAB 1: MAP INTERACTION & BUILD/MAINTENANCE */}
+              {tab === 'map' && (
+                <div style={{ display: 'grid', gap: 12 }}>
+                  {/* Clicked Public Posting -> B2-v1.4 [2C 조건에 동의] + Escrow Notice */}
+                  {selectedPosting && selectedPosting.requesterTrainId !== myTrain.id && (() => {
+                    const pEdge = pub.map.edges[selectedPosting.edgeId];
+                    const segLabel = pEdge
+                      ? (pEdge.bridgeName ?? `${pub.map.stations[pEdge.from]?.code ?? ''}–${pub.map.stations[pEdge.to]?.code ?? ''} 선로`)
+                      : '개인 선로';
+                    return (
+                      <div className="ticket-card fx-float-in">
+                        <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--ink-muted)' }}>
+                          전광판 공개 요청 · {pub.trains.find((t) => t.id === selectedPosting.requesterTrainId)?.numberLabel}호
+                        </div>
+                        <div style={{ fontSize: 18, fontWeight: 900, marginTop: 6 }}>
+                          {segLabel} 사용 ·{' '}
+                          <span className="mono" style={{ color: '#066E50' }}>{selectedPosting.price}C</span>
+                        </div>
+                        <div
+                          style={{
+                            marginTop: 10,
+                            padding: '9px 12px',
+                            borderRadius: 10,
+                            background: '#1B2632',
+                            color: '#FCE49C',
+                            fontSize: 13,
+                            fontWeight: 700,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 7,
+                          }}
+                        >
+                          <TicketIcon size={15} color="#FCE49C" />
+                          <span>{selectedPosting.price}C 예약 · 통행표는 마감 때 공개</span>
+                        </div>
+                        <button
+                          className="btn btn-lg btn-agree"
+                          style={{ width: '100%', marginTop: 12 }}
+                          disabled={!me.canEditOffersAndPass}
+                          onClick={() => {
+                            send('student:agreePublicPosting', { postingId: selectedPosting.id });
+                            setSelectedPosting(null);
+                            setTab('deals');
+                          }}
+                        >
+                          {selectedPosting.price}C 조건에 동의
+                        </button>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Clicked Private Rail -> Post Public Request or Send 1:1 Offer */}
+                  {selectedEdge && selectedEdge.kind === 'private' && selectedEdge.ownerTrainId && (() => {
+                    const segCode = `${pub.map.stations[selectedEdge.from]?.code ?? ''}–${pub.map.stations[selectedEdge.to]?.code ?? ''}`;
+                    const railTitle = selectedEdge.bridgeName
+                      ? `${selectedEdge.bridgeName} (${segCode})`
+                      : `${segCode} 개인 선로`;
+                    const ownerTrain = pub.trains.find((t) => t.id === selectedEdge.ownerTrainId);
+                    return (
+                      <div className="ticket-card fx-float-in">
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                          <strong style={{ fontSize: 16, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                            {ownerTrain && <span className="train-swatch" style={{ background: ownerTrain.color }} />}
+                            {railTitle} · {ownerTrain?.numberLabel}호 소유
+                          </strong>
+                          <button
+                            className="btn btn-sm btn-outline"
+                            style={{ padding: '4px 10px', minHeight: 32 }}
+                            onClick={() => setSelectedEdge(null)}
+                          >
+                            닫기
+                          </button>
+                        </div>
+
+                        {selectedEdge.ownerTrainId === myTrain.id ? (
+                          <div style={{ marginTop: 12, display: 'grid', gap: 10 }}>
+                            <div style={{ fontSize: 13.5, color: 'var(--ink-secondary)' }}>
+                              내 소유 선로예요. 전광판에 판매 공개 요청을 걸 수 있어요.
+                            </div>
+                            <div style={{ display: 'flex', gap: 8 }}>
+                              {[1, 2, 3].map((p) => (
+                                <button
+                                  key={p}
+                                  className={`btn btn-sm ${offerPrice === p ? 'btn-dark' : 'btn-outline'}`}
+                                  style={{ flex: 1 }}
+                                  onClick={() => setOfferPrice(p)}
+                                >
+                                  <span className="mono">{p}C</span>
+                                </button>
+                              ))}
+                            </div>
+                            <button
+                              className="btn btn-agree"
+                              style={{ width: '100%' }}
+                              disabled={!me.canEditOffersAndPass || pub.phase !== 'NEGOTIATE'}
+                              onClick={() =>
+                                send('student:upsertPublicPosting', {
+                                  edgeId: selectedEdge.id,
+                                  intent: 'sell',
+                                  price: offerPrice,
+                                })
+                              }
+                            >
+                              내 선로 {offerPrice}C 공개 게시
+                            </button>
+                          </div>
+                        ) : (
+                          <div style={{ marginTop: 12, display: 'grid', gap: 10 }}>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+                              {(
+                                [
+                                  { id: 'paid_pass', label: '통행권 구매' },
+                                  { id: 'mutual_swap', label: '표 맞교환' },
+                                  { id: 'swap_with_diff', label: '교환+차액' },
+                                ] as Array<{ id: OfferType; label: string }>
+                              ).map((t) => (
+                                <button
+                                  key={t.id}
+                                  className={`btn btn-sm ${offerType === t.id ? 'btn-dark' : 'btn-outline'}`}
+                                  onClick={() => setOfferType(t.id)}
+                                >
+                                  {t.label}
+                                </button>
+                              ))}
+                            </div>
+
+                            {offerType !== 'mutual_swap' && (
+                              <div style={{ display: 'flex', gap: 7 }}>
+                                {[0, 1, 2, 3].map((p) => (
+                                  <button
+                                    key={p}
+                                    className={`btn btn-sm ${offerPrice === p ? 'btn-amber' : 'btn-outline'}`}
+                                    style={{ flex: 1 }}
+                                    onClick={() => setOfferPrice(p)}
+                                  >
+                                    <span className="mono">{p}C</span>
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+
+                            <div className="cta-row">
+                              <button
+                                className="btn btn-agree"
+                                disabled={!me.canEditOffersAndPass}
+                                onClick={() => {
+                                  send('student:createOffer', {
+                                    targetTrainId: selectedEdge.ownerTrainId,
+                                    type: offerType,
+                                    roleAsSeller: false,
+                                    price: offerType === 'mutual_swap' ? 0 : offerPrice,
+                                    edgeHintId: selectedEdge.id,
+                                  });
+                                  setTab('deals');
+                                }}
+                              >
+                                <HandshakeIcon size={16} /> 1:1 제안 보내기
+                              </button>
+                              <button
+                                className="btn btn-outline"
+                                disabled={!me.canEditOffersAndPass || pub.phase !== 'NEGOTIATE'}
+                                onClick={() =>
+                                  send('student:upsertPublicPosting', {
+                                    edgeId: selectedEdge.id,
+                                    intent: 'buy',
+                                    price: offerPrice,
+                                  })
+                                }
+                              >
+                                전광판 공개 요청
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {/* Clicked Candidate Edge -> Build Reservation */}
+                  {selectedEdge && selectedEdge.kind === 'candidate' && (
+                    <div className="ticket-card fx-float-in">
+                      <div style={{ fontWeight: 900, fontSize: 15.5 }}>
+                        건설 후보지 ({pub.map.stations[selectedEdge.from]?.code}–{pub.map.stations[selectedEdge.to]?.code})
+                      </div>
+                      {buildableEdges.has(selectedEdge.id) ? (
+                        <div style={{ display: 'grid', gap: 9, marginTop: 10 }}>
+                          <button
+                            className="btn btn-agree"
+                            disabled={!me.canEditRouteAndBuild}
+                            onClick={() =>
+                              send('student:setBuildChoice', {
+                                choice: { kind: 'build', edgeId: selectedEdge.id, usePriorityBoost: false },
+                              })
+                            }
+                          >
+                            이 구간 선로 건설 예약
+                          </button>
+                          {myTrain.hasPriorityBoost && (
+                            <button
+                              className="btn btn-amber"
+                              disabled={!me.canEditRouteAndBuild}
+                              onClick={() =>
+                                send('student:setBuildChoice', {
+                                  choice: { kind: 'build', edgeId: selectedEdge.id, usePriorityBoost: true },
+                                })
+                              }
+                            >
+                              <BoltIcon size={15} color="#18222D" /> 우선권 부스트로 건설 예약
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: 13.5, color: 'var(--accent-crimson)', fontWeight: 700, marginTop: 8 }}>
+                          현재 내 열차에서 3구간을 넘어 이번 라운드에는 건설할 수 없어요.
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Maintenance (+1C) & Build Summary Card */}
+                  <div className="card" style={{ padding: '14px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+                    <div>
+                      <div style={{ fontWeight: 800, fontSize: 14.5 }}>이번 라운드 선로 행동</div>
+                      <div style={{ color: 'var(--ink-secondary)', fontSize: 13, marginTop: 3 }}>
+                        {myTrain.draft.buildChoice.kind === 'build'
+                          ? '선로 1개 건설 예약됨'
+                          : myTrain.draft.buildChoice.kind === 'maintenance'
+                            ? '정비 선택 (+1C 예약)'
+                            : '지도의 점선 선로를 누르거나 정비를 고르세요'}
+                      </div>
+                    </div>
+                    <button
+                      className={`btn btn-sm ${myTrain.draft.buildChoice.kind === 'maintenance' ? 'btn-amber' : 'btn-outline'}`}
+                      disabled={!me.canEditRouteAndBuild}
+                      onClick={() => send('student:setBuildChoice', { choice: { kind: 'maintenance' } })}
+                    >
+                      <WrenchIcon size={15} /> 정비 (+1C)
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 2: PRIVATE OFFERS & PUBLIC POSTINGS INBOX */}
+              {tab === 'deals' && (
+                <div style={{ display: 'grid', gap: 12 }}>
+                  {pub.publicPostings.filter((p) => p.requesterTrainId !== myTrain.id).length > 0 && (
+                    <div className="card" style={{ padding: '15px 16px' }}>
+                      <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--accent-brass-ink)', marginBottom: 10 }}>
+                        전광판 공개 요청 목록
+                      </div>
+                      <div style={{ display: 'grid', gap: 8 }}>
+                        {pub.publicPostings
+                          .filter((p) => p.requesterTrainId !== myTrain.id)
+                          .map((p) => {
+                            const req = pub.trains.find((t) => t.id === p.requesterTrainId);
+                            const edge = pub.map.edges[p.edgeId];
+                            const canAgree =
+                              me.canEditOffersAndPass &&
+                              (p.intent === 'sell' || edge?.ownerTrainId === myTrain.id);
+                            return (
+                              <div
+                                key={p.id}
+                                style={{
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  gap: 8,
+                                  padding: '10px 12px',
+                                  borderRadius: 11,
+                                  background: 'var(--surface-ticket)',
+                                  border: '1px solid var(--border-light)',
+                                }}
+                              >
+                                <div style={{ fontSize: 14 }}>
+                                  <strong>{req?.numberLabel}호</strong> ·{' '}
+                                  {edge?.bridgeName ??
+                                    `${pub.map.stations[edge?.from ?? '']?.code ?? ''}–${pub.map.stations[edge?.to ?? '']?.code ?? ''} 선로`}{' '}
+                                  <span className="mono" style={{ fontWeight: 800, color: '#066E50' }}>({p.price}C)</span>
+                                </div>
+                                {canAgree && (
+                                  <button
+                                    className="btn btn-sm btn-agree"
+                                    onClick={() => send('student:agreePublicPosting', { postingId: p.id })}
+                                  >
+                                    {p.price}C 조건에 동의
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="card" style={{ padding: '16px' }}>
+                    <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--ink-secondary)', marginBottom: 10 }}>
+                      내 비공개 협상 내역 (당사자만 열람)
+                    </div>
+                    {myOffers.length === 0 ? (
+                      <div style={{ fontSize: 14, color: 'var(--ink-muted)', textAlign: 'center', padding: '18px 10px', lineHeight: 1.55 }}>
+                        아직 주고받은 제안이 없어요. 지도에서 남의 선로를 눌러 제안해 보세요.
+                      </div>
+                    ) : (
+                      <div style={{ display: 'grid', gap: 10 }}>
+                        {myOffers.map((o) => {
+                          const otherId =
+                            o.proposerTrainId === myTrain.id ? o.counterpartyTrainId : o.proposerTrainId;
+                          const other = pub.trains.find((t) => t.id === otherId);
+                          const isIncoming = o.counterpartyTrainId === myTrain.id && o.status === 'pending';
+                          return (
+                            <div key={o.id} className="ticket-card" style={{ padding: '14px 16px' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                                <strong style={{ fontSize: 15.5, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                                  {other && <span className="train-swatch" style={{ background: other.color }} />}
+                                  {other?.numberLabel}호 ({other?.displayName})
+                                </strong>
+                                <span
+                                  className={`badge ${
+                                    o.status === 'agreed'
+                                      ? 'badge-green'
+                                      : o.status === 'pending'
+                                        ? 'badge-amber'
+                                        : 'badge-slate'
+                                  }`}
+                                >
+                                  {o.status === 'agreed'
+                                    ? '조건 동의 (예약됨)'
+                                    : o.status === 'pending'
+                                      ? '응답 대기'
+                                      : o.status}
+                                </span>
+                              </div>
+                              <div style={{ fontSize: 14, color: 'var(--ink-primary)', fontWeight: 600, marginTop: 6 }}>
+                                {o.type === 'paid_pass'
+                                  ? `${o.buyerTrainId === myTrain.id ? '내가 지급' : '내가 수령'} · ${o.price}C`
+                                  : o.type === 'mutual_swap'
+                                    ? '통행표 1:1 맞교환 (0C)'
+                                    : `맞교환 + 차액 ${o.price}C`}
+                              </div>
+                              {o.status === 'agreed' && (
+                                <div style={{ fontSize: 13, color: '#066E50', fontWeight: 700, marginTop: 5 }}>
+                                  {o.price > 0 ? `${o.price}C 예약 중 · ` : ''}실제 통행표는 마감 때 공개돼요
+                                </div>
+                              )}
+                              {isIncoming && me.canEditOffersAndPass && (
+                                <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                                  <button
+                                    className="btn btn-sm btn-agree"
+                                    style={{ flex: 1 }}
+                                    onClick={() => send('student:respondOffer', { offerId: o.id, decision: 'accept' })}
+                                  >
+                                    {o.price > 0 ? `${o.price}C 조건에 동의` : '맞교환 동의'}
+                                  </button>
+                                  <button
+                                    className="btn btn-sm btn-outline"
+                                    onClick={() => send('student:respondOffer', { offerId: o.id, decision: 'reject' })}
+                                  >
+                                    거절
+                                  </button>
+                                </div>
+                              )}
+                              {((o.status === 'pending' && !isIncoming) || o.status === 'agreed') &&
+                                me.canEditOffersAndPass && (
+                                  <button
+                                    className="btn btn-sm btn-outline"
+                                    style={{ marginTop: 8 }}
+                                    onClick={() => send('student:respondOffer', { offerId: o.id, decision: 'withdraw' })}
+                                  >
+                                    조건 철회
+                                  </button>
+                                )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 3: ROUTE BUILDER (MAX 3 STEPS) + FINAL PASS TICKET + RISK WARNINGS */}
+              {tab === 'route' && (
+                <div style={{ display: 'grid', gap: 12 }}>
+                  <div className="card" style={{ padding: '16px 18px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong style={{ fontSize: 15.5 }}>
+                        ① 내 열차 운행 경로 ({myTrain.draft.routeEdgeIds.length} / 3구간)
+                      </strong>
+                      {me.canEditRouteAndBuild && myTrain.draft.routeEdgeIds.length > 0 && (
+                        <button
+                          className="btn btn-sm btn-outline"
+                          onClick={() => send('student:setRoute', { routeEdgeIds: [], lock: false })}
+                        >
+                          초기화
+                        </button>
+                      )}
+                    </div>
+
+                    {me.canEditRouteAndBuild && nextStepEdges.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
+                        {nextStepEdges.map((edge) => {
+                          const targetSt = getOtherStation(edge, routeTailStationId!);
+                          const targetCode = pub.map.stations[targetSt]?.name ?? pub.map.stations[targetSt]?.code;
+                          const owner = edge.ownerTrainId
+                            ? pub.trains.find((t) => t.id === edge.ownerTrainId)
+                            : null;
+                          return (
+                            <button
+                              key={edge.id}
+                              className="btn btn-sm btn-outline"
+                              onClick={() =>
+                                send('student:setRoute', {
+                                  routeEdgeIds: [...myTrain.draft.routeEdgeIds, edge.id],
+                                  lock: false,
+                                })
+                              }
+                            >
+                              {owner && <span className="train-swatch" style={{ background: owner.color, width: 10, height: 10 }} />}
+                              → {targetCode}{' '}
+                              {edge.kind === 'public'
+                                ? '(무료)'
+                                : edge.kind === 'candidate'
+                                  ? '(미개통)'
+                                  : owner?.id === myTrain.id
+                                    ? '(내 선로)'
+                                    : `(${owner?.numberLabel}호)`}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {myTrain.routeRiskWarnings.length > 0 && (
+                      <div
+                        style={{
+                          marginTop: 12,
+                          padding: '12px 14px',
+                          borderRadius: 12,
+                          background: 'var(--accent-crimson-soft)',
+                          border: '1.5px solid var(--accent-crimson-border)',
+                          fontSize: 13.5,
+                        }}
+                      >
+                        <strong style={{ color: 'var(--accent-crimson-ink)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          <AlertIcon size={15} color="#891629" /> 막힐 수 있는 구간 체크
+                        </strong>
+                        {myTrain.routeRiskWarnings.map((w) => (
+                          <div key={w.edgeId} style={{ color: '#781526', marginTop: 4 }}>
+                            · [{w.ownerLabel}] {w.reason}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {me.canEditRouteAndBuild && (
+                      <button
+                        className={`btn ${myTrain.draft.routeLocked ? 'btn-dark' : 'btn-agree'}`}
+                        style={{ width: '100%', marginTop: 12 }}
+                        onClick={() =>
+                          send('student:setRoute', {
+                            routeEdgeIds: myTrain.draft.routeEdgeIds,
+                            lock: true,
+                          })
+                        }
+                      >
+                        {myTrain.draft.routeLocked ? '✓ 경로 확정 완료 (마감 전 수정 가능)' : '이 경로로 운행 확정'}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Stationmaster Section: Final Single Pass Ticket */}
+                  <div className="ticket-card">
+                    <strong style={{ fontSize: 15.5 }}>
+                      ② 이번 라운드 내가 실제로 낼 통행표 (최대 1장)
+                    </strong>
+                    <div style={{ fontSize: 13.5, color: 'var(--ink-secondary)', marginTop: 5 }}>
+                      동의한 여러 약속 중 <strong>딱 1명</strong>만 최종 선택할 수 있어요.
+                    </div>
+
+                    <div style={{ display: 'grid', gap: 8, marginTop: 12 }}>
+                      {agreedGrantableOffers.map((o) => {
+                        const targetId =
+                          o.type === 'paid_pass'
+                            ? o.buyerTrainId
+                            : o.proposerTrainId === myTrain.id
+                              ? o.counterpartyTrainId
+                              : o.proposerTrainId;
+                        const target = pub.trains.find((t) => t.id === targetId);
+                        const selected = myTrain.draft.selectedPassOfferId === o.id;
+                        return (
+                          <button
+                            key={o.id}
+                            disabled={!me.canEditOffersAndPass}
+                            className={`btn btn-sm ${selected ? 'btn-agree' : 'btn-outline'}`}
+                            style={{ justifyContent: 'space-between' }}
+                            onClick={() => send('student:setFinalPass', { offerId: o.id, lock: true })}
+                          >
+                            <span>
+                              {selected ? '✓ ' : ''}{target?.numberLabel}호 ({target?.displayName})
+                            </span>
+                            <span className="mono">{o.type === 'mutual_swap' ? '맞교환' : `${o.price}C`}</span>
+                          </button>
+                        );
+                      })}
+                      <button
+                        disabled={!me.canEditOffersAndPass}
+                        className={`btn btn-sm ${
+                          myTrain.draft.selectedPassOfferId === null && myTrain.draft.selectedFreePassTrainId === null
+                            ? 'btn-dark'
+                            : 'btn-outline'
+                        }`}
+                        onClick={() => send('student:setFinalPass', { offerId: null, freePassTrainId: null, lock: true })}
+                      >
+                        이번 라운드 통행표 안 냄 (보류)
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Pair Mode Partner Ping */}
+                  {me.partnerName && (
+                    <div className="card" style={{ padding: 12, display: 'flex', gap: 8 }}>
+                      <input
+                        className="input-field"
+                        style={{ minHeight: 40, padding: '8px 12px', fontSize: 13.5 }}
+                        placeholder={`짝(${me.partnerName})에게 짧은 추천 핑...`}
+                        value={partnerNoteInput}
+                        onChange={(e) => setPartnerNoteInput(e.target.value)}
+                      />
+                      <button
+                        className="btn btn-sm btn-dark"
+                        onClick={() => {
+                          if (!partnerNoteInput.trim()) return;
+                          send('student:partnerNote', { note: partnerNoteInput });
+                          setPartnerNoteInput('');
+                        }}
+                      >
+                        핑
+                      </button>
+                    </div>
+                  )}
+                  {myTrain.draft.partnerNote && (
+                    <div className="badge badge-amber" style={{ justifyContent: 'center', padding: '8px 12px' }}>
+                      짝 추천 핑: {myTrain.draft.partnerNote}
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+
+          {/* PHASE 4: PRIVATE PERFORATED SETTLEMENT RECEIPT (B2-v1.4) */}
+          {pub.phase === 'RESOLVE' && myReceipt && myTrain && (
+            <div style={{ display: 'grid', gap: 14 }}>
+              <div className="ticket-card fx-float-in" style={{ padding: '20px 22px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <strong style={{ fontSize: 18.5, letterSpacing: '-0.02em' }}>
+                    {myTrain.numberLabel}호 운행 영수증
+                  </strong>
+                  <span className="badge badge-dark">R{myReceipt.round} 비공개 정산</span>
+                </div>
+                <hr className="ticket-divider" />
+
+                <div style={{ display: 'grid', gap: 8, fontSize: 14.5, lineHeight: 1.5 }}>
+                  <div>
+                    <strong>선로 행동:</strong> {myReceipt.buildSummary.replace(/^선로\s+/, '')}
+                  </div>
+                  <div>
+                    <strong>운행 결과:</strong> {myReceipt.movementSummary}
+                  </div>
+                  {myReceipt.stoppedReason && (
+                    <div style={{ color: 'var(--accent-crimson-ink)', fontWeight: 800 }}>
+                      ✕ 멈춘 이유: {myReceipt.stoppedReason}
+                    </div>
+                  )}
+                  {myReceipt.delivered && (
+                    <div
+                      style={{
+                        color: '#054F39',
+                        background: 'var(--accent-emerald-soft)',
+                        border: '1px solid var(--accent-emerald-border)',
+                        padding: '9px 12px',
+                        borderRadius: 10,
+                        fontWeight: 900,
+                        fontSize: 15.5,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 7,
+                      }}
+                    >
+                      <TrophyIcon size={17} color="#066E50" /> 목적지 배송 완료! (+4점)
+                    </div>
+                  )}
+                </div>
+
+                {myReceipt.tollTransactions.length > 0 && (
+                  <>
+                    <hr className="ticket-divider" />
+                    <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--ink-muted)', marginBottom: 6 }}>
+                      비공개 크레딧 정산 (당사자 폰에만 표시)
+                    </div>
+                    {myReceipt.tollTransactions.map((tx, i) => (
+                      <div
+                        key={i}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          fontSize: 14.5,
+                          fontWeight: 800,
+                          padding: '5px 0',
+                          color:
+                            tx.direction === 'paid'
+                              ? 'var(--accent-crimson-ink)'
+                              : tx.direction === 'received'
+                                ? '#066E50'
+                                : 'var(--ink-secondary)',
+                        }}
+                      >
+                        <span>{tx.counterpartyLabel} · {tx.reason}</span>
+                        <span className="mono">
+                          {tx.direction === 'paid'
+                            ? `통행료 −${tx.amount}C`
+                            : tx.direction === 'received'
+                              ? `통행료 +${tx.amount}C`
+                              : `반환 ${tx.amount}C`}
+                        </span>
+                      </div>
+                    ))}
+                  </>
+                )}
+
+                {myReceipt.passContributionPoints > 0 && (
+                  <div style={{ marginTop: 8, color: '#066E50', fontWeight: 800, fontSize: 14.5 }}>
+                    +1점 통행 기여 점수 획득!
+                  </div>
+                )}
+                {myReceipt.passContributionSkippedConsecutive && (
+                  <div style={{ marginTop: 8, color: 'var(--ink-muted)', fontSize: 13.5, lineHeight: 1.5 }}>
+                    직전 라운드와 같은 상대의 연속 통행으로 이번 턴 기여 +1점은 쉬어요 (통행료는 정상 정산).
+                  </div>
+                )}
+
+                {(myReceipt.teacherCreditDelta !== 0 || myReceipt.teacherScoreDelta !== 0) && (
+                  <div style={{ marginTop: 8, fontSize: 13.5, color: 'var(--accent-brass-ink)', fontWeight: 700 }}>
+                    교사 조정: 크레딧 {myReceipt.teacherCreditDelta >= 0 ? `+${myReceipt.teacherCreditDelta}C` : `${myReceipt.teacherCreditDelta}C`} / 점수 {myReceipt.teacherScoreDelta >= 0 ? `+${myReceipt.teacherScoreDelta}점` : `${myReceipt.teacherScoreDelta}점`}
+                  </div>
+                )}
+
+                <hr className="ticket-divider" />
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 900, fontSize: 16 }}>
+                  <span>
+                    정산 후 잔액 <span className="mono" style={{ color: '#066E50' }}>{myReceipt.walletAfter}C</span>
+                  </span>
+                  <span>
+                    누적 점수 <span className="mono">{myReceipt.scoreAfter}점</span>
+                  </span>
+                </div>
+              </div>
+
+              <div className="card" style={{ padding: 10 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--ink-secondary)', padding: '2px 6px 8px' }}>
+                  이번 라운드 전체 운행 결과 지도
+                </div>
+                <TransitBoardCanvas board={pub} compact highlightTrainId={myTrain.id} />
+              </div>
+            </div>
+          )}
+
+          {/* DEBRIEF */}
+          {pub.phase === 'DEBRIEF' && myTrain && (
+            <div className="ticket-card" style={{ textAlign: 'center', padding: 26, display: 'grid', gap: 12 }}>
+              <img
+                src="/assets/junction-trophy.jpg"
+                alt="분기점 우승 트로피"
+                style={{
+                  width: 96,
+                  height: 96,
+                  borderRadius: 18,
+                  objectFit: 'cover',
+                  margin: '0 auto',
+                  border: '2px solid #E0A42E',
+                }}
+              />
+              <h2 style={{ margin: 0, fontSize: 24, fontWeight: 900 }}>게임 종료!</h2>
+              <div className="mono" style={{ fontSize: 40, fontWeight: 900, color: '#066E50', lineHeight: 1.1 }}>
+                {myTrain.score}점
+              </div>
+              <div style={{ fontSize: 15, color: 'var(--ink-secondary)', fontWeight: 600 }}>
+                배송 {myTrain.deliveriesCompleted}건 · 최종 잔액 {myTrain.walletTotal}C
+              </div>
+              <p style={{ margin: '6px 0 0', fontSize: 14, color: 'var(--ink-muted)', lineHeight: 1.55 }}>
+                교실 전광판에서 최종 순위와 오답 복기를 함께 확인해 보세요.
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* Footer reconnect status */}
+        <div
+          style={{
+            padding: '11px 18px',
+            borderTop: '1.5px solid var(--border-light)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            fontSize: 13,
+            color: 'var(--ink-secondary)',
+            background: '#FFFDF9',
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontWeight: 700 }}>
+            <span
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: 99,
+                background: connected ? '#066E50' : '#C48417',
+                display: 'inline-block',
+              }}
+            />
+            {connected ? '실시간 연결됨' : '재연결 중...'}
+          </span>
+          <button
+            onClick={onExit}
+            style={{ border: 'none', background: 'transparent', color: 'var(--ink-muted)', fontWeight: 700, fontSize: 13 }}
+          >
+            방 나가기
+          </button>
+        </div>
+      </div>
+
+      {toast && <div className="toast-banner fx-float-in">{toast}</div>}
+    </div>
+  );
+};

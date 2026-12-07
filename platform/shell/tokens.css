@@ -1,0 +1,165 @@
+:root {
+  /* =========================================================================
+   * Land-Board-Game Design System — Warm Architectural Atelier × B2-v1.4
+   * Curated tactile board-game surfaces, enamel accents, & WCAG AA contrast
+   * ========================================================================= */
+
+  /* Typography */
+  --font-sans: 'Pretendard Variable', 'Pretendard', 'Plus Jakarta Sans', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: 'Pretendard Variable', 'Plus Jakarta Sans', 'Noto Sans KR', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Type Scale (Generous & Classroom-Legible) */
+  --text-xs: 0.8125rem;   /* 13px */
+  --text-sm: 0.875rem;    /* 14px */
+  --text-base: 0.9375rem; /* 15px */
+  --text-md: 1.0625rem;   /* 17px */
+  --text-lg: 1.25rem;     /* 20px */
+  --text-xl: 1.5rem;      /* 24px */
+  --text-2xl: 1.875rem;   /* 30px */
+
+  /* Tactile Tabletop & Archival Paper Surfaces */
+  --bg-stage: #eae3d5;
+  --bg-stage-deep: #dfd5c3;
+  --bg-ivory: #f7f3ea;
+  --surface-card: #fffdf9;
+  --surface-ticket: #fbf8f0;
+  --surface-subtle: #f1ebe0;
+  --surface-recessed: #e8e0d0;
+
+  /* Junction HUD (B2-v1.4 Cream Crown + Midnight Railway Slate) */
+  --junction-hud-top: #faf6ee;
+  --junction-hud-body: #1b2632;
+  --junction-hud-panel: #243344;
+  --junction-hud-well: #141d27;
+  --junction-hud-border: rgba(248, 250, 252, 0.11);
+
+  /* Ink Hierarchy (WCAG AAA on light & dark) */
+  --ink-primary: #18222d;
+  --ink-secondary: #435263;
+  --ink-muted: #607083;
+  --ink-on-dark: #f8fafc;
+  --ink-on-dark-muted: #c7d2de;
+
+  /* Architectural Map Palette (Calm matte backdrop so enamel rails pop) */
+  --map-land: #f6f2e7;
+  --map-park: #d9e6cf;
+  --map-river: #8dc0e3;
+  --map-river-deep: #6ba5ce;
+  --map-river-bank: #c2b69f;
+  --map-building: #ebe4d6;
+  --map-building-roof: #f7f3ea;
+  --map-building-shade: #d5cbb8;
+
+  /* Rails & Stations (High-contrast >= 4.4:1 even over cerulean water) */
+  --rail-public-stroke: #3d4f63;
+  --rail-public-fill: #e8eef4;
+  --rail-candidate: #c5bdb0;
+  --station-node: #fffdf8;
+  --station-border: #2c3a49;
+
+  /* Curated Point & Enamel Action Tokens (WCAG AA Verified) */
+  --cta-agree: #066e50;          /* 6.08:1 with #FFFFFF */
+  --cta-agree-hover: #055840;
+  --cta-agree-lip: #033d2c;
+
+  --cta-primary: #1b2632;
+  --cta-primary-hover: #111922;
+  --cta-primary-lip: #0b1118;
+
+  --accent-brass: #c48417;       /* Burnished brass gold */
+  --accent-brass-bright: #e0a42e;
+  --accent-brass-lip: #8c5a09;
+  --accent-brass-soft: #fdf4dc;
+  --accent-brass-ink: #6a4205;
+
+  --accent-emerald-soft: #e6f5ef;
+  --accent-emerald-border: #8ad0b7;
+  --accent-emerald-ink: #054f39;
+
+  --accent-crimson: #c52840;     /* 5.56:1 with #FFFFFF */
+  --accent-crimson-hover: #a61e34;
+  --accent-crimson-lip: #7b1425;
+  --accent-crimson-soft: #fcecef;
+  --accent-crimson-border: #f0a8b4;
+  --accent-crimson-ink: #891629;
+
+  --accent-cerulean: #1c5d8f;
+  --accent-cerulean-soft: #eaf3fa;
+  --accent-cerulean-border: #9bc5e4;
+  --accent-cerulean-ink: #123e61;
+
+  --fx-hotspot: #e0a42e;
+  --fx-plaza-bg: #fef7d4;
+  --fx-plaza-stroke: #d4961a;
+  --fx-pass: #066e50;
+  --fx-blocked: #c52840;
+  --fx-info: #1c5d8f;
+
+  /* Borders & Colored Architectural Elevation (Never pure black shadows!) */
+  --border-light: #dfd6c6;
+  --border-strong: #c8beab;
+  --border-dark: #2f3e4f;
+
+  --shadow-xs: 0 1px 2px rgba(24, 34, 45, 0.06), 0 1px 0 rgba(255, 255, 255, 0.65) inset;
+  --shadow-sm: 0 3px 10px rgba(24, 34, 45, 0.07), 0 1px 2px rgba(24, 34, 45, 0.05);
+  --shadow-md: 0 10px 28px rgba(24, 34, 45, 0.10), 0 2px 6px rgba(24, 34, 45, 0.06);
+  --shadow-lg: 0 22px 48px rgba(24, 34, 45, 0.16), 0 6px 16px rgba(24, 34, 45, 0.08);
+  --shadow-slab: 0 14px 0 #d5cbb8, 0 24px 44px rgba(24, 34, 45, 0.22);
+
+  /* Radii */
+  --radius-xs: 8px;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-pill: 9999px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  background: var(--bg-stage);
+  color: var(--ink-primary);
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 2.5px solid var(--accent-brass);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
