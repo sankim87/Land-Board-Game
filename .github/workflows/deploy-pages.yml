@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feat/junction-platform
+      - feat/junction-3d-diorama
   workflow_dispatch:
 
 permissions:

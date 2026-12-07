@@ -3,13 +3,12 @@ import type { PairingMode, TeacherControlView } from '../../../games/junction/sh
 import { soundEngine } from '../../../platform/audio/soundEngine.js';
 import { useRoomConnection } from '../../hooks/useRoomConnection.js';
 import { getAppBaseUrl, isStaticModeEnabled, localRoomRuntime } from '../../runtime/localRoomRuntime.js';
-import { TransitBoardCanvas } from '../board/TransitBoardCanvas.js';
+import { TransitBoard3D } from '../board/TransitBoard3D.js';
 import {
   ArrowRightIcon,
   BookIcon,
   ClockIcon,
   SoundIcon,
-  TrainIcon,
 } from '../icons/GameIcons.js';
 import { CsvUploadModal } from './CsvUploadModal.js';
 
@@ -84,7 +83,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
   if (!view) {
     return (
       <div className="lbg-stage" style={{ display: 'grid', placeItems: 'center' }}>
-        <div style={{ fontWeight: 800, fontSize: 18 }}>교사 제어 화면 불러오는 중...</div>
+        <div style={{ fontWeight: 700, fontSize: 17, color: 'var(--ink-secondary)' }}>교사 제어 화면 불러오는 중...</div>
       </div>
     );
   }
@@ -94,83 +93,46 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
 
   return (
     <div className="lbg-stage">
-      <div className="teacher-shell">
-        {/* TOP TEACHER COMMAND BAR */}
-        <header className="teacher-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 15 }}>
-            <div
-              style={{
-                width: 46,
-                height: 46,
-                borderRadius: 13,
-                background: 'linear-gradient(145deg, #09825F 0%, #055840 100%)',
-                display: 'grid',
-                placeItems: 'center',
-                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.28), 0 3px 0 #033D2C',
-                flexShrink: 0,
-              }}
-            >
-              <TrainIcon size={24} color="#FFF" />
-            </div>
-            <div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
-                <strong style={{ fontSize: 20, fontWeight: 900, letterSpacing: '-0.025em' }}>
-                  분기점 · 교사 제어 콘솔
-                </strong>
-                <span
-                  className="badge mono"
-                  style={{
-                    background: 'rgba(224, 164, 46, 0.18)',
-                    color: '#FCE49C',
-                    border: '1px solid rgba(224, 164, 46, 0.40)',
-                  }}
-                >
-                  방 코드 {pub.roomCode}
-                </span>
-                <span
-                  className="badge"
-                  style={{
-                    background: connected ? 'rgba(16, 185, 129, 0.18)' : 'rgba(244, 63, 94, 0.22)',
-                    color: connected ? '#A7F3D0' : '#FECDD3',
-                    border: `1px solid ${connected ? 'rgba(16, 185, 129, 0.36)' : 'rgba(244, 63, 94, 0.42)'}`,
-                  }}
-                >
-                  {connected ? '실시간 연결' : '재연결 중'}
-                </span>
-              </div>
-              <div style={{ fontSize: 13.5, color: '#CBD5E1', marginTop: 4 }}>
-                문제팩: <strong style={{ color: '#F8FAFC' }}>{view.csvStats.packName}</strong> ({view.csvStats.totalQuestions}문항) · 참가자 {view.participants.length}명
-              </div>
-            </div>
-          </div>
+      {/* CALM EDITORIAL TOP BAR */}
+      <header className="atelier-topbar">
+        <div className="atelier-brand">
+          <img src="./assets/png/locomotive-icon.png" alt="" className="atelier-brand-img" />
+          <span className="atelier-brand-name">분기점 교사 콘솔</span>
+          <span className="badge badge-amber mono">#{pub.roomCode}</span>
+          <span className="badge badge-slate">
+            {view.participants.length}명 · {connected ? '연결됨' : '재연결'}
+          </span>
+        </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 9, alignItems: 'center' }}>
-            <button className="btn btn-sm btn-amber" onClick={() => onOpenDisplayWindow(roomCode)}>
-              교실 전광판 열기 ↗
-            </button>
-            <button className="btn btn-sm btn-ghost-dark" onClick={() => window.open(studentUrl, '_blank')}>
-              학생 폰 새 창 ↗
-            </button>
-            <button className="btn btn-sm btn-ghost-dark" onClick={onOpenTutorial}>
-              <BookIcon size={15} /> 규칙 가이드
-            </button>
-            <button
-              className="btn btn-sm btn-ghost-dark"
-              style={{ padding: '7px 10px' }}
-              aria-label="소리 켜기/끄기"
-              onClick={() => {
-                const next = !muted;
-                soundEngine.setMuted(next);
-                setMuted(next);
-              }}
-            >
-              <SoundIcon size={16} muted={muted} />
-            </button>
-            <button className="btn btn-sm btn-ghost-dark" onClick={onExit}>
-              나가기
-            </button>
-          </div>
-        </header>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <button className="btn btn-sm btn-agree" onClick={() => onOpenDisplayWindow(roomCode)}>
+            3D 전광판 열기 ↗
+          </button>
+          <button className="btn btn-sm btn-outline" onClick={() => window.open(studentUrl, '_blank')}>
+            학생 폰 ↗
+          </button>
+          <button className="btn btn-sm btn-ghost" onClick={onOpenTutorial}>
+            <BookIcon size={15} /> 규칙
+          </button>
+          <button
+            className="btn btn-sm btn-outline"
+            style={{ padding: '5px 9px', minHeight: 34 }}
+            aria-label="소리 켜기/끄기"
+            onClick={() => {
+              const next = !muted;
+              soundEngine.setMuted(next);
+              setMuted(next);
+            }}
+          >
+            <SoundIcon size={15} muted={muted} />
+          </button>
+          <button className="btn btn-sm btn-ghost" onClick={onExit}>
+            나가기
+          </button>
+        </div>
+      </header>
+
+      <div className="teacher-shell">
 
         {/* LOBBY CONFIGURATION OR LIVE GAME CONTROLS */}
         {pub.phase === 'LOBBY' ? (
@@ -418,14 +380,14 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                 </div>
               </div>
 
-              {/* Live Public 2.5D Board Preview */}
+              {/* Live Public 3D Board Preview */}
               <div className="card" style={{ padding: 14 }}>
-                <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--ink-secondary)', padding: '2px 8px 10px', display: 'flex', justifyContent: 'space-between' }}>
-                  <span>전광판 미리보기 (공개 정보 전용)</span>
+                <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--ink-secondary)', padding: '2px 6px 10px', display: 'flex', justifyContent: 'space-between' }}>
+                  <span>3D 전광판 미리보기 (드래그 회전 · 확대)</span>
                   <span>맵 {pub.map.preset} · 열차 {pub.trains.length}대</span>
                 </div>
-                <div style={{ height: 470, borderRadius: 16, overflow: 'hidden' }}>
-                  <TransitBoardCanvas board={pub} defaultTilted />
+                <div style={{ height: 480, borderRadius: 16, overflow: 'hidden' }}>
+                  <TransitBoard3D board={pub} />
                 </div>
               </div>
             </div>

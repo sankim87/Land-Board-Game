@@ -13,10 +13,12 @@
     "simulate": "tsx games/junction/tests/simulate.ts"
   },
   "dependencies": {
+    "@types/three": "^0.187.0",
     "express": "^5.1.0",
     "qrcode": "^1.5.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
+    "three": "^0.187.0",
     "ws": "^8.18.1"
   },
   "devDependencies": {

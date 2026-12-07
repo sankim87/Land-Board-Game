@@ -129,6 +129,7 @@ class LocalRoomRuntime {
     botCount?: number;
     pairingMode?: 'auto' | 'pair';
     autoStart?: boolean;
+    startNegotiate?: boolean;
   }): {
     roomCode: string;
     hostToken: string;
@@ -146,6 +147,11 @@ class LocalRoomRuntime {
     spawnBots(room.engine, botCount);
     if (opts?.autoStart !== false) {
       room.engine.startGame({ practice: false, totalRounds: 5 });
+      if (opts?.startNegotiate) {
+        room.engine.advancePhase();
+        runBotActionsForPhase(room.engine);
+        room.botActedPhaseKey = `${room.engine.round}:${room.engine.phase}`;
+      }
     }
     this.notifyRoom(roomCode);
     return {
