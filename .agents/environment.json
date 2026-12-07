@@ -1,0 +1,3 @@
+{
+  "install": "sed -i '/case \\$- in/,/esac/d' ~/.bashrc 2>/dev/null || true; (command -v tsc >/dev/null 2>&1 && command -v tsx >/dev/null 2>&1) || npm install -g typescript tsx --no-audit --no-fund; if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; elif [ -f package-lock.json ]; then npm ci --no-audit --no-fund; elif [ -f package.json ]; then npm install --no-audit --no-fund; fi; node -v && tsc --version && tsx --version"
+}
