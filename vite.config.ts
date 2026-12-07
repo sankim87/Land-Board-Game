@@ -1,0 +1,27 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import path from 'node:path';
+
+export default defineConfig({
+  plugins: [react()],
+  resolve: {
+    alias: {
+      '@platform': path.resolve(__dirname, 'platform'),
+      '@junction': path.resolve(__dirname, 'games/junction'),
+    },
+  },
+  server: {
+    port: 5173,
+    host: true,
+    proxy: {
+      '/api': {
+        target: 'http://localhost:4100',
+        changeOrigin: true,
+      },
+      '/ws': {
+        target: 'ws://localhost:4100',
+        ws: true,
+      },
+    },
+  },
+});

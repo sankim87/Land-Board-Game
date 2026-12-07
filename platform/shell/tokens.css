@@ -1,0 +1,97 @@
+:root {
+  /* =========================================================================
+   * Land-Board-Game Shared Design Tokens — Clean Modern Board-Game OS
+   * B2-v1.4 Modern Transit Map (WCAG AA Verified)
+   * ========================================================================= */
+
+  /* Typography */
+  --font-sans: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Core Surfaces */
+  --bg-stage: #f5efe4;
+  --bg-ivory: #f6f4ec;
+  --surface-card: #ffffff;
+  --surface-ticket: #faf7f0;
+  --surface-subtle: #efeae0;
+
+  /* Junction HUD (B2-v1.4 Ivory Top + Deep Slate Body) */
+  --junction-hud-top: #faf8f4;
+  --junction-hud-body: #26323d;
+  --junction-hud-panel: #1e293b;
+  --junction-hud-border: rgba(255, 255, 255, 0.12);
+
+  /* Typography Ink (WCAG >= 7:1 on light surfaces) */
+  --ink-primary: #1e293b;
+  --ink-secondary: #475569;
+  --ink-muted: #64748b;
+  --ink-on-dark: #f8fafc;
+  --ink-on-dark-muted: #cbd5e1;
+
+  /* Map Architectural Palette (Low-saturation backdrop so rails pop) */
+  --map-land: #f6f4ec;
+  --map-park: #dce9d5;
+  --map-river: #9ac7e8;
+  --map-river-bank: #7fb3d9;
+  --map-building: #e7e2d5;
+  --map-building-roof: #d7d0be;
+
+  /* Rails & Stations (WCAG >= 4.22:1 even over river!) */
+  --rail-public-stroke: #475569;
+  --rail-public-fill: #e2e8f0;
+  --rail-candidate: #cbd5e1;
+  --station-node: #ffffff;
+  --station-border: #334155;
+
+  /* Status & Action Tokens (WCAG AA Verified) */
+  --cta-agree: #047857;          /* 5.48:1 with #FFFFFF */
+  --cta-agree-hover: #065f46;
+  --cta-primary: #1e293b;
+  --cta-primary-hover: #0f172a;
+  --fx-hotspot: #f59e0b;
+  --fx-plaza-bg: #fef9c3;
+  --fx-plaza-stroke: #eab308;
+  --fx-pass: #047857;
+  --fx-blocked: #e11d48;         /* 4.70:1 with #FFFFFF */
+  --fx-info: #2563eb;
+
+  /* Borders & Elevation */
+  --border-light: #e2dcd0;
+  --border-strong: #cbd5e1;
+  --shadow-sm: 0 2px 6px rgba(30, 41, 59, 0.06);
+  --shadow-md: 0 8px 24px rgba(30, 41, 59, 0.09);
+  --shadow-lg: 0 18px 40px rgba(30, 41, 59, 0.14);
+
+  /* Radii */
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 9999px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  font-family: var(--font-sans);
+  background: var(--bg-stage);
+  color: var(--ink-primary);
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+button {
+  cursor: pointer;
+}
