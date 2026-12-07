@@ -20,25 +20,25 @@ export interface TrainVisualTheme {
 }
 
 /**
- * 15 distinct high-contrast train themes with WCAG AA text colors and
- * colorblind-friendly geometric emblems (supports up to 15 solo or 30 pair students cleanly).
+ * 15 curated architectural-enamel train themes with WCAG AA contrast and
+ * colorblind-friendly geometric emblems (harmonious board-game token palette).
  */
 export const TRAIN_THEMES: TrainVisualTheme[] = [
-  { index: 1, numberLabel: '01', color: '#2563EB', darkColor: '#1D4ED8', softBg: '#DBEAFE', textOnColor: '#FFFFFF', emblem: 'circle', namePrefix: '코발트' },
-  { index: 2, numberLabel: '02', color: '#DC2626', darkColor: '#B91C1C', softBg: '#FEE2E2', textOnColor: '#FFFFFF', emblem: 'diamond', namePrefix: '크림슨' },
-  { index: 3, numberLabel: '03', color: '#047857', darkColor: '#065F46', softBg: '#D1FAE5', textOnColor: '#FFFFFF', emblem: 'triangle', namePrefix: '에메랄드' },
-  { index: 4, numberLabel: '04', color: '#D97706', darkColor: '#B45309', softBg: '#FEF3C7', textOnColor: '#1E293B', emblem: 'square', namePrefix: '앰버' },
-  { index: 5, numberLabel: '05', color: '#7C3AED', darkColor: '#6D28D9', softBg: '#EDE9FE', textOnColor: '#FFFFFF', emblem: 'star', namePrefix: '바이올렛' },
-  { index: 6, numberLabel: '06', color: '#0E7490', darkColor: '#155E75', softBg: '#CFFAFE', textOnColor: '#FFFFFF', emblem: 'hex', namePrefix: '시안' },
-  { index: 7, numberLabel: '07', color: '#BE185D', darkColor: '#9D174D', softBg: '#FCE7F3', textOnColor: '#FFFFFF', emblem: 'pentagon', namePrefix: '로즈' },
-  { index: 8, numberLabel: '08', color: '#4338CA', darkColor: '#3730A3', softBg: '#E0E7FF', textOnColor: '#FFFFFF', emblem: 'cross', namePrefix: '인디고' },
-  { index: 9, numberLabel: '09', color: '#15803D', darkColor: '#166534', softBg: '#DCFCE7', textOnColor: '#FFFFFF', emblem: 'circle', namePrefix: '포레스트' },
-  { index: 10, numberLabel: '10', color: '#C2410C', darkColor: '#9A3412', softBg: '#FFEDD5', textOnColor: '#FFFFFF', emblem: 'diamond', namePrefix: '테라코타' },
-  { index: 11, numberLabel: '11', color: '#0369A1', darkColor: '#075985', softBg: '#E0F2FE', textOnColor: '#FFFFFF', emblem: 'triangle', namePrefix: '오션' },
-  { index: 12, numberLabel: '12', color: '#A21CAF', darkColor: '#86198F', softBg: '#FAE8FF', textOnColor: '#FFFFFF', emblem: 'square', namePrefix: '마젠타' },
-  { index: 13, numberLabel: '13', color: '#4D7C0F', darkColor: '#3F6212', softBg: '#ECFCCB', textOnColor: '#FFFFFF', emblem: 'star', namePrefix: '올리브' },
-  { index: 14, numberLabel: '14', color: '#B91C1C', darkColor: '#991B1B', softBg: '#FEE2E2', textOnColor: '#FFFFFF', emblem: 'hex', namePrefix: '루비' },
-  { index: 15, numberLabel: '15', color: '#334155', darkColor: '#1E293B', softBg: '#F1F5F9', textOnColor: '#FFFFFF', emblem: 'pentagon', namePrefix: '슬레이트' },
+  { index: 1, numberLabel: '01', color: '#2154B3', darkColor: '#16397D', softBg: '#E6EFFC', textOnColor: '#FFFFFF', emblem: 'circle', namePrefix: '코발트' },
+  { index: 2, numberLabel: '02', color: '#BF2E3A', darkColor: '#8B1E28', softBg: '#FBEAED', textOnColor: '#FFFFFF', emblem: 'diamond', namePrefix: '버밀리온' },
+  { index: 3, numberLabel: '03', color: '#0A6E52', darkColor: '#064B37', softBg: '#E4F4EE', textOnColor: '#FFFFFF', emblem: 'triangle', namePrefix: '에메랄드' },
+  { index: 4, numberLabel: '04', color: '#C98316', darkColor: '#8F5A08', softBg: '#FDF3DC', textOnColor: '#18222D', emblem: 'square', namePrefix: '브라스' },
+  { index: 5, numberLabel: '05', color: '#683F9E', darkColor: '#482873', softBg: '#F0EBF9', textOnColor: '#FFFFFF', emblem: 'star', namePrefix: '플럼' },
+  { index: 6, numberLabel: '06', color: '#0F6A7D', darkColor: '#094957', softBg: '#E3F3F6', textOnColor: '#FFFFFF', emblem: 'hex', namePrefix: '페트롤' },
+  { index: 7, numberLabel: '07', color: '#A5275C', darkColor: '#761840', softBg: '#F9E8F0', textOnColor: '#FFFFFF', emblem: 'pentagon', namePrefix: '멀베리' },
+  { index: 8, numberLabel: '08', color: '#384399', darkColor: '#252C6C', softBg: '#E9ECFA', textOnColor: '#FFFFFF', emblem: 'cross', namePrefix: '인디고' },
+  { index: 9, numberLabel: '09', color: '#1F6D3D', darkColor: '#144B29', softBg: '#E5F3EA', textOnColor: '#FFFFFF', emblem: 'circle', namePrefix: '파인' },
+  { index: 10, numberLabel: '10', color: '#B4491F', darkColor: '#7F3012', softBg: '#FAECE6', textOnColor: '#FFFFFF', emblem: 'diamond', namePrefix: '테라코타' },
+  { index: 11, numberLabel: '11', color: '#16608F', darkColor: '#0E4263', softBg: '#E6F1F8', textOnColor: '#FFFFFF', emblem: 'triangle', namePrefix: '하버' },
+  { index: 12, numberLabel: '12', color: '#8A2788', darkColor: '#5F185E', softBg: '#F6E9F6', textOnColor: '#FFFFFF', emblem: 'square', namePrefix: '오키드' },
+  { index: 13, numberLabel: '13', color: '#52701B', darkColor: '#384E10', softBg: '#EEF3E4', textOnColor: '#FFFFFF', emblem: 'star', namePrefix: '모스' },
+  { index: 14, numberLabel: '14', color: '#9C1F2F', darkColor: '#6D131F', softBg: '#F8E7E9', textOnColor: '#FFFFFF', emblem: 'hex', namePrefix: '가넷' },
+  { index: 15, numberLabel: '15', color: '#394858', darkColor: '#242F3B', softBg: '#EAEFF4', textOnColor: '#FFFFFF', emblem: 'pentagon', namePrefix: '그래파이트' },
 ];
 
 export function getTrainTheme(indexZeroBased: number): TrainVisualTheme {

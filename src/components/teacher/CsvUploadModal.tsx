@@ -54,67 +54,69 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
       >
         <div
           style={{
-            padding: '16px 22px',
-            background: '#26323D',
+            padding: '18px 24px',
+            background: 'linear-gradient(135deg, #213040 0%, #16202B 100%)',
             color: '#FFF',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
+            gap: 12,
           }}
         >
           <div>
-            <strong style={{ fontSize: 16 }}>교사 CSV 문제팩 설정</strong>
-            <div style={{ fontSize: 12, color: '#CBD5E1', marginTop: 2 }}>
-              현재 적용: {currentPackName} (컬러 아틀라스·분기점 공용 포맷)
+            <strong style={{ fontSize: 18, fontWeight: 900 }}>교사 CSV 문제팩 설정</strong>
+            <div style={{ fontSize: 13.5, color: '#CBD5E1', marginTop: 3 }}>
+              현재 적용: <strong style={{ color: '#FCE49C' }}>{currentPackName}</strong> (컬러 아틀라스·분기점 공용 포맷)
             </div>
           </div>
-          <button
-            className="btn btn-sm btn-outline"
-            style={{ background: 'transparent', color: '#FFF', borderColor: 'rgba(255,255,255,0.35)' }}
-            onClick={onClose}
-          >
+          <button className="btn btn-sm btn-ghost-dark" onClick={onClose}>
             닫기
           </button>
         </div>
 
-        <div style={{ padding: 22, display: 'flex', flexDirection: 'column', gap: 18 }}>
+        <div style={{ padding: 26, display: 'flex', flexDirection: 'column', gap: 22 }}>
           {/* Built-in Sample Packs */}
           <div>
-            <div style={{ fontSize: 13, fontWeight: 800, color: '#475569', marginBottom: 8 }}>
+            <div style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--ink-primary)', marginBottom: 10 }}>
               1. 기본 탑재 샘플 팩 (원클릭 적용)
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
-              {SAMPLE_CSV_PACKS.map((pack, idx) => (
-                <button
-                  key={pack.id}
-                  onClick={() => {
-                    onApplySample(pack.id);
-                    onClose();
-                  }}
-                  style={{
-                    textAlign: 'left',
-                    padding: 13,
-                    borderRadius: 12,
-                    border: currentPackName === pack.name ? '2px solid #047857' : '1.5px solid #E2DCD0',
-                    background: currentPackName === pack.name ? '#ECFDF5' : '#FAF7F0',
-                  }}
-                >
-                  <span className={`badge ${idx === 0 ? 'badge-amber' : 'badge-slate'}`}>{pack.badge}</span>
-                  <div style={{ fontWeight: 800, fontSize: 14, marginTop: 6, color: '#1E293B' }}>
-                    {pack.name}
-                  </div>
-                  <div style={{ fontSize: 12, color: '#64748B', marginTop: 4, lineHeight: 1.4 }}>
-                    {pack.description}
-                  </div>
-                </button>
-              ))}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(215px, 1fr))', gap: 12 }}>
+              {SAMPLE_CSV_PACKS.map((pack, idx) => {
+                const active = currentPackName === pack.name;
+                return (
+                  <button
+                    key={pack.id}
+                    onClick={() => {
+                      onApplySample(pack.id);
+                      onClose();
+                    }}
+                    style={{
+                      textAlign: 'left',
+                      padding: 15,
+                      borderRadius: 14,
+                      border: active ? '2px solid #066E50' : '1.5px solid var(--border-light)',
+                      background: active ? 'var(--accent-emerald-soft)' : 'var(--surface-ticket)',
+                      boxShadow: active ? '0 3px 0 #8AD0B7' : '0 2px 0 #DDD3C0',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <span className={`badge ${idx === 0 ? 'badge-amber' : 'badge-slate'}`}>{pack.badge}</span>
+                    <div style={{ fontWeight: 800, fontSize: 15.5, marginTop: 8, color: 'var(--ink-primary)' }}>
+                      {pack.name}
+                    </div>
+                    <div style={{ fontSize: 13, color: 'var(--ink-secondary)', marginTop: 5, lineHeight: 1.45 }}>
+                      {pack.description}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           {/* Custom CSV Upload */}
-          <div style={{ borderTop: '1px solid #E2DCD0', paddingTop: 16 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <span style={{ fontSize: 13, fontWeight: 800, color: '#475569' }}>
+          <div style={{ borderTop: '1.5px dashed var(--border-strong)', paddingTop: 20 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+              <span style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--ink-primary)' }}>
                 2. 내 교과 CSV 파일 업로드 (UTF-8 / 엑셀 EUC-KR 자동 감지)
               </span>
               <button className="btn btn-sm btn-outline" onClick={downloadTemplate}>
@@ -125,11 +127,11 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
             <label
               style={{
                 display: 'block',
-                border: '2px dashed #94A3B8',
-                borderRadius: 14,
-                padding: '18px 16px',
+                border: '2px dashed var(--border-strong)',
+                borderRadius: 16,
+                padding: '22px 18px',
                 textAlign: 'center',
-                background: '#FAF8F4',
+                background: 'var(--surface-ticket)',
                 cursor: 'pointer',
               }}
             >
@@ -142,16 +144,24 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
                   if (file) void handleFile(file);
                 }}
               />
-              <div style={{ fontWeight: 800, fontSize: 14, color: '#1E293B' }}>
+              <div style={{ fontWeight: 800, fontSize: 15.5, color: 'var(--ink-primary)' }}>
                 CSV 파일을 클릭해서 선택하세요
               </div>
-              <div style={{ fontSize: 12, color: '#64748B', marginTop: 4 }}>
+              <div style={{ fontSize: 13.5, color: 'var(--ink-secondary)', marginTop: 6 }}>
                 필수 열: <code>문제,정답</code> · 선택 열: <code>보기1~4,난이도,주제,해설</code>
               </div>
             </label>
 
             {preview && (
-              <div style={{ marginTop: 12, padding: 14, borderRadius: 12, background: '#F8FAFC', border: '1px solid #CBD5E1' }}>
+              <div
+                style={{
+                  marginTop: 14,
+                  padding: 16,
+                  borderRadius: 14,
+                  background: '#FFFFFF',
+                  border: '1.5px solid var(--border-light)',
+                }}
+              >
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                   <span className="badge badge-dark">{preview.encoding}</span>
                   <span className="badge badge-green">유효 문항 {preview.stats.validCount}개</span>
@@ -164,14 +174,14 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
                 </div>
 
                 {preview.issues.length > 0 && (
-                  <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 12.5, color: '#BE123C' }}>
+                  <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 13.5, color: 'var(--accent-crimson-ink)' }}>
                     {preview.issues.slice(0, 6).map((iss, idx) => (
                       <li key={idx}>{iss.message}</li>
                     ))}
                   </ul>
                 )}
 
-                <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end' }}>
+                <div style={{ marginTop: 14, display: 'flex', justifyContent: 'flex-end' }}>
                   <button
                     className="btn btn-agree"
                     disabled={preview.stats.validCount < 3}
