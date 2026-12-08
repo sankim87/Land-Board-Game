@@ -309,6 +309,8 @@ export interface PublicBoardView {
   totalRounds: number;
   timerRemainingSec: number;
   phaseDurationSec: number;
+  /** Host epoch timestamp (ms) when current phase timer expires, or null when paused/idle */
+  timerEndsAt?: number | null;
   paused: boolean;
   hotspotActive: boolean;
   hotspotEdgeIds: string[];

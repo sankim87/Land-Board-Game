@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { PLATFORM_GAME_MODES } from '../platform/plugin.js';
 import {
+  buildDisplayUrl,
+  buildTeacherUrl,
+  getAppBaseUrl,
+} from '../platform/shell/joinUrl.js';
+import {
   clearHostSession,
   clearStudentSession,
   loadHostSession,
@@ -8,6 +13,19 @@ import {
   saveHostSession,
   saveStudentSession,
 } from '../platform/shell/safeStorage.js';
+import {
+  detectTransportMode,
+  transportModeLabel,
+  type TransportMode,
+} from '../platform/transport/backendMode.js';
+import type { RoomPeekResult } from '../platform/transport/firebase/roomOps.js';
+import {
+  createDemoRoom,
+  createRoom,
+  joinRoom,
+  peekRoom,
+  reconnectRoom,
+} from '../platform/transport/roomClient.js';
 import { ClassroomDisplay } from './components/display/ClassroomDisplay.js';
 import {
   ArrowRightIcon,
@@ -56,24 +74,61 @@ const JUNCTION_HIGHLIGHTS = [
   },
 ];
 
+function replaceBrowserUrl(url: string): void {
+  try {
+    window.history.replaceState(null, '', url);
+  } catch {
+    // ignore history restriction
+  }
+}
+
 export const App: React.FC = () => {
   const [active, setActive] = useState<ActiveView>({ kind: 'portal' });
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [demoCtx, setDemoCtx] = useState<DemoSwitchContext | null>(null);
+  const [transportMode, setTransportMode] = useState<TransportMode | null>(null);
 
   // Student join form state
   const [joinCode, setJoinCode] = useState('');
   const [joinName, setJoinName] = useState('');
   const [joinPin, setJoinPin] = useState('');
+  const [roomPeek, setRoomPeek] = useState<RoomPeekResult | 'NOT_FOUND' | null>(null);
   const [displayCode, setDisplayCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Read URL query params for QR scan / projector window launch
+  // Detect active transport mode on startup
+  useEffect(() => {
+    let alive = true;
+    void detectTransportMode().then((mode) => {
+      if (alive) setTransportMode(mode);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Peek room metadata when student enters 6 digits
+  useEffect(() => {
+    const clean = joinCode.replace(/\D/g, '');
+    if (clean.length !== 6) {
+      setRoomPeek(null);
+      return;
+    }
+    let alive = true;
+    void peekRoom(clean).then((res) => {
+      if (alive) setRoomPeek(res);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [joinCode]);
+
+  // Read URL query params for QR scan / projector window launch / teacher refresh recovery
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const v = params.get('view');
-    const r = params.get('room') ?? '';
+    const r = (params.get('room') ?? '').trim();
 
     if (v === 'display' && r) {
       setActive({ kind: 'display', roomCode: r });
@@ -83,19 +138,14 @@ export const App: React.FC = () => {
       setJoinCode(r);
       const saved = loadStudentSession();
       if (saved && saved.roomCode === r) {
-        fetch(`/api/rooms/${r}/reconnect`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ playerId: saved.playerId, pin: saved.pin }),
-        })
-          .then((res) => res.json())
-          .then((d: { ok?: boolean }) => {
+        void reconnectRoom(saved.roomCode, saved.playerId, saved.pin, saved.playerName)
+          .then((d) => {
             if (d.ok) {
               setActive({
                 kind: 'student',
                 roomCode: saved.roomCode,
-                playerId: saved.playerId,
-                pin: saved.pin,
+                playerId: d.playerId ?? saved.playerId,
+                pin: d.pin ?? saved.pin,
               });
             }
           })
@@ -111,18 +161,35 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  const exitToPortal = async (opts?: { clearHost?: boolean; clearStudent?: boolean }) => {
+    const prevRoomCode = active.kind !== 'portal' ? active.roomCode : null;
+    if (opts?.clearHost) {
+      clearHostSession();
+      setDemoCtx(null);
+    }
+    if (opts?.clearStudent) {
+      clearStudentSession();
+    }
+    if (prevRoomCode && (opts?.clearHost || demoCtx?.roomCode === prevRoomCode)) {
+      if (transportMode === 'FIREBASE') {
+        import('../platform/transport/firebase/index.js')
+          .then((fb) => fb.fbReleaseHost(prevRoomCode, true))
+          .catch(() => {});
+      }
+      setDemoCtx(null);
+    }
+    replaceBrowserUrl(getAppBaseUrl());
+    setActive({ kind: 'portal' });
+  };
+
   const createTeacherRoom = async () => {
     setBusy(true);
     setFormError(null);
     try {
-      const res = await fetch('/api/rooms', { method: 'POST' });
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(`HTTP ${res.status}: ${text.slice(0, 120)}`);
-      }
-      const data = (await res.json()) as { roomCode: string; hostToken: string };
+      const data = await createRoom();
       saveHostSession({ roomCode: data.roomCode, hostToken: data.hostToken, savedAt: Date.now() });
       setDemoCtx(null);
+      replaceBrowserUrl(buildTeacherUrl(data.roomCode));
       setActive({ kind: 'teacher', roomCode: data.roomCode, hostToken: data.hostToken });
     } catch (err) {
       setFormError(`방 생성 실패 (${err instanceof Error ? err.message : '서버 연결 오류'})`);
@@ -135,20 +202,12 @@ export const App: React.FC = () => {
     setBusy(true);
     setFormError(null);
     try {
-      const res = await fetch('/api/rooms/demo', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ studentName: '지우(나)', botCount, pairingMode, autoStart: true }),
+      const data = await createDemoRoom({
+        studentName: '지우(나)',
+        botCount,
+        pairingMode,
+        autoStart: true,
       });
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(`HTTP ${res.status}: ${text.slice(0, 120)}`);
-      }
-      const data = (await res.json()) as {
-        roomCode: string;
-        hostToken: string;
-        demoStudent: { id: string; name: string; pin: string };
-      };
       const ctx: DemoSwitchContext = {
         roomCode: data.roomCode,
         hostToken: data.hostToken,
@@ -183,19 +242,7 @@ export const App: React.FC = () => {
     setFormError(null);
     try {
       const code = joinCode.trim();
-      const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/join`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: joinName, pin: joinPin || undefined }),
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        error?: string;
-        roomCode?: string;
-        playerId?: string;
-        playerName?: string;
-        pin?: string;
-      };
+      const data = await joinRoom(code, joinName, joinPin || undefined);
       if (!data.ok || !data.roomCode || !data.playerId || !data.pin) {
         setFormError(data.error ?? '입장에 실패했어요.');
         return;
@@ -213,15 +260,17 @@ export const App: React.FC = () => {
         playerId: data.playerId,
         pin: data.pin,
       });
-    } catch {
-      setFormError('서버 연결에 실패했어요.');
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? `연결 실패: ${err.message}` : '서버 연결에 실패했어요.',
+      );
     } finally {
       setBusy(false);
     }
   };
 
   const openDisplayWindow = (code: string) => {
-    window.open(`${window.location.origin}/?view=display&room=${code}`, '_blank');
+    window.open(buildDisplayUrl(code), '_blank');
   };
 
   // Floating 3-Screen Demo Switcher
@@ -244,7 +293,9 @@ export const App: React.FC = () => {
       </span>
       <button
         className={`btn btn-sm ${active.kind === 'teacher' ? 'btn-amber' : 'btn-ghost-dark'}`}
-        onClick={() => setActive({ kind: 'teacher', roomCode: demoCtx.roomCode, hostToken: demoCtx.hostToken })}
+        onClick={() =>
+          setActive({ kind: 'teacher', roomCode: demoCtx.roomCode, hostToken: demoCtx.hostToken })
+        }
       >
         교사 콘솔
       </button>
@@ -273,7 +324,11 @@ export const App: React.FC = () => {
   if (active.kind === 'display') {
     return (
       <>
-        <ClassroomDisplay key={`disp-${active.roomCode}`} roomCode={active.roomCode} onExit={() => setActive({ kind: 'portal' })} />
+        <ClassroomDisplay
+          key={`disp-${active.roomCode}`}
+          roomCode={active.roomCode}
+          onExit={() => void exitToPortal()}
+        />
         {demoBar}
       </>
     );
@@ -288,10 +343,7 @@ export const App: React.FC = () => {
           hostToken={active.hostToken}
           onOpenDisplayWindow={openDisplayWindow}
           onOpenTutorial={() => setTutorialOpen(true)}
-          onExit={() => {
-            clearHostSession();
-            setActive({ kind: 'portal' });
-          }}
+          onExit={() => void exitToPortal({ clearHost: true })}
         />
         <GuidedTutorial open={tutorialOpen} onClose={() => setTutorialOpen(false)} />
         {demoBar}
@@ -308,10 +360,7 @@ export const App: React.FC = () => {
           playerId={active.playerId}
           pin={active.pin}
           onOpenTutorial={() => setTutorialOpen(true)}
-          onExit={() => {
-            clearStudentSession();
-            setActive({ kind: 'portal' });
-          }}
+          onExit={() => void exitToPortal({ clearStudent: true })}
         />
         <GuidedTutorial open={tutorialOpen} onClose={() => setTutorialOpen(false)} />
         {demoBar}
@@ -321,6 +370,7 @@ export const App: React.FC = () => {
 
   const junctionMeta = PLATFORM_GAME_MODES[0];
   const atlasMeta = PLATFORM_GAME_MODES[1];
+  const savedHost = loadHostSession();
 
   return (
     <div className="lbg-stage">
@@ -331,7 +381,23 @@ export const App: React.FC = () => {
               <TrainIcon size={27} color="#FAF6EE" />
             </div>
             <div>
-              <h1 className="brand-title">Land Board Game</h1>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                <h1 className="brand-title">Land Board Game</h1>
+                {transportMode && (
+                  <span
+                    className={`badge ${
+                      transportMode === 'FIREBASE'
+                        ? 'badge-green'
+                        : transportMode === 'SERVER'
+                          ? 'badge-dark'
+                          : 'badge-amber'
+                    }`}
+                    style={{ fontSize: 12 }}
+                  >
+                    연결 방식: {transportModeLabel(transportMode)}
+                  </span>
+                )}
+              </div>
               <p className="brand-sub">교사 CSV 퀴즈 × 학급 실시간 2.5D 전략·협상 보드게임 플랫폼</p>
             </div>
           </div>
@@ -398,7 +464,11 @@ export const App: React.FC = () => {
                 </div>
 
                 <div className="cta-row">
-                  <button className="btn btn-lg btn-agree" disabled={busy} onClick={() => void createTeacherRoom()}>
+                  <button
+                    className="btn btn-lg btn-agree"
+                    disabled={busy}
+                    onClick={() => void createTeacherRoom()}
+                  >
                     교사 방 개설하기 (호스트)
                     <ArrowRightIcon size={17} />
                   </button>
@@ -410,6 +480,41 @@ export const App: React.FC = () => {
                     16명 페어 모드 시뮬 체험
                   </button>
                 </div>
+
+                {savedHost && transportMode === 'FIREBASE' && (
+                  <div
+                    style={{
+                      marginTop: 12,
+                      padding: '10px 14px',
+                      borderRadius: 12,
+                      background: 'var(--surface-ticket)',
+                      border: '1px dashed var(--border-strong)',
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      fontSize: 13.5,
+                    }}
+                  >
+                    <span>
+                      이전에 연 방 <strong className="mono">#{savedHost.roomCode}</strong>을 이어서 복구할 수 있어요.
+                    </span>
+                    <button
+                      className="btn btn-sm btn-outline"
+                      onClick={() => {
+                        replaceBrowserUrl(buildTeacherUrl(savedHost.roomCode));
+                        setActive({
+                          kind: 'teacher',
+                          roomCode: savedHost.roomCode,
+                          hostToken: savedHost.hostToken,
+                        });
+                      }}
+                    >
+                      교사 방 복구하기
+                    </button>
+                  </div>
+                )}
               </div>
             </section>
 
@@ -426,11 +531,27 @@ export const App: React.FC = () => {
               <img
                 src={atlasMeta.bannerImage}
                 alt="컬러 아틀라스 2.5D 페이퍼크래프트 보드게임 배너"
-                style={{ width: '100%', height: '100%', objectFit: 'cover', minHeight: 132, display: 'block' }}
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'cover',
+                  minHeight: 132,
+                  display: 'block',
+                }}
               />
-              <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 6 }}>
+              <div
+                style={{
+                  padding: '18px 22px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'center',
+                  gap: 6,
+                }}
+              >
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-                  <strong style={{ fontSize: 18, fontWeight: 900, letterSpacing: '-0.02em' }}>{atlasMeta.title}</strong>
+                  <strong style={{ fontSize: 18, fontWeight: 900, letterSpacing: '-0.02em' }}>
+                    {atlasMeta.title}
+                  </strong>
                   <span className="badge badge-slate">2차 플러그인 탑재 예정</span>
                 </div>
                 <p style={{ margin: 0, fontSize: 14, color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
@@ -442,10 +563,21 @@ export const App: React.FC = () => {
 
           {/* RIGHT: Student Mobile Join Ticket & Classroom Display Launcher */}
           <div style={{ display: 'grid', gap: 20 }}>
-            <form className="ticket-card" onSubmit={handleStudentJoin} style={{ padding: '24px 26px', display: 'grid', gap: 16 }}>
+            <form
+              className="ticket-card"
+              onSubmit={handleStudentJoin}
+              style={{ padding: '24px 26px', display: 'grid', gap: 16 }}
+            >
               <div>
                 <span className="badge badge-green">학생 모바일 입장</span>
-                <h3 style={{ margin: '10px 0 4px', fontSize: 22, fontWeight: 900, letterSpacing: '-0.025em' }}>
+                <h3
+                  style={{
+                    margin: '10px 0 4px',
+                    fontSize: 22,
+                    fontWeight: 900,
+                    letterSpacing: '-0.025em',
+                  }}
+                >
                   방 코드로 바로 참가하기
                 </h3>
                 <p style={{ margin: 0, fontSize: 14, color: 'var(--ink-secondary)', lineHeight: 1.5 }}>
@@ -454,7 +586,16 @@ export const App: React.FC = () => {
               </div>
 
               <div>
-                <label htmlFor="portal-room-code" style={{ display: 'block', fontSize: 13.5, fontWeight: 800, marginBottom: 6, color: 'var(--ink-primary)' }}>
+                <label
+                  htmlFor="portal-room-code"
+                  style={{
+                    display: 'block',
+                    fontSize: 13.5,
+                    fontWeight: 800,
+                    marginBottom: 6,
+                    color: 'var(--ink-primary)',
+                  }}
+                >
                   방 코드 (6자리)
                 </label>
                 <input
@@ -466,10 +607,30 @@ export const App: React.FC = () => {
                   onChange={(e) => setJoinCode(e.target.value)}
                   required
                 />
+                {roomPeek === 'NOT_FOUND' && (
+                  <div style={{ marginTop: 6, fontSize: 12.5, color: 'var(--accent-crimson)', fontWeight: 700 }}>
+                    해당 6자리 방을 찾을 수 없어요.
+                  </div>
+                )}
+                {roomPeek && roomPeek !== 'NOT_FOUND' && (
+                  <div style={{ marginTop: 6, fontSize: 12.5, color: '#066E50', fontWeight: 700 }}>
+                    방 확인됨 · 현재 {roomPeek.participantsCount}/30명 ·{' '}
+                    {roomPeek.phase === 'LOBBY' ? '입장 대기 중' : '진행 중 (PIN 재입장)'}
+                  </div>
+                )}
               </div>
 
               <div>
-                <label htmlFor="portal-student-name" style={{ display: 'block', fontSize: 13.5, fontWeight: 800, marginBottom: 6, color: 'var(--ink-primary)' }}>
+                <label
+                  htmlFor="portal-student-name"
+                  style={{
+                    display: 'block',
+                    fontSize: 13.5,
+                    fontWeight: 800,
+                    marginBottom: 6,
+                    color: 'var(--ink-primary)',
+                  }}
+                >
                   내 이름 (닉네임)
                 </label>
                 <input
@@ -483,8 +644,20 @@ export const App: React.FC = () => {
               </div>
 
               <div>
-                <label htmlFor="portal-student-pin" style={{ display: 'block', fontSize: 13.5, fontWeight: 800, marginBottom: 6, color: 'var(--ink-primary)' }}>
-                  재입장 PIN <span style={{ color: 'var(--ink-muted)', fontWeight: 500, fontSize: 13 }}>(중간에 끊겼을 때만 입력)</span>
+                <label
+                  htmlFor="portal-student-pin"
+                  style={{
+                    display: 'block',
+                    fontSize: 13.5,
+                    fontWeight: 800,
+                    marginBottom: 6,
+                    color: 'var(--ink-primary)',
+                  }}
+                >
+                  재입장 PIN{' '}
+                  <span style={{ color: 'var(--ink-muted)', fontWeight: 500, fontSize: 13 }}>
+                    (중간에 끊겼을 때만 입력)
+                  </span>
                 </label>
                 <input
                   id="portal-student-pin"
@@ -521,7 +694,9 @@ export const App: React.FC = () => {
             <div className="card card-pad" style={{ display: 'grid', gap: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <CompassIcon size={20} color="#066E50" />
-                <div style={{ fontWeight: 900, fontSize: 17, letterSpacing: '-0.02em' }}>교실 대형 전광판 연결</div>
+                <div style={{ fontWeight: 900, fontSize: 17, letterSpacing: '-0.02em' }}>
+                  교실 대형 전광판 연결
+                </div>
               </div>
               <div style={{ fontSize: 13.5, color: 'var(--ink-secondary)', lineHeight: 1.5 }}>
                 전자칠판·프로젝터 브라우저에서 방 코드를 입력하면 비공개 거래액이 완전히 분리된 공개 보드 화면이 열려요.

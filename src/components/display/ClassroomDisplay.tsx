@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import type { PublicBoardView } from '../../../games/junction/shared/types.js';
 import { soundEngine } from '../../../platform/audio/soundEngine.js';
+import { useRoomJoinQr } from '../../../platform/shell/joinUrl.js';
 import { useRoomConnection } from '../../hooks/useRoomConnection.js';
 import { TransitBoardCanvas } from '../board/TransitBoardCanvas.js';
 import {
@@ -44,19 +45,8 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
     roomCode,
     role: 'display',
   });
-  const [qrUrl, setQrUrl] = useState<string | null>(null);
+  const { dataUrl: qrUrl } = useRoomJoinQr(roomCode, 240);
   const [muted, setMuted] = useState(soundEngine.isMuted());
-
-  useEffect(() => {
-    if (view?.phase !== 'LOBBY' || qrUrl) return;
-    const base = window.location.origin;
-    fetch(`/api/rooms/${roomCode}/qr?baseUrl=${encodeURIComponent(base)}`)
-      .then((r) => r.json())
-      .then((d: { ok?: boolean; dataUrl?: string }) => {
-        if (d.ok && d.dataUrl) setQrUrl(d.dataUrl);
-      })
-      .catch(() => {});
-  }, [roomCode, view?.phase, qrUrl]);
 
   if (error) {
     return (
@@ -417,7 +407,7 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
             <div className="card card-pad" style={{ display: 'grid', gap: 20 }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 18 }}>
                 <img
-                  src="/assets/junction-trophy.jpg"
+                  src={`${import.meta.env.BASE_URL}assets/junction-trophy.jpg`}
                   alt="분기점 우승 브라스 기관차 트로피"
                   style={{
                     width: 84,

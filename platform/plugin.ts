@@ -70,6 +70,12 @@ export interface GameModePluginMeta {
   bannerImage: string;
 }
 
+const ASSET_BASE =
+  ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/').replace(
+    /\/?$/,
+    '/',
+  );
+
 export const PLATFORM_GAME_MODES: GameModePluginMeta[] = [
   {
     id: 'junction',
@@ -80,7 +86,7 @@ export const PLATFORM_GAME_MODES: GameModePluginMeta[] = [
     maxPlayers: 30,
     recommendedMinutes: 45,
     accentColor: '#047857',
-    bannerImage: '/assets/junction-banner.jpg',
+    bannerImage: `${ASSET_BASE}assets/junction-banner.jpg`,
   },
   {
     id: 'color-atlas',
@@ -91,6 +97,6 @@ export const PLATFORM_GAME_MODES: GameModePluginMeta[] = [
     maxPlayers: 30,
     recommendedMinutes: 40,
     accentColor: '#2563EB',
-    bannerImage: '/assets/atlas-banner.jpg',
+    bannerImage: `${ASSET_BASE}assets/atlas-banner.jpg`,
   },
 ];

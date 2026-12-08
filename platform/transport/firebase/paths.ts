@@ -1,0 +1,55 @@
+// ============================================================================
+// Realtime Database 경로 상수. firebase/database.rules.json과 동일한 이름을 쓴다.
+// Co-op-games(mbRooms/mbRoomIndex)와 분리되어 있어 같은 Firebase 프로젝트에도 공존 가능하다.
+// ============================================================================
+import type { StudentPrivateView } from '../../../games/junction/shared/types.js';
+
+export const ROOMS = 'lbgRooms';
+export const ROOM_INDEX = 'lbgRoomIndex';
+/** 하루가 지난 방은 누구든 정리할 수 있다 (무료 저장 용량 1GB 보호). */
+export const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
+
+export const roomPath = (code: string) => `${ROOMS}/${code}`;
+
+export interface RoomMeta {
+  hostUid: string;
+  createdAt: number;
+  phase: string;
+  round: number;
+  participantsCount: number;
+  pairingMode: string;
+  /** 교사 기기 시계 보정값 (서버 시각 - 교사 기기 시각, ms) */
+  hostClockOffset: number;
+  v: number;
+}
+
+export interface JoinRequest {
+  reqId: string;
+  name: string;
+  pin?: string | null;
+  playerId?: string | null;
+  at: number | object;
+}
+
+export interface JoinResponse {
+  reqId: string;
+  ok: boolean;
+  error?: string | null;
+  roomCode?: string | null;
+  playerId?: string | null;
+  playerName?: string | null;
+  pin?: string | null;
+}
+
+/**
+ * 학생 개인 상태 전송용 페이로드.
+ * publicBoard는 방 공용 pub 경로에서 이미 구독하므로 중복 전송을 제거해 Spark 일일 다운로드 한도를 절약한다.
+ */
+export type StudentPrivateWirePayload = Omit<StudentPrivateView, 'publicBoard'>;
+
+export interface StudentToastPayload {
+  id: number;
+  ok: boolean;
+  notice?: string | null;
+  error?: string | null;
+}

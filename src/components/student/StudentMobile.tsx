@@ -275,7 +275,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
           {pub.phase === 'LOBBY' && (
             <div className="ticket-card" style={{ textAlign: 'center', padding: '26px 22px', display: 'grid', gap: 14 }}>
               <img
-                src="/assets/junction-trophy.jpg"
+                src={`${import.meta.env.BASE_URL}assets/junction-trophy.jpg`}
                 alt="분기점 브라스 기관차"
                 style={{
                   width: 96,
@@ -1249,7 +1249,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
           {pub.phase === 'DEBRIEF' && myTrain && (
             <div className="ticket-card" style={{ textAlign: 'center', padding: 26, display: 'grid', gap: 12 }}>
               <img
-                src="/assets/junction-trophy.jpg"
+                src={`${import.meta.env.BASE_URL}assets/junction-trophy.jpg`}
                 alt="분기점 우승 트로피"
                 style={{
                   width: 96,
