@@ -15,8 +15,11 @@ import { RoomManager, type ClientSession, type RoomSocket } from '../../server/r
 export type LocalAnyView = PublicBoardView | StudentPrivateView | TeacherControlView;
 
 interface LocalWirePacket {
-  type: 'state' | 'action_result' | 'error';
+  type: 'state' | 'timer_tick' | 'action_result' | 'error';
   view?: LocalAnyView;
+  timerRemainingSec?: number;
+  timerEndsAt?: number | null;
+  paused?: boolean;
   action?: string;
   ok?: boolean;
   notice?: string;
@@ -63,10 +66,11 @@ function ensureHostChannel(roomCode: string): void {
       const name = String(msg.name ?? '');
       const pin = typeof msg.pin === 'string' && msg.pin ? msg.pin : undefined;
       const playerId = typeof msg.playerId === 'string' && msg.playerId ? msg.playerId : undefined;
+      const allowLateJoin = Boolean(msg.allowLateJoin);
       const res =
         playerId && pin
           ? room.engine.reconnectParticipant(playerId, pin)
-          : room.engine.joinParticipant(name, { pin });
+          : room.engine.joinParticipant(name, { pin, allowLateJoin });
       if (res.ok && res.participant) {
         rm.broadcastRoomState(room);
         ch.postMessage({
@@ -116,6 +120,15 @@ function ensureHostChannel(roomCode: string): void {
 
   // 호스트 브로드캐스트를 같은 브라우저의 다른 탭에도 전달
   const mirrorSock = new LocalVirtualSocket((pkt) => {
+    if (pkt.type === 'timer_tick') {
+      ch.postMessage({
+        kind: 'LOCAL_TIMER_SYNC',
+        timerRemainingSec: pkt.timerRemainingSec,
+        timerEndsAt: pkt.timerEndsAt,
+        paused: pkt.paused,
+      });
+      return;
+    }
     if (pkt.type !== 'state' || !pkt.view) return;
     const room = rm.getRoom(roomCode);
     if (!room) return;
@@ -152,9 +165,7 @@ export function localCreateDemoRoom(options: {
   const { roomCode, hostToken } = rm.createRoom();
   const room = rm.getRoom(roomCode)!;
   room.engine.setPairingMode(options.pairingMode === 'pair' ? 'pair' : 'auto');
-  const me = room.engine.joinParticipant(options.studentName?.trim() || '지우(나)', {
-    pin: '1234',
-  }).participant!;
+  const me = room.engine.joinParticipant(options.studentName?.trim() || '지우(나)').participant!;
   spawnBots(room.engine, Math.max(3, Math.min(23, Number(options.botCount ?? 5))));
   if (options.autoStart !== false) {
     room.engine.startGame({ practice: false, totalRounds: 5 });
@@ -175,7 +186,7 @@ export function localCreateDemoRoom(options: {
 export async function localJoinRoom(
   code: string,
   name: string,
-  options: { pin?: string; playerId?: string } = {},
+  options: { pin?: string; playerId?: string; allowLateJoin?: boolean } = {},
 ): Promise<{
   ok: boolean;
   roomCode?: string;
@@ -191,7 +202,10 @@ export async function localJoinRoom(
     const res =
       options.playerId && options.pin
         ? room.engine.reconnectParticipant(options.playerId, options.pin)
-        : room.engine.joinParticipant(name, { pin: options.pin });
+        : room.engine.joinParticipant(name, {
+            pin: options.pin,
+            allowLateJoin: options.allowLateJoin,
+          });
     if (!res.ok || !res.participant) {
       return { ok: false, error: res.error ?? '입장에 실패했어요.' };
     }
@@ -240,6 +254,7 @@ export async function localJoinRoom(
       name,
       pin: options.pin,
       playerId: options.playerId,
+      allowLateJoin: options.allowLateJoin,
     });
   });
 }
@@ -287,7 +302,14 @@ export function localSubscribe(
     ch.onmessage = (ev) => {
       const d = ev.data as Record<string, unknown> | null;
       if (!d) return;
-      if (params.role === 'display' && d.kind === 'LOCAL_PUB_SYNC' && d.view) {
+      if (d.kind === 'LOCAL_TIMER_SYNC' && typeof d.timerRemainingSec === 'number') {
+        handlers.onPacket({
+          type: 'timer_tick',
+          timerRemainingSec: d.timerRemainingSec,
+          timerEndsAt: typeof d.timerEndsAt === 'number' ? d.timerEndsAt : null,
+          paused: Boolean(d.paused),
+        });
+      } else if (params.role === 'display' && d.kind === 'LOCAL_PUB_SYNC' && d.view) {
         handlers.onConnection(true);
         handlers.onPacket({ type: 'state', view: d.view as PublicBoardView });
       } else if (

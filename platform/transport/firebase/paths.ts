@@ -11,6 +11,13 @@ export const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
 
 export const roomPath = (code: string) => `${ROOMS}/${code}`;
 
+export const MAX_ACTION_SLOTS = 20;
+
+export interface HostLease {
+  tabId: string;
+  expiresAt: number;
+}
+
 export interface RoomMeta {
   hostUid: string;
   createdAt: number;
@@ -20,6 +27,7 @@ export interface RoomMeta {
   pairingMode: string;
   /** 교사 기기 시계 보정값 (서버 시각 - 교사 기기 시각, ms) */
   hostClockOffset: number;
+  hostLease?: HostLease | null;
   v: number;
 }
 
@@ -28,6 +36,7 @@ export interface JoinRequest {
   name: string;
   pin?: string | null;
   playerId?: string | null;
+  allowLateJoin?: boolean;
   at: number | object;
 }
 

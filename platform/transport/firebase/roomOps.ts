@@ -5,14 +5,9 @@
 import {
   type Database,
   type Unsubscribe,
-  endAt,
   get,
-  limitToFirst,
   onDisconnect,
   onValue,
-  orderByValue,
-  push,
-  query,
   ref,
   runTransaction,
   serverTimestamp,
@@ -27,6 +22,7 @@ import type {
 import { packWire, unpackWire } from '../wireCodec.js';
 import type { HostSnapshot } from './hostSession.js';
 import {
+  MAX_ACTION_SLOTS,
   ROOM_INDEX,
   ROOM_TTL_MS,
   roomPath,
@@ -36,36 +32,57 @@ import {
   type StudentToastPayload,
 } from './paths.js';
 
+const OWN_ROOMS_STORAGE_KEY = 'lbg_own_fb_rooms_v1';
+const slotCursorByRoomUid = new Map<string, number>();
+
 function randId(): string {
   const arr = new Uint8Array(6);
   globalThis.crypto.getRandomValues(arr);
   return Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** 하루가 지난 방을 최대 20개 정리한다. 실패해도 방 개설은 계속 진행한다. */
-export async function sweepOldRooms(db: Database): Promise<number> {
+function recordOwnCreatedRoom(code: string): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
   try {
+    const raw = window.localStorage.getItem(OWN_ROOMS_STORAGE_KEY);
+    const list: Array<{ code: string; createdAt: number }> = raw ? JSON.parse(raw) : [];
+    const next = [...list.filter((r) => r.code !== code), { code, createdAt: Date.now() }].slice(-30);
+    window.localStorage.setItem(OWN_ROOMS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage restriction
+  }
+}
+
+/**
+ * B-5: lbgRoomIndex is write-only so nobody can enumerate other classrooms' room codes.
+ * Each host browser cleans up ONLY expired rooms that it created itself (>24h old).
+ */
+export async function sweepOldRooms(db: Database): Promise<number> {
+  if (typeof window === 'undefined' || !window.localStorage) return 0;
+  try {
+    const raw = window.localStorage.getItem(OWN_ROOMS_STORAGE_KEY);
+    if (!raw) return 0;
+    const list: Array<{ code: string; createdAt: number }> = JSON.parse(raw);
+    if (!Array.isArray(list) || list.length === 0) return 0;
     const cutoff = Date.now() - ROOM_TTL_MS - 60_000;
-    const snap = await get(
-      query(ref(db, ROOM_INDEX), orderByValue(), endAt(cutoff), limitToFirst(20)),
-    );
-    const codes: string[] = [];
-    snap.forEach((c) => {
-      if (c.key) codes.push(c.key);
-    });
-    for (const code of codes) {
+    const expired = list.filter((r) => r.createdAt < cutoff);
+    const remaining = list.filter((r) => r.createdAt >= cutoff);
+    let cleaned = 0;
+    for (const item of expired) {
       try {
-        await set(ref(db, roomPath(code)), null);
+        await set(ref(db, roomPath(item.code)), null);
+        cleaned += 1;
       } catch {
-        // 규칙상 아직 24시간이 지나지 않은 방은 건너뛴다.
+        // ignore if already removed or permission restricted
       }
       try {
-        await set(ref(db, `${ROOM_INDEX}/${code}`), null);
+        await set(ref(db, `${ROOM_INDEX}/${item.code}`), null);
       } catch {
         // ignore
       }
     }
-    return codes.length;
+    window.localStorage.setItem(OWN_ROOMS_STORAGE_KEY, JSON.stringify(remaining));
+    return cleaned;
   } catch {
     return 0;
   }
@@ -78,8 +95,10 @@ export async function fbCreateRoomWith(
   void sweepOldRooms(db);
   // 방 엔진은 교사가 방을 만들 때만 동적 로드한다 (학생 초기 번들 경량화).
   const { RoomManager } = await import('../../../server/roomManager.js');
+  const buf = new Uint32Array(1);
   for (let attempt = 0; attempt < 8; attempt += 1) {
-    const code = String(100000 + Math.floor(Math.random() * 900000));
+    globalThis.crypto.getRandomValues(buf);
+    const code = String(100000 + (buf[0] % 900000));
     const metaRef = ref(db, `${roomPath(code)}/meta`);
     const temp = new RoomManager(false);
     const { hostToken } = temp.createRoom(code);
@@ -134,6 +153,7 @@ export async function fbCreateRoomWith(
     } catch {
       // 색인은 정리용이므로 실패해도 무시
     }
+    recordOwnCreatedRoom(code);
     return { roomCode: code, hostToken };
   }
   throw new Error(
@@ -169,17 +189,21 @@ export async function fbCreateDemoRoomWith(
   ]);
 
   const studentName = options.studentName?.trim() || '지우(나)';
-  const botCount = Math.max(3, Math.min(23, Number(options.botCount ?? 5)));
+  const rawBotCount = Number(options.botCount ?? 5);
+  const botCount = Number.isFinite(rawBotCount) ? Math.max(3, Math.min(23, Math.trunc(rawBotCount))) : 5;
   const pairingMode: PairingMode = options.pairingMode === 'pair' ? 'pair' : 'auto';
+  const buf = new Uint32Array(1);
 
   for (let attempt = 0; attempt < 8; attempt += 1) {
-    const code = String(100000 + Math.floor(Math.random() * 900000));
+    globalThis.crypto.getRandomValues(buf);
+    const code = String(100000 + (buf[0] % 900000));
     const metaRef = ref(db, `${roomPath(code)}/meta`);
     const temp = new RoomManager(false);
     const { hostToken } = temp.createRoom(code);
     const room = temp.getRoom(code)!;
     room.engine.setPairingMode(pairingMode);
-    const joined = room.engine.joinParticipant(studentName, { pin: '1234' });
+    // B-3: Generate random unique PIN instead of hardcoded '1234'
+    const joined = room.engine.joinParticipant(studentName);
     const me = joined.participant!;
     spawnBots(room.engine, botCount);
     if (options.autoStart !== false) {
@@ -306,7 +330,7 @@ export async function fbJoinRoomWith(
   uid: string,
   code: string,
   name: string,
-  options: { pin?: string; playerId?: string; timeoutMs?: number } = {},
+  options: { pin?: string; playerId?: string; allowLateJoin?: boolean; timeoutMs?: number } = {},
 ): Promise<JoinResult> {
   const clean = code.trim();
   if (!/^\d{6}$/.test(clean)) {
@@ -366,6 +390,9 @@ export async function fbJoinRoomWith(
     }
     if (options.playerId?.trim()) {
       payload.playerId = options.playerId.trim().slice(0, 32);
+    }
+    if (options.allowLateJoin) {
+      payload.allowLateJoin = true;
     }
 
     set(ref(db, `${roomPath(clean)}/joinReq/${uid}`), payload).catch((err: Error) =>
@@ -568,12 +595,30 @@ export async function fbSendPlayerActionWith(
   action: string,
   extra: Record<string, unknown>,
 ): Promise<void> {
+  const cleanCode = code.trim();
   const actionId =
     typeof extra.actionId === 'string'
       ? extra.actionId
       : `${action}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  await push(ref(db, `${roomPath(code.trim())}/act/${uid}`), {
+  const key = `${cleanCode}:${uid}`;
+  const startSlot = (slotCursorByRoomUid.get(key) ?? 0) % MAX_ACTION_SLOTS;
+  const payload = {
     p: JSON.stringify({ ...extra, action, actionId }),
     at: serverTimestamp(),
-  });
+  };
+
+  let lastErr: unknown = null;
+  for (let offset = 0; offset < MAX_ACTION_SLOTS; offset += 1) {
+    const slot = (startSlot + offset) % MAX_ACTION_SLOTS;
+    try {
+      await set(ref(db, `${roomPath(cleanCode)}/act/${uid}/${slot}`), payload);
+      slotCursorByRoomUid.set(key, (slot + 1) % MAX_ACTION_SLOTS);
+      return;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr instanceof Error
+    ? lastErr
+    : new Error('행동 전송 대기열이 가득 찼어요. 잠시 후 다시 시도해 주세요.');
 }

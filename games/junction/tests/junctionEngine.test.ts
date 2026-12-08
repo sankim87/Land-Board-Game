@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeCsvBytes, gradeAnswer, parseCsvText } from '../../../platform/csv/parser.js';
+import { SAMPLE_CSV_PACKS } from '../../../platform/csv/samples.js';
 import { JunctionEngine } from '../engine/junctionEngine.js';
 import { edgeIdOf, evaluateDeliveryOption, stationIdOf } from '../shared/maps.js';
 
@@ -405,13 +406,22 @@ describe('Junction v1.4 Core Rules & Edge Cases', () => {
     expect(engine.setBuildChoice(pA2.id, { kind: 'maintenance' }).ok).toBe(false);
     expect(engine.setBuildChoice(pA1.id, { kind: 'maintenance' }).ok).toBe(true);
 
-    // Offline partner takeover safety: if A1 disconnects, A2 can take over route/build!
-    engine.markDisconnected(pA1.id);
+    // U-7 Offline partner takeover safety: 15-second continuous disconnect grace period!
+    const t0 = Date.now();
+    engine.markDisconnected(pA1.id, t0);
+    // Immediately after disconnect: still in 15s grace period
+    const immediately = engine.getPlayerRole(pA2.id, t0 + 1_000);
+    expect(immediately.canEditRouteAndBuild).toBe(false);
+    expect(immediately.partnerTakeoverCountdownSec).toBeGreaterThan(0);
+
+    // After 15 seconds continuous disconnect: takeover automatically unlocks!
+    pA1.disconnectedAt = t0 - 16_000;
     expect(engine.getPlayerRole(pA2.id).canEditRouteAndBuild).toBe(true);
     expect(engine.setBuildChoice(pA2.id, { kind: 'none' }).ok).toBe(true);
 
     // Advance to Round 2 (even): roles alternate! A2 = driver, A1 = stationmaster
     pA1.connected = true;
+    pA1.disconnectedAt = null;
     engine.advancePhase(); // -> FINALIZE
     engine.advancePhase(); // -> RESOLVE
     engine.advancePhase(); // -> R2 QUIZ
@@ -472,4 +482,212 @@ describe('Junction v1.4 Core Rules & Edge Cases', () => {
     expect(tA.score).toBe(scoreAfterFirst);
     expect(tA.credits).toBe(creditsAfterFirst);
   });
+
+  it('10) R-3 & R-4: all built-in sample packs have >=30 valid questions, pair teammates get 0 duplicate questions, and short answers normalize NFC/spaces/punctuation', () => {
+    for (const pack of SAMPLE_CSV_PACKS) {
+      const parsed = parseCsvText(pack.csvText, 'UTF-8');
+      expect(parsed.issues).toHaveLength(0);
+      expect(parsed.questions.length).toBeGreaterThanOrEqual(30);
+    }
+
+    // R-3: Pair teammates receive 0 duplicate questions in the same round
+    const { engine, players } = createStartedEngine(['P1', 'P2', 'P3', 'P4'], 'pair');
+    for (let r = 1; r <= 5; r += 1) {
+      for (const train of engine.trains.values()) {
+        if (train.memberPlayerIds.length === 2) {
+          const [m1, m2] = train.memberPlayerIds;
+          const q1 = new Set((train.quiz.questionsByPlayerId[m1] ?? []).map((q) => q.id));
+          const q2 = new Set((train.quiz.questionsByPlayerId[m2] ?? []).map((q) => q.id));
+          expect(q1.size).toBe(3);
+          expect(q2.size).toBe(3);
+          for (const id of q1) {
+            expect(q2.has(id)).toBe(false);
+          }
+        }
+      }
+      if (r < 5) {
+        engine.advancePhase(); // NEGOTIATE
+        engine.advancePhase(); // FINALIZE
+        engine.advancePhase(); // RESOLVE
+        engine.advancePhase(); // NEXT QUIZ
+      }
+    }
+
+    // R-4: NFC, punctuation, and space-insensitive grading
+    const shortQ = {
+      id: 'q-nfc',
+      rowNumber: 1,
+      type: 'short' as const,
+      question: '식물이 빛 에너지로 양분을 만드는 과정은?',
+      choices: [],
+      answer: '광합성/포토신세시스',
+      acceptedAnswers: ['광합성', '포토신세시스'],
+      difficulty: 'easy' as const,
+    };
+    expect(gradeAnswer(shortQ, '광합성'.normalize('NFD'))).toBe(true);
+    expect(gradeAnswer(shortQ, '광 합 성!')).toBe(true);
+    expect(gradeAnswer(shortQ, '  광합성.  ')).toBe(true);
+    expect(gradeAnswer(shortQ, '포토 신세시스', { ignoreSpaces: true })).toBe(true);
+    expect(gradeAnswer(shortQ, '광 합 성', { ignoreSpaces: false })).toBe(false);
+    expect(players.length).toBe(4);
+  });
+
+  it('11) R-5: blocks 3-player alternating cartel across recent 2 rounds in both directions', () => {
+    const { engine, players } = createStartedEngine(['A', 'B', 'C', 'D']);
+    const tA = engine.trains.get(engine.playerToTrainId.get(players[0].id)!)!;
+    const tB = engine.trains.get(engine.playerToTrainId.get(players[1].id)!)!;
+    const tC = engine.trains.get(engine.playerToTrainId.get(players[2].id)!)!;
+    const tD = engine.trains.get(engine.playerToTrainId.get(players[3].id)!)!;
+
+    const edgeB = Array.from(Object.values(engine.map.edges)).find(
+      (e) => e.kind === 'private' && e.ownerTrainId === tB.id,
+    )!;
+    const edgeA = Array.from(Object.values(engine.map.edges)).find(
+      (e) => e.kind === 'private' && e.ownerTrainId === tA.id,
+    )!;
+
+    // R1: A traverses B's edge with pass -> B gets +1 contribution
+    engine.advancePhase(); // NEGOTIATE
+    tA.stationId = edgeB.from;
+    engine.setRouteDraft(players[0].id, [edgeB.id], true);
+    engine.createPrivateOffer(players[0].id, {
+      targetTrainId: tB.id,
+      type: 'paid_pass',
+      roleAsSeller: false,
+      price: 1,
+    });
+    const offer1 = Array.from(engine.offers.values())[0];
+    engine.respondToOffer(players[1].id, offer1.id, 'accept');
+    engine.advancePhase(); // FINALIZE
+    engine.setFinalPassChoice(players[1].id, { offerId: offer1.id, lock: true });
+    engine.advancePhase(); // RESOLVE
+    expect(engine.projectStudentPrivate(players[1].id)?.myReceipt?.passContributionPoints).toBe(1);
+
+    // R2: B trades with C (alternating!), NOT A
+    engine.advancePhase(); // R2 QUIZ
+    engine.advancePhase(); // R2 NEGOTIATE
+    tC.stationId = edgeB.from;
+    engine.setRouteDraft(players[2].id, [edgeB.id], true);
+    engine.createPrivateOffer(players[2].id, {
+      targetTrainId: tB.id,
+      type: 'paid_pass',
+      roleAsSeller: false,
+      price: 1,
+    });
+    const offer2 = Array.from(engine.offers.values())[0];
+    engine.respondToOffer(players[1].id, offer2.id, 'accept');
+    engine.advancePhase(); // FINALIZE
+    engine.setFinalPassChoice(players[1].id, { offerId: offer2.id, lock: true });
+    engine.advancePhase(); // RESOLVE
+    expect(engine.projectStudentPrivate(players[1].id)?.myReceipt?.passContributionPoints).toBe(1);
+
+    // R3: Now B traverses A's edge (reverse direction within 2 rounds of R1!) -> cartel guard skips +1pt!
+    engine.advancePhase(); // R3 QUIZ
+    engine.advancePhase(); // R3 NEGOTIATE
+    tB.stationId = edgeA.from;
+    engine.setRouteDraft(players[1].id, [edgeA.id], true);
+    engine.createPrivateOffer(players[1].id, {
+      targetTrainId: tA.id,
+      type: 'paid_pass',
+      roleAsSeller: false,
+      price: 1,
+    });
+    const offer3 = Array.from(engine.offers.values())[0];
+    engine.respondToOffer(players[0].id, offer3.id, 'accept');
+    engine.advancePhase(); // FINALIZE
+    engine.setFinalPassChoice(players[0].id, { offerId: offer3.id, lock: true });
+    engine.advancePhase(); // RESOLVE
+    expect(engine.projectStudentPrivate(players[0].id)?.myReceipt?.passContributionPoints).toBe(0);
+    expect(engine.projectStudentPrivate(players[0].id)?.myReceipt?.passContributionSkippedConsecutive).toBe(true);
+    expect(tD.id).toBeTruthy();
+  });
+
+  it('12) R-6: swap_with_diff settles credit difference when BOTH passes are atomically issued even without traversing seller track', () => {
+    const { engine, players } = createStartedEngine(['A', 'B', 'C', 'D']);
+    const tA = engine.trains.get(engine.playerToTrainId.get(players[0].id)!)!;
+    const tB = engine.trains.get(engine.playerToTrainId.get(players[1].id)!)!;
+    engine.advancePhase(); // NEGOTIATE
+
+    const initialA = tA.credits;
+    const initialB = tB.credits;
+
+    // A proposes swap_with_diff paying 2C to B
+    engine.createPrivateOffer(players[0].id, {
+      targetTrainId: tB.id,
+      type: 'swap_with_diff',
+      roleAsSeller: false,
+      price: 2,
+    });
+    const offer = Array.from(engine.offers.values())[0];
+    engine.respondToOffer(players[1].id, offer.id, 'accept');
+    engine.advancePhase(); // FINALIZE
+
+    // Both A and B issue the swap pass atomically, without stepping on each other's track
+    engine.setFinalPassChoice(players[0].id, { offerId: offer.id, lock: true });
+    engine.setFinalPassChoice(players[1].id, { offerId: offer.id, lock: true });
+    engine.resolveRound();
+
+    expect(tA.credits).toBe(initialA - 2);
+    expect(tB.credits).toBe(initialB + 2);
+  });
+
+  it('13) R-7 & B-2 & B-6: duplicate priority boost gives +1C, mid-game kick blocks rejoin, verifyParticipant is read-only, and numeric bounds are enforced', () => {
+    const engine = new JunctionEngine('888888', 'host-sec');
+    const p1 = engine.joinParticipant('민수').participant!;
+    const p2 = engine.joinParticipant('지우').participant!;
+    const p3 = engine.joinParticipant('하늘').participant!;
+
+    // Unique 4-digit PINs
+    expect(p1.pin).toMatch(/^\d{4}$/);
+    expect(new Set([p1.pin, p2.pin, p3.pin]).size).toBe(3);
+
+    // Lobby swapParticipants
+    const swapRes = engine.swapParticipants(p1.id, p2.id);
+    expect(swapRes.ok).toBe(true);
+    expect(Array.from(engine.participants.keys())[0]).toBe(p2.id);
+
+    // Start game & verify mid-game restart guard
+    engine.startGame({ practice: false, totalRounds: 5 });
+    expect(engine.startGame({ practice: false, totalRounds: 5 }).ok).toBe(false);
+
+    // B-2: NaN / out-of-bounds protections
+    expect(engine.adjustTimer(Number.NaN).ok).toBe(false);
+    expect(engine.applyTeacherAdjustment(engine.playerToTrainId.get(p1.id)!, Number.NaN, 0, 'bad').ok).toBe(false);
+    const t1 = engine.trains.get(engine.playerToTrainId.get(p1.id)!)!;
+    const beforeScore = t1.score;
+    engine.applyTeacherAdjustment(t1.id, 999, 999, 'clamped');
+    expect(t1.score - beforeScore).toBeLessThanOrEqual(10);
+
+    // R-7 #1: Duplicate Tier-3 priority boost converts to +1C
+    t1.hasPriorityBoost = true;
+    const creditsBefore = t1.credits;
+    for (const q of t1.quiz.questionsByPlayerId[p1.id]) {
+      engine.submitQuizAnswer(p1.id, q.id, q.answer);
+    }
+    engine.chooseQuizReward(p1.id, 'both');
+    engine.advancePhase(); // QUIZ -> NEGOTIATE: Tier 2 (+1C) + duplicate boost (+1C) = +2C
+    expect(t1.credits).toBe(creditsBefore + 2);
+
+    // B-6 #1: verifyParticipant must NOT flip connected from false to true
+    engine.markDisconnected(p1.id);
+    expect(p1.connected).toBe(false);
+    expect(engine.verifyParticipant(p1.id, p1.pin).ok).toBe(true);
+    expect(p1.connected).toBe(false);
+
+    // R-7 #6: Mid-game kick actually blocks rejoin until teacher unkicks
+    const oldPin = p1.pin;
+    expect(engine.kickParticipant(p1.id).ok).toBe(true);
+    expect(p1.kicked).toBe(true);
+    expect(p1.pin).not.toBe(oldPin);
+    expect(engine.verifyParticipant(p1.id, oldPin).ok).toBe(false);
+    expect(engine.reconnectParticipant(p1.id, p1.pin).ok).toBe(false);
+    expect(engine.unkickParticipant(p1.id).ok).toBe(true);
+    expect(engine.reconnectParticipant(p1.id, p1.pin).ok).toBe(true);
+
+    // R-7 #5: Latecomer join in solo/full game enters as spectator cleanly
+    const late = engine.joinParticipant('지각생', { allowLateJoin: true });
+    expect(late.ok).toBe(true);
+    expect(late.participant?.isSpectator).toBe(true);
+  });
 });
+

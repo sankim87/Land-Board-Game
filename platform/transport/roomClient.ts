@@ -94,22 +94,33 @@ export async function joinRoom(
   code: string,
   name: string,
   pin?: string,
+  options: { allowLateJoin?: boolean } = {},
 ): Promise<StudentJoinResult> {
   const clean = code.trim();
   const mode = await detectTransportMode();
   if (mode === 'FIREBASE') {
     const fb = await import('./firebase/index.js');
-    return fb.fbJoinRoom(clean, name, { pin: pin?.trim() || undefined });
+    return fb.fbJoinRoom(clean, name, {
+      pin: pin?.trim() || undefined,
+      allowLateJoin: options.allowLateJoin,
+    });
   }
   if (mode === 'LOCAL') {
     const local = await import('./localHost.js');
-    return local.localJoinRoom(clean, name, { pin: pin?.trim() || undefined });
+    return local.localJoinRoom(clean, name, {
+      pin: pin?.trim() || undefined,
+      allowLateJoin: options.allowLateJoin,
+    });
   }
 
   const res = await fetch(`${getApiBase()}/api/rooms/${encodeURIComponent(clean)}/join`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, pin: pin?.trim() || undefined }),
+    body: JSON.stringify({
+      name,
+      pin: pin?.trim() || undefined,
+      allowLateJoin: options.allowLateJoin,
+    }),
   });
   return (await res.json()) as StudentJoinResult;
 }

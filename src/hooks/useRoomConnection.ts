@@ -33,17 +33,41 @@ export interface RoomConnectionState<T extends AnyRoleView> {
   usageBytes: number | null;
   send: (action: string, payload?: Record<string, unknown>) => void;
   clearToast: () => void;
+  retryConnection: () => void;
 }
 
-function withComputedTimer<T extends AnyRoleView>(view: T, nextSec: number): T {
+function withComputedTimer<T extends AnyRoleView>(
+  view: T,
+  nextSec: number,
+  timerEndsAt?: number | null,
+  paused?: boolean,
+): T {
+  const applyPub = (pub: PublicBoardView): PublicBoardView => {
+    const nextEndsAt = timerEndsAt !== undefined ? timerEndsAt : pub.timerEndsAt;
+    const nextPaused = paused !== undefined ? paused : pub.paused;
+    if (
+      pub.timerRemainingSec === nextSec &&
+      pub.timerEndsAt === nextEndsAt &&
+      pub.paused === nextPaused
+    ) {
+      return pub;
+    }
+    return {
+      ...pub,
+      timerRemainingSec: nextSec,
+      timerEndsAt: nextEndsAt,
+      paused: nextPaused,
+    };
+  };
   if (view.viewKind === 'public') {
-    if (view.timerRemainingSec === nextSec) return view;
-    return { ...view, timerRemainingSec: nextSec };
+    const updated = applyPub(view);
+    return (updated === view ? view : updated) as T;
   }
-  if (view.publicBoard.timerRemainingSec === nextSec) return view;
+  const updated = applyPub(view.publicBoard);
+  if (updated === view.publicBoard) return view;
   return {
     ...view,
-    publicBoard: { ...view.publicBoard, timerRemainingSec: nextSec },
+    publicBoard: updated,
   };
 }
 
@@ -56,6 +80,7 @@ export function useRoomConnection<T extends AnyRoleView>(
   const [toast, setToast] = useState<string | null>(null);
   const [transportMode, setTransportMode] = useState<TransportMode | null>(null);
   const [usageBytes, setUsageBytes] = useState<number | null>(null);
+  const [reconnectSeq, setReconnectSeq] = useState(0);
 
   const modeRef = useRef<TransportMode | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -66,6 +91,10 @@ export function useRoomConnection<T extends AnyRoleView>(
   const toastTimerRef = useRef<number | null>(null);
   const prevPhaseRef = useRef<string | null>(null);
   const prevResolutionRoundRef = useRef<number | null>(null);
+
+  const retryConnection = useCallback(() => {
+    setReconnectSeq((n) => n + 1);
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -288,6 +317,17 @@ export function useRoomConnection<T extends AnyRoleView>(
             if (cancelled) return;
             if (pkt.type === 'state' && pkt.view) {
               applyIncomingView(pkt.view as T);
+            } else if (pkt.type === 'timer_tick' && typeof pkt.timerRemainingSec === 'number') {
+              setView((prev) =>
+                prev
+                  ? withComputedTimer(
+                      prev,
+                      pkt.timerRemainingSec!,
+                      pkt.timerEndsAt,
+                      pkt.paused,
+                    )
+                  : prev,
+              );
             } else if (pkt.type === 'action_result') {
               handleActionNotice(Boolean(pkt.ok), pkt.notice, pkt.error);
             } else if (pkt.type === 'error' && pkt.message) {
@@ -311,19 +351,32 @@ export function useRoomConnection<T extends AnyRoleView>(
       let retryTimer: number | null = null;
       let wsStartTimer: number | null = null;
 
-      const qs = new URLSearchParams({
+      // B-6 #3: Never expose hostToken / playerId / pin in URL query strings!
+      const publicQs = new URLSearchParams({
         room: params.roomCode,
         role: params.role,
       });
-      if (params.hostToken) qs.set('hostToken', params.hostToken);
-      if (params.playerId) qs.set('playerId', params.playerId);
-      if (params.pin) qs.set('pin', params.pin);
+
+      const authHeaders: Record<string, string> = {};
+      if (params.hostToken) authHeaders['X-Host-Token'] = params.hostToken;
+      if (params.playerId) authHeaders['X-Player-Id'] = params.playerId;
+      if (params.pin) authHeaders['X-Student-Pin'] = params.pin;
 
       const apiBase = getApiBase();
+      let inflightCtrl: AbortController | null = null;
       const fetchSnapshot = () => {
-        fetch(`${apiBase}/api/rooms/${encodeURIComponent(params.roomCode)}/snapshot?${qs.toString()}`, {
-          cache: 'no-store',
-        })
+        if (cancelled) return;
+        inflightCtrl?.abort();
+        const ctrl = new AbortController();
+        inflightCtrl = ctrl;
+        fetch(
+          `${apiBase}/api/rooms/${encodeURIComponent(params.roomCode)}/snapshot?${publicQs.toString()}`,
+          {
+            cache: 'no-store',
+            headers: authHeaders,
+            signal: ctrl.signal,
+          },
+        )
           .then((r) => r.json())
           .then((data: { ok?: boolean; view?: T; error?: string }) => {
             if (cancelled) return;
@@ -347,11 +400,26 @@ export function useRoomConnection<T extends AnyRoleView>(
 
       const connect = () => {
         if (cancelled) return;
-        const ws = new WebSocket(getWsUrl(qs.toString()));
+        const ws = new WebSocket(getWsUrl(publicQs.toString()));
         wsRef.current = ws;
 
         ws.onopen = () => {
-          if (cancelled) return;
+          if (cancelled) {
+            ws.close();
+            return;
+          }
+          if (params.role === 'teacher' || params.role === 'student') {
+            ws.send(
+              JSON.stringify({
+                type: 'auth',
+                room: params.roomCode,
+                role: params.role,
+                hostToken: params.hostToken ?? '',
+                playerId: params.playerId ?? '',
+                pin: params.pin ?? '',
+              }),
+            );
+          }
           setConnected(true);
           setError(null);
         };
@@ -362,6 +430,17 @@ export function useRoomConnection<T extends AnyRoleView>(
             const msg = JSON.parse(ev.data as string) as Record<string, unknown>;
             if (msg.type === 'state' && msg.view) {
               applyIncomingView(msg.view as T);
+            } else if (msg.type === 'timer_tick' && typeof msg.timerRemainingSec === 'number') {
+              setView((prev) =>
+                prev
+                  ? withComputedTimer(
+                      prev,
+                      msg.timerRemainingSec as number,
+                      typeof msg.timerEndsAt === 'number' ? msg.timerEndsAt : null,
+                      typeof msg.paused === 'boolean' ? msg.paused : undefined,
+                    )
+                  : prev,
+              );
             } else if (msg.type === 'action_result') {
               handleActionNotice(
                 Boolean(msg.ok),
@@ -388,9 +467,10 @@ export function useRoomConnection<T extends AnyRoleView>(
         };
       };
 
-      wsStartTimer = window.setTimeout(connect, 250);
+      wsStartTimer = window.setTimeout(connect, 50);
 
       cleanupMode = () => {
+        inflightCtrl?.abort();
         window.clearInterval(pollTimer);
         if (wsStartTimer) window.clearTimeout(wsStartTimer);
         if (retryTimer) window.clearTimeout(retryTimer);
@@ -413,6 +493,7 @@ export function useRoomConnection<T extends AnyRoleView>(
     params?.hostToken,
     params?.playerId,
     params?.pin,
+    reconnectSeq,
     applyIncomingView,
     handleActionNotice,
     showToast,
@@ -453,15 +534,17 @@ export function useRoomConnection<T extends AnyRoleView>(
       }
 
       // Seamless HTTP fallback if WS is still handshaking -> zero dropped clicks!
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (params.hostToken) headers['X-Host-Token'] = params.hostToken;
+      if (params.playerId) headers['X-Player-Id'] = params.playerId;
+      if (params.pin) headers['X-Student-Pin'] = params.pin;
+
       fetch(`${getApiBase()}/api/rooms/${encodeURIComponent(params.roomCode)}/action`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         cache: 'no-store',
         body: JSON.stringify({
           role: params.role,
-          hostToken: params.hostToken,
-          playerId: params.playerId,
-          pin: params.pin,
           action,
           actionId,
           ...payload,
@@ -488,5 +571,15 @@ export function useRoomConnection<T extends AnyRoleView>(
     ],
   );
 
-  return { view, connected, error, toast, transportMode, usageBytes, send, clearToast };
+  return {
+    view,
+    connected,
+    error,
+    toast,
+    transportMode,
+    usageBytes,
+    send,
+    clearToast,
+    retryConnection,
+  };
 }

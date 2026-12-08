@@ -39,11 +39,22 @@ const HEADER_ALIASES: Record<string, string> = {
   '특수': 'bonus',
 };
 
-export function normalizeAnswerText(input: string): string {
-  return input
+const PUNCTUATION_RE = /[.,!?;:'"()[\]{}·•。，！？`~]/g;
+
+export function normalizeAnswerText(
+  input: string,
+  options?: { ignoreSpaces?: boolean },
+): string {
+  const cleaned = input
+    .normalize('NFC')
+    .replace(PUNCTUATION_RE, ' ')
     .trim()
     .replace(/\s+/g, ' ')
     .toLowerCase();
+  if (options?.ignoreSpaces) {
+    return cleaned.replace(/\s+/g, '');
+  }
+  return cleaned;
 }
 
 export function decodeCsvBytes(bytes: Uint8Array): { text: string; encoding: 'UTF-8' | 'EUC-KR' } {
@@ -314,8 +325,23 @@ export function parseCsvText(
   };
 }
 
-export function gradeAnswer(question: CsvQuestion, submitted: string): boolean {
+export function gradeAnswer(
+  question: CsvQuestion,
+  submitted: string,
+  options?: { ignoreSpaces?: boolean },
+): boolean {
   const norm = normalizeAnswerText(submitted);
   if (!norm) return false;
-  return question.acceptedAnswers.includes(norm);
+  if (question.acceptedAnswers.some((a) => normalizeAnswerText(a) === norm)) {
+    return true;
+  }
+  const shouldIgnoreSpaces = options?.ignoreSpaces ?? question.type === 'short';
+  if (shouldIgnoreSpaces) {
+    const compactSub = normalizeAnswerText(submitted, { ignoreSpaces: true });
+    if (!compactSub) return false;
+    return question.acceptedAnswers.some(
+      (a) => normalizeAnswerText(a, { ignoreSpaces: true }) === compactSub,
+    );
+  }
+  return false;
 }
