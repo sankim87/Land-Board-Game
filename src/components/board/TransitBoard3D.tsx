@@ -15,13 +15,16 @@ import {
   buildSailboat3D,
   buildStoneArchBridge3D,
   buildTree3D,
-  type AnimatedLocomotive,
 } from './board3dModels.js';
 import {
-  createBoardGroundTexture,
+  createDetailedBoardSurfaceTextures,
   createMeadowTexture,
   createSandstoneTexture,
+  createTableContactShadowTexture,
   createTurquoiseWaterTexture,
+  createWoodTableTextures,
+  type DetailedBoardTextureSet,
+  type WoodTableTextureSet,
 } from './board3dTextures.js';
 
 interface TransitBoard3DProps {
@@ -111,17 +114,15 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
   const edgeHitMeshesRef = useRef<THREE.Mesh[]>([]);
   const hoverHighlightRef = useRef<THREE.Mesh | null>(null);
 
-  const animatedTrainsRef = useRef<AnimatedLocomotive[]>([]);
-  const animatedDropsRef = useRef<THREE.Mesh[][]>([]);
-  const animatedHalosRef = useRef<THREE.Mesh[]>([]);
-  const sailboatRef = useRef<THREE.Group | null>(null);
   const waterTexRef = useRef<THREE.CanvasTexture | null>(null);
   const sandstoneTexRef = useRef<THREE.CanvasTexture | null>(null);
-  const groundTexRef = useRef<THREE.CanvasTexture | null>(null);
+  const woodTexRef = useRef<WoodTableTextureSet | null>(null);
   const meadowTexRef = useRef<THREE.CanvasTexture | null>(null);
+  const shadowTexRef = useRef<THREE.CanvasTexture | null>(null);
+  const boardSurfaceTexRef = useRef<DetailedBoardTextureSet | null>(null);
 
   const cameraGoalRef = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>(null);
-  const forceRenderRef = useRef(true);
+  const requestRenderRef = useRef<() => void>(() => {});
   const onEdgeClickRef = useRef(onEdgeClick);
   onEdgeClickRef.current = onEdgeClick;
 
@@ -161,15 +162,138 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
     return m;
   }, [publicPostings]);
 
+  // Structural keys decouple Three.js scene rebuilds from 1-second server clock ticks!
+  const staticLayoutKey = useMemo(() => {
+    const bridges = Object.values(map.edges)
+      .filter((e) => e.isBridge)
+      .map((e) => e.id)
+      .sort()
+      .join(',');
+    const landmarks = Object.values(map.stations)
+      .filter((s) => Boolean(s.name))
+      .map((s) => `${s.id}:${s.name}`)
+      .sort()
+      .join(',');
+    const plazas = map.plazas.map((p) => `${p.col},${p.row}`).join('|');
+    return `${map.cols}x${map.rows}:r${map.riverAfterCol}:b[${bridges}]:l[${landmarks}]:p[${plazas}]`;
+  }, [map]);
+
+  const dynamicSceneKey = useMemo(() => {
+    const edgeSig = Object.values(map.edges)
+      .map((e) => `${e.id}:${e.kind}:${e.ownerTrainId ?? ''}`)
+      .join('|');
+    const trainSig = trains
+      .map((t) => `${t.id}:${t.stationId}:${t.currentDestinationId}:${t.color}`)
+      .join('|');
+    const plazaSig = map.plazas
+      .map((p) => `${p.id}:${p.surroundedRound ?? ''}:${p.freeActiveRound ?? ''}`)
+      .join('|');
+    const buildSig = buildableEdgeIds ? Array.from(buildableEdgeIds).sort().join(',') : '';
+    const resolveSig =
+      phase === 'RESOLVE' && lastResolution
+        ? lastResolution.movements
+            .map((m) => `${m.trainId}:${m.deliveredStationId ?? ''}:${m.steps.map((s) => `${s.fromStationId}-${s.toStationId}:${s.outcome}`).join(',')}`)
+            .join('|')
+        : '';
+    return [
+      phase,
+      board.round,
+      highlightTrainId ?? '',
+      selectedEdgeId ?? '',
+      selectedBuildEdgeId ?? '',
+      hotspotActive ? hotspotEdgeIds.join(',') : '',
+      draftRouteEdgeIds.join(','),
+      buildSig,
+      edgeSig,
+      trainSig,
+      plazaSig,
+      resolveSig,
+    ].join('##');
+  }, [
+    map,
+    trains,
+    phase,
+    board.round,
+    highlightTrainId,
+    selectedEdgeId,
+    selectedBuildEdgeId,
+    hotspotActive,
+    hotspotEdgeIds,
+    draftRouteEdgeIds,
+    buildableEdgeIds,
+    lastResolution,
+  ]);
+
+  const postingsSig = useMemo(
+    () => publicPostings.map((p) => `${p.id}:${p.edgeId}:${p.price}`).join('|'),
+    [publicPostings],
+  );
+
+  // Keep fresh state in a ref so structural-key effects read current values without firing on clock ticks
+  const latestStateRef = useRef({
+    map,
+    trains,
+    phase,
+    round: board.round,
+    lastResolution,
+    highlightTrainId,
+    selectedEdgeId,
+    draftRouteSet,
+    buildableEdgeIds,
+    selectedBuildEdgeId,
+    hotspotActive,
+    hotspotSet,
+    trainById,
+    postingsByEdge,
+    worldOf,
+    stationWorld,
+    boardW,
+    boardD,
+  });
+  latestStateRef.current = {
+    map,
+    trains,
+    phase,
+    round: board.round,
+    lastResolution,
+    highlightTrainId,
+    selectedEdgeId,
+    draftRouteSet,
+    buildableEdgeIds,
+    selectedBuildEdgeId,
+    hotspotActive,
+    hotspotSet,
+    trainById,
+    postingsByEdge,
+    worldOf,
+    stationWorld,
+    boardW,
+    boardD,
+  };
+
   // Compute screen-projected 3D label anchors (strictly ZERO private prices!)
   const labelAnchors = useMemo<LabelAnchor[]>(() => {
+    const {
+      map: curMap,
+      trains: curTrains,
+      phase: curPhase,
+      round: curRound,
+      lastResolution: curResolution,
+      highlightTrainId: curHighlight,
+      trainById: curTrainById,
+      postingsByEdge: curPostingsByEdge,
+      worldOf: curWorldOf,
+      stationWorld: curStationWorld,
+      boardW: curBoardW,
+      boardD: curBoardD,
+    } = latestStateRef.current;
     const list: LabelAnchor[] = [];
 
     // 1. Named Landmarks & Optional Station Coordinates
-    for (const st of Object.values(map.stations)) {
-      const base = worldOf(st.col, st.row, 0);
+    for (const st of Object.values(curMap.stations)) {
+      const base = curWorldOf(st.col, st.row, 0);
       if (st.name) {
-        const isDest = highlightTrainId && trainById.get(highlightTrainId)?.currentDestinationId === st.id;
+        const isDest = curHighlight && curTrainById.get(curHighlight)?.currentDestinationId === st.id;
         list.push({
           id: `lm_${st.id}`,
           worldPos: new THREE.Vector3(base.x, 0.25, base.z + 0.52),
@@ -188,13 +312,13 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
     }
 
     // 2. Plazas
-    for (const plaza of map.plazas) {
-      const cx = (plaza.col + 0.5) * CELL - boardW / 2;
-      const cz = (plaza.row + 0.5) * CELL - boardD / 2;
-      const builtCount = plaza.edgeIds.filter((eid) => map.edges[eid]?.kind !== 'candidate').length;
+    for (const plaza of curMap.plazas) {
+      const cx = (plaza.col + 0.5) * CELL - curBoardW / 2;
+      const cz = (plaza.row + 0.5) * CELL - curBoardD / 2;
+      const builtCount = plaza.edgeIds.filter((eid) => curMap.edges[eid]?.kind !== 'candidate').length;
       const isSurrounded = plaza.surroundedRound !== null;
-      const isFreeNow = plaza.freeActiveRound === board.round;
-      const isFreeNext = plaza.freeActiveRound === board.round + 1;
+      const isFreeNow = plaza.freeActiveRound === curRound;
+      const isFreeNext = plaza.freeActiveRound === curRound + 1;
       list.push({
         id: `plz_${plaza.id}`,
         worldPos: new THREE.Vector3(cx, 0.42, cz + 0.28),
@@ -212,8 +336,8 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
 
     // Build set of edges currently displaying a RESOLVE movement step badge
     const edgesWithResolveStep = new Set<string>();
-    if (phase === 'RESOLVE' && lastResolution) {
-      for (const mov of lastResolution.movements) {
+    if (curPhase === 'RESOLVE' && curResolution) {
+      for (const mov of curResolution.movements) {
         for (const step of mov.steps) {
           if (step.outcome === 'blocked' || step.outcome === 'pass_ok' || step.outcome === 'plaza_free_ok') {
             const pairKey = [step.fromStationId, step.toStationId].sort().join('|');
@@ -224,13 +348,13 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
     }
 
     // 3. Bridges, Private Owners & Public Postings
-    for (const edge of Object.values(map.edges)) {
-      const p1 = stationWorld(edge.from, 0);
-      const p2 = stationWorld(edge.to, 0);
+    for (const edge of Object.values(curMap.edges)) {
+      const p1 = curStationWorld(edge.from, 0);
+      const p2 = curStationWorld(edge.to, 0);
       const mid = p1.clone().add(p2).multiplyScalar(0.5);
-      const owner = edge.ownerTrainId ? trainById.get(edge.ownerTrainId) : null;
+      const owner = edge.ownerTrainId ? curTrainById.get(edge.ownerTrainId) : null;
       const pairKey = [edge.from, edge.to].sort().join('|');
-      const edgePostings = phase !== 'RESOLVE' ? postingsByEdge.get(edge.id) : undefined;
+      const edgePostings = curPhase !== 'RESOLVE' ? curPostingsByEdge.get(edge.id) : undefined;
       const hasPosting = Boolean(edgePostings && edgePostings.length > 0);
       const hasResolveStep = edgesWithResolveStep.has(pairKey);
 
@@ -267,7 +391,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
       if (hasPosting && edgePostings) {
         list.push({
           id: `post_${edge.id}`,
-          worldPos: new THREE.Vector3(mid.x, edge.isBridge ? 1.08 : 0.82, mid.z),
+          worldPos: new THREE.Vector3(mid.x, edge.isBridge ? 0.96 : 0.80, edge.isBridge ? mid.z + 0.08 : mid.z),
           kind: 'posting',
           text: `${compact ? '요청 ' : '공개 요청 '}${edgePostings[0].price}C${edgePostings.length > 1 ? ` +${edgePostings.length - 1}` : ''}`,
           posting: edgePostings[0],
@@ -276,14 +400,14 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
     }
 
     // 4. Train Number Badges hovering right above each 3D locomotive
-    const byStation = new Map<string, typeof trains>();
-    for (const t of trains) {
+    const byStation = new Map<string, typeof curTrains>();
+    for (const t of curTrains) {
       const arr = byStation.get(t.stationId) ?? [];
       arr.push(t);
       byStation.set(t.stationId, arr);
     }
     for (const [stId, groupTrains] of byStation.entries()) {
-      const base = stationWorld(stId, 0);
+      const base = curStationWorld(stId, 0);
       groupTrains.forEach((tr, i) => {
         const angle = (i * 2 * Math.PI) / Math.max(1, groupTrains.length);
         const spread = groupTrains.length === 1 ? 0 : 0.42;
@@ -298,21 +422,21 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
           text: `${tr.numberLabel}`,
           color: tr.color,
           textColor: tr.textOnColor,
-          accent: highlightTrainId === tr.id,
+          accent: curHighlight === tr.id,
         });
       });
     }
 
     // 5. RESOLVE Stamps (✓ 통과 / ✕ 대기 / +4점!)
-    if (phase === 'RESOLVE' && lastResolution) {
+    if (curPhase === 'RESOLVE' && curResolution) {
       const deliveryCountByStation = new Map<string, number>();
-      for (const mov of lastResolution.movements) {
-        const tr = trainById.get(mov.trainId);
+      for (const mov of curResolution.movements) {
+        const tr = curTrainById.get(mov.trainId);
         if (!tr) continue;
         mov.steps.forEach((step, idx) => {
           if (step.outcome === 'blocked' || step.outcome === 'pass_ok' || step.outcome === 'plaza_free_ok') {
-            const p1 = stationWorld(step.fromStationId, 0);
-            const p2 = stationWorld(step.toStationId, 0);
+            const p1 = curStationWorld(step.fromStationId, 0);
+            const p2 = curStationWorld(step.toStationId, 0);
             const mid = p1.clone().add(p2).multiplyScalar(0.5);
             const isBlocked = step.outcome === 'blocked';
             list.push({
@@ -326,7 +450,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
           }
         });
         if (mov.delivered && mov.deliveredStationId) {
-          const dp = stationWorld(mov.deliveredStationId, 0);
+          const dp = curStationWorld(mov.deliveredStationId, 0);
           const stackIdx = deliveryCountByStation.get(mov.deliveredStationId) ?? 0;
           deliveryCountByStation.set(mov.deliveredStationId, stackIdx + 1);
           list.push({
@@ -340,26 +464,14 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
     }
 
     return list;
-  }, [
-    map,
-    trains,
-    phase,
-    board.round,
-    lastResolution,
-    highlightTrainId,
-    trainById,
-    postingsByEdge,
-    showCoords,
-    compact,
-    worldOf,
-    stationWorld,
-    boardW,
-    boardD,
-  ]);
+  }, [staticLayoutKey, dynamicSceneKey, postingsSig, showCoords, compact]);
 
   const labelAnchorsRef = useRef<LabelAnchor[]>(labelAnchors);
   labelAnchorsRef.current = labelAnchors;
-  forceRenderRef.current = true;
+
+  useEffect(() => {
+    requestRenderRef.current();
+  }, [labelAnchors]);
 
   // Compute preset camera poses cleanly scaled to map size (6x6 or 8x8)
   const computePresetCamera = useCallback(
@@ -379,16 +491,16 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
           target: new THREE.Vector3(riverX, 0.15, -0.2),
         };
       }
-      // Hero 3/4 Diorama Angle — sculpted depth, full grid legibility, shimmering river & bridges!
+      // Hero 3/4 Diorama Angle — sculpted depth, walnut tabletop framing & rich board detail
       if (compact) {
         return {
-          pos: new THREE.Vector3(-span * 0.22, span * 1.24, span * 1.38),
-          target: new THREE.Vector3(0, -0.08, 0.12),
+          pos: new THREE.Vector3(-span * 0.22, span * 1.28, span * 1.42),
+          target: new THREE.Vector3(0, -0.08, 0.10),
         };
       }
       return {
-        pos: new THREE.Vector3(-span * 0.24, span * 1.12, span * 1.24),
-        target: new THREE.Vector3(0, -0.08, 0.12),
+        pos: new THREE.Vector3(-span * 0.24, span * 1.19, span * 1.32),
+        target: new THREE.Vector3(0, -0.08, 0.10),
       };
     },
     [boardW, boardD, map.riverAfterCol, compact],
@@ -398,12 +510,12 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
     (preset: CameraPreset) => {
       setCameraPreset(preset);
       cameraGoalRef.current = computePresetCamera(preset);
-      forceRenderRef.current = true;
+      requestRenderRef.current();
     },
     [computePresetCamera],
   );
 
-  // -------------------- 1. INITIALIZE THREE.JS SCENE & LOOP --------------------
+  // -------------------- 1. INITIALIZE THREE.JS SCENE & DEMAND-DRIVEN LOOP --------------------
   useEffect(() => {
     const host = canvasHostRef.current;
     if (!host) return;
@@ -428,8 +540,11 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Bake shadows only when board meshes actually change — zero per-frame shadow re-render cost!
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.06;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -441,7 +556,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.target.copy(initialPose.target);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.085;
+    controls.dampingFactor = 0.095;
     controls.enableRotate = true;
     controls.enableZoom = true;
     controls.enablePan = !compact;
@@ -452,30 +567,17 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
     controls.update();
     controlsRef.current = controls;
 
-    let lastInteractMs = performance.now();
-    const markInteractive = () => {
-      lastInteractMs = performance.now();
-      forceRenderRef.current = true;
-    };
-
-    // Cancel automatic preset glide if user manually drags/zooms
-    const onControlStart = () => {
-      cameraGoalRef.current = null;
-      markInteractive();
-    };
-    controls.addEventListener('start', onControlStart);
-
-    // Sunlit Museum Tabletop Lighting Rig
-    const hemi = new THREE.HemisphereLight(0xe4f5ff, 0xd4c2a3, 1.08);
+    // Sunlit Museum Tabletop Lighting Rig (fast directional specular sheen on satin wood, zero PMREM overhead)
+    const hemi = new THREE.HemisphereLight(0xf6f9ff, 0xcab08a, 1.05);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff6e3, 2.0);
-    sun.position.set(-10, 18, 11);
+    const sun = new THREE.DirectionalLight(0xfff5e0, 1.75);
+    sun.position.set(-10, 17, 11);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
     sun.shadow.camera.near = 2;
     sun.shadow.camera.far = 48;
-    const d = 13;
+    const d = 13.5;
     sun.shadow.camera.left = -d;
     sun.shadow.camera.right = d;
     sun.shadow.camera.top = d;
@@ -484,19 +586,22 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
     sun.shadow.normalBias = 0.025;
     scene.add(sun);
 
-    const rim = new THREE.DirectionalLight(0xffe7ba, 0.52);
-    rim.position.set(12, 8, -10);
-    scene.add(rim);
+    // Clean angled skylight dedicated to smooth specular reflection gliding across the varnished wood planks
+    const specularSkylight = new THREE.DirectionalLight(0xfffaf0, 1.55);
+    specularSkylight.position.set(6, 9.5, -14);
+    scene.add(specularSkylight);
 
     // Procedural Tactile PBR Textures
-    const groundTex = createBoardGroundTexture();
+    const woodTex = createWoodTableTextures();
     const waterTex = createTurquoiseWaterTexture();
     const sandstoneTex = createSandstoneTexture();
     const meadowTex = createMeadowTexture();
-    groundTexRef.current = groundTex;
+    const shadowTex = createTableContactShadowTexture();
+    woodTexRef.current = woodTex;
     waterTexRef.current = waterTex;
     sandstoneTexRef.current = sandstoneTex;
     meadowTexRef.current = meadowTex;
+    shadowTexRef.current = shadowTex;
 
     const staticGroup = new THREE.Group();
     const dynamicGroup = new THREE.Group();
@@ -520,182 +625,17 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
     scene.add(hoverMesh);
     hoverHighlightRef.current = hoverMesh;
 
-    // Raycasting for 3D Hover & Click
-    const raycaster = new THREE.Raycaster();
-    const pointer = new THREE.Vector2();
-    let downX = 0;
-    let downY = 0;
-
-    const getHitEdge = (clientX: number, clientY: number): RailEdge | null => {
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(edgeHitMeshesRef.current, false);
-      if (hits.length === 0) return null;
-      return (hits[0].object.userData.edge as RailEdge) ?? null;
-    };
-
-    const handlePointerMove = (ev: PointerEvent) => {
-      if (ev.buttons > 0) {
-        markInteractive();
-      }
-      if (!onEdgeClickRef.current) return;
-      const edge = getHitEdge(ev.clientX, ev.clientY);
-      if (edge) {
-        markInteractive();
-        renderer.domElement.style.cursor = 'pointer';
-        hoveredEdgeRef.current = edge.id;
-        const hitMesh = edgeHitMeshesRef.current.find((m) => (m.userData.edge as RailEdge)?.id === edge.id);
-        if (hitMesh && hoverHighlightRef.current) {
-          hoverHighlightRef.current.visible = true;
-          hoverHighlightRef.current.position.copy(hitMesh.position);
-          hoverHighlightRef.current.position.y = 0.13;
-          hoverHighlightRef.current.rotation.copy(hitMesh.rotation);
-          hoverHighlightRef.current.scale.set(
-            (hitMesh.userData.edgeLen as number) ?? CELL,
-            1,
-            1,
-          );
-        }
-        setHoveredEdgeLabel(edge.bridgeName ?? `${edge.from}–${edge.to}`);
-      } else {
-        renderer.domElement.style.cursor = 'grab';
-        hoveredEdgeRef.current = null;
-        if (hoverHighlightRef.current) hoverHighlightRef.current.visible = false;
-        setHoveredEdgeLabel(null);
-      }
-    };
-
-    const handlePointerDown = (ev: PointerEvent) => {
-      downX = ev.clientX;
-      downY = ev.clientY;
-      markInteractive();
-    };
-
-    const handlePointerUp = (ev: PointerEvent) => {
-      markInteractive();
-      if (!onEdgeClickRef.current) return;
-      const dist = Math.hypot(ev.clientX - downX, ev.clientY - downY);
-      if (dist > 6) return; // User orbited/panned, not clicked
-      const edge = getHitEdge(ev.clientX, ev.clientY);
-      if (edge) {
-        onEdgeClickRef.current(edge);
-      }
-    };
-
-    const handleWheel = () => {
-      markInteractive();
-    };
-
-    renderer.domElement.style.cursor = 'grab';
-    renderer.domElement.addEventListener('pointermove', handlePointerMove);
-    renderer.domElement.addEventListener('pointerdown', handlePointerDown);
-    renderer.domElement.addEventListener('pointerup', handlePointerUp);
-    renderer.domElement.addEventListener('wheel', handleWheel, { passive: true });
-
-    // Responsive ResizeObserver
-    const ro = new ResizeObserver(() => {
-      const w = Math.max(host.clientWidth, 300);
-      const h = Math.max(host.clientHeight, 240);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-      forceRenderRef.current = true;
-    });
-    ro.observe(host);
-
-    // Adaptive Render + Animation + Screen-Space Label Projection Loop
-    // Runs full 60fps during camera drag/zoom/glide and relaxes to ~22fps calm idle to keep UI snappy
+    // True On-Demand Render Loop: silky 60fps while dragging/zooming/gliding, 0% GPU/CPU when settled!
     let rafId = 0;
-    const startMs = performance.now();
-    let lastRenderMs = startMs - 50;
+    let disposed = false;
+    let needsRender = true;
+    let inControlsUpdate = false;
+    let lastFrameMs = performance.now();
+    const prevCamPos = new THREE.Vector3();
+    const prevTarget = new THREE.Vector3();
     const projVec = new THREE.Vector3();
 
-    const animate = (now: number) => {
-      rafId = window.requestAnimationFrame(animate);
-      if (document.hidden) return;
-
-      const isActive =
-        forceRenderRef.current ||
-        cameraGoalRef.current !== null ||
-        now - lastInteractMs < 650;
-
-      if (!isActive && now - lastRenderMs < 46) {
-        return;
-      }
-
-      const dt = Math.min(Math.max((now - lastRenderMs) / 1000, 0.008), 0.06);
-      lastRenderMs = now;
-      forceRenderRef.current = false;
-      const elapsed = (now - startMs) / 1000;
-
-      // Smooth preset camera glide
-      if (cameraGoalRef.current) {
-        camera.position.lerp(cameraGoalRef.current.pos, Math.min(1, dt * 6));
-        controls.target.lerp(cameraGoalRef.current.target, Math.min(1, dt * 6));
-        if (
-          camera.position.distanceTo(cameraGoalRef.current.pos) < 0.05 &&
-          controls.target.distanceTo(cameraGoalRef.current.target) < 0.05
-        ) {
-          camera.position.copy(cameraGoalRef.current.pos);
-          controls.target.copy(cameraGoalRef.current.target);
-          cameraGoalRef.current = null;
-        }
-      }
-
-      controls.update();
-
-      // 1. Shimmering Turquoise River Water Flow
-      if (waterTexRef.current) {
-        waterTexRef.current.offset.y = -elapsed * 0.075;
-        waterTexRef.current.offset.x = Math.sin(elapsed * 0.45) * 0.03;
-      }
-
-      // 2. Sailboat gentle bobbing in river harbor
-      if (sailboatRef.current) {
-        sailboatRef.current.position.y = -0.13 + Math.sin(elapsed * 2.1) * 0.025;
-        sailboatRef.current.rotation.z = Math.sin(elapsed * 1.6) * 0.06;
-        sailboatRef.current.rotation.x = Math.cos(elapsed * 1.3) * 0.04;
-      }
-
-      // 3. Fountain sparkling water droplets & golden halo pulse
-      animatedDropsRef.current.forEach((drops, pIdx) => {
-        drops.forEach((drop, i) => {
-          const t = (elapsed * 1.35 + i / drops.length + pIdx * 0.3) % 1;
-          const ang = (i / drops.length) * Math.PI * 2 + elapsed * 0.4;
-          const r = 0.04 + t * 0.28;
-          const y = 0.64 + Math.sin(t * Math.PI) * 0.24 - t * 0.42;
-          drop.position.set(Math.cos(ang) * r, y, Math.sin(ang) * r);
-          drop.scale.setScalar(0.65 + Math.sin(t * Math.PI) * 0.6);
-        });
-      });
-
-      animatedHalosRef.current.forEach((ring, idx) => {
-        const s = 1 + Math.sin(elapsed * 2.5 + idx) * 0.025;
-        ring.scale.set(s, s, 1);
-      });
-
-      // 4. Locomotive gentle idle pulse & drifting 3D steam puffs
-      animatedTrainsRef.current.forEach((tr) => {
-        tr.group.position.y = tr.baseY + Math.sin(elapsed * 3.8 + tr.phaseOffset) * 0.012;
-        tr.steamPuffs.forEach((puff, idx) => {
-          const cycle = (elapsed * 0.72 + idx / tr.steamPuffs.length + tr.phaseOffset) % 1;
-          puff.position.set(
-            Math.sin(cycle * 4 + tr.phaseOffset) * 0.035,
-            0.74 + cycle * 0.62,
-            0.28 - cycle * 0.24,
-          );
-          const sc = 0.55 + cycle * 1.35;
-          puff.scale.setScalar(sc);
-          const mat = puff.material as THREE.MeshStandardMaterial;
-          mat.opacity = Math.max(0, (1 - cycle) * 0.78);
-        });
-      });
-
-      renderer.render(scene, camera);
-
-      // 5. Project 3D anchors to crisp screen-space HTML overlays (zero React re-renders!)
+    const projectLabels = () => {
       const cw = renderer.domElement.clientWidth;
       const ch = renderer.domElement.clientHeight;
       for (const anchor of labelAnchorsRef.current) {
@@ -714,35 +654,208 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
       }
     };
 
-    rafId = window.requestAnimationFrame(animate);
+    const renderStep = (now: number) => {
+      rafId = 0;
+      if (disposed) return;
+
+      const dt = Math.min(Math.max((now - lastFrameMs) / 1000, 0.008), 0.05);
+      lastFrameMs = now;
+      needsRender = false;
+
+      // Smooth preset camera glide
+      if (cameraGoalRef.current) {
+        camera.position.lerp(cameraGoalRef.current.pos, Math.min(1, dt * 7));
+        controls.target.lerp(cameraGoalRef.current.target, Math.min(1, dt * 7));
+        if (
+          camera.position.distanceTo(cameraGoalRef.current.pos) < 0.03 &&
+          controls.target.distanceTo(cameraGoalRef.current.target) < 0.03
+        ) {
+          camera.position.copy(cameraGoalRef.current.pos);
+          controls.target.copy(cameraGoalRef.current.target);
+          cameraGoalRef.current = null;
+        }
+      }
+
+      prevCamPos.copy(camera.position);
+      prevTarget.copy(controls.target);
+      inControlsUpdate = true;
+      controls.update();
+      inControlsUpdate = false;
+
+      const cameraStillMoving =
+        camera.position.distanceToSquared(prevCamPos) > 1e-5 ||
+        controls.target.distanceToSquared(prevTarget) > 1e-5;
+
+      renderer.render(scene, camera);
+      projectLabels();
+
+      if (cameraGoalRef.current !== null || cameraStillMoving || needsRender) {
+        rafId = window.requestAnimationFrame(renderStep);
+      }
+    };
+
+    const requestRender = () => {
+      if (disposed || inControlsUpdate) return;
+      needsRender = true;
+      if (!rafId) {
+        lastFrameMs = performance.now();
+        rafId = window.requestAnimationFrame(renderStep);
+      }
+    };
+    requestRenderRef.current = requestRender;
+
+    // Cancel automatic preset glide if user manually drags/zooms
+    const onControlStart = () => {
+      cameraGoalRef.current = null;
+      requestRender();
+    };
+    const onControlChange = () => {
+      requestRender();
+    };
+    controls.addEventListener('start', onControlStart);
+    controls.addEventListener('change', onControlChange);
+
+    // Raycasting for 3D Hover & Click
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let downX = 0;
+    let downY = 0;
+
+    const getHitEdge = (clientX: number, clientY: number): RailEdge | null => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(edgeHitMeshesRef.current, false);
+      if (hits.length === 0) return null;
+      return (hits[0].object.userData.edge as RailEdge) ?? null;
+    };
+
+    const handlePointerMove = (ev: PointerEvent) => {
+      if (ev.buttons > 0) {
+        requestRender();
+      }
+      if (!onEdgeClickRef.current) return;
+      const edge = getHitEdge(ev.clientX, ev.clientY);
+      if (edge) {
+        renderer.domElement.style.cursor = 'pointer';
+        if (hoveredEdgeRef.current !== edge.id) {
+          hoveredEdgeRef.current = edge.id;
+          const hitMesh = edgeHitMeshesRef.current.find((m) => (m.userData.edge as RailEdge)?.id === edge.id);
+          if (hitMesh && hoverHighlightRef.current) {
+            hoverHighlightRef.current.visible = true;
+            hoverHighlightRef.current.position.copy(hitMesh.position);
+            hoverHighlightRef.current.position.y = 0.13;
+            hoverHighlightRef.current.rotation.copy(hitMesh.rotation);
+            hoverHighlightRef.current.scale.set(
+              (hitMesh.userData.edgeLen as number) ?? CELL,
+              1,
+              1,
+            );
+          }
+          setHoveredEdgeLabel(edge.bridgeName ?? `${edge.from}–${edge.to}`);
+          requestRender();
+        }
+      } else if (hoveredEdgeRef.current !== null) {
+        renderer.domElement.style.cursor = 'grab';
+        hoveredEdgeRef.current = null;
+        if (hoverHighlightRef.current) hoverHighlightRef.current.visible = false;
+        setHoveredEdgeLabel(null);
+        requestRender();
+      }
+    };
+
+    const handlePointerDown = (ev: PointerEvent) => {
+      downX = ev.clientX;
+      downY = ev.clientY;
+      requestRender();
+    };
+
+    const handlePointerUp = (ev: PointerEvent) => {
+      requestRender();
+      if (!onEdgeClickRef.current) return;
+      const dist = Math.hypot(ev.clientX - downX, ev.clientY - downY);
+      if (dist > 6) return; // User orbited/panned, not clicked
+      const edge = getHitEdge(ev.clientX, ev.clientY);
+      if (edge) {
+        onEdgeClickRef.current(edge);
+      }
+    };
+
+    const handleWheel = () => {
+      requestRender();
+    };
+
+    renderer.domElement.style.cursor = 'grab';
+    renderer.domElement.addEventListener('pointermove', handlePointerMove);
+    renderer.domElement.addEventListener('pointerdown', handlePointerDown);
+    renderer.domElement.addEventListener('pointerup', handlePointerUp);
+    renderer.domElement.addEventListener('wheel', handleWheel, { passive: true });
+
+    // Responsive ResizeObserver
+    const ro = new ResizeObserver(() => {
+      const w = Math.max(host.clientWidth, 300);
+      const h = Math.max(host.clientHeight, 240);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+      requestRender();
+    });
+    ro.observe(host);
+
+    requestRender();
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      disposed = true;
+      if (rafId) window.cancelAnimationFrame(rafId);
       ro.disconnect();
       controls.removeEventListener('start', onControlStart);
+      controls.removeEventListener('change', onControlChange);
       renderer.domElement.removeEventListener('pointermove', handlePointerMove);
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
       renderer.domElement.removeEventListener('pointerup', handlePointerUp);
       renderer.domElement.removeEventListener('wheel', handleWheel);
       controls.dispose();
-      groundTex.dispose();
+      woodTex.map.dispose();
+      woodTex.bumpMap.dispose();
+      woodTex.roughnessMap.dispose();
       waterTex.dispose();
       sandstoneTex.dispose();
       meadowTex.dispose();
+      shadowTex.dispose();
+      if (boardSurfaceTexRef.current) {
+        boardSurfaceTexRef.current.westMap.dispose();
+        boardSurfaceTexRef.current.westBump.dispose();
+        boardSurfaceTexRef.current.westRough.dispose();
+        boardSurfaceTexRef.current.eastMap.dispose();
+        boardSurfaceTexRef.current.eastBump.dispose();
+        boardSurfaceTexRef.current.eastRough.dispose();
+        boardSurfaceTexRef.current = null;
+      }
       renderer.dispose();
     };
   }, [compact, computePresetCamera]);
 
-  // -------------------- 2. BUILD STATIC TERRAIN, RIVER, BRIDGES, PARKS & ARCHITECTURE --------------------
+  // -------------------- 2. BUILD WOOD TABLETOP, DETAILED BOARD DECK, CANAL, BRIDGES & LANDMARKS --------------------
   useEffect(() => {
     const group = staticGroupRef.current;
-    const groundTex = groundTexRef.current;
+    const woodTex = woodTexRef.current;
     const waterTex = waterTexRef.current;
     const sandstoneTex = sandstoneTexRef.current;
     const meadowTex = meadowTexRef.current;
-    if (!group || !groundTex || !waterTex || !sandstoneTex || !meadowTex) return;
+    const shadowTex = shadowTexRef.current;
+    if (!group || !woodTex || !waterTex || !sandstoneTex || !meadowTex || !shadowTex) return;
 
     group.clear();
+    if (boardSurfaceTexRef.current) {
+      boardSurfaceTexRef.current.westMap.dispose();
+      boardSurfaceTexRef.current.westBump.dispose();
+      boardSurfaceTexRef.current.westRough.dispose();
+      boardSurfaceTexRef.current.eastMap.dispose();
+      boardSurfaceTexRef.current.eastBump.dispose();
+      boardSurfaceTexRef.current.eastRough.dispose();
+      boardSurfaceTexRef.current = null;
+    }
 
     const riverX = (map.riverAfterCol + 0.5) * CELL - boardW / 2;
     const riverW = CELL * 0.72;
@@ -751,73 +864,203 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
     const totalW = boardW + marginX * 2;
     const totalD = boardD + marginZ * 2;
 
-    // 1. Expansive Sunlit Turquoise Ocean Canvas (satin finish prevents harsh specular glare hotspots)
-    const oceanPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(totalW * 4.5, totalD * 4.5),
-      new THREE.MeshStandardMaterial({
-        map: waterTex,
-        color: 0x3ec8d8,
-        roughness: 0.62,
-        metalness: 0.04,
-      }),
-    );
-    oceanPlane.rotation.x = -Math.PI / 2;
-    oceanPlane.position.y = -0.18;
-    oceanPlane.receiveShadow = true;
-    group.add(oceanPlane);
-
-    // 2. Sculpted West Mainland & East Harbor Island Board Slabs (carving a genuine recessed river channel!)
-    const landTopMat = new THREE.MeshStandardMaterial({
-      map: groundTex,
-      color: 0xfbf8f0,
-      roughness: 0.85,
-      metalness: 0.02,
-    });
-    const cliffSideMat = new THREE.MeshStandardMaterial({
-      map: sandstoneTex,
-      color: 0xe6d6b8,
-      roughness: 0.88,
-    });
-    const landMaterials = [cliffSideMat, cliffSideMat, landTopMat, cliffSideMat, cliffSideMat, cliffSideMat];
-
     const leftEdge = -totalW / 2;
     const rightEdge = totalW / 2;
     const westWidth = riverX - riverW / 2 - leftEdge;
     const eastWidth = rightEdge - (riverX + riverW / 2);
 
-    const slabH = 0.52;
-    const westSlab = new THREE.Mesh(new THREE.BoxGeometry(westWidth, slabH, totalD), landMaterials);
+    // 1. Clean Light-Reflecting Satin Wood Tabletop Floor (zero scrolling water overload!)
+    const woodTablePlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(totalW * 4.8, totalD * 4.8),
+      new THREE.MeshStandardMaterial({
+        map: woodTex.map,
+        bumpMap: woodTex.bumpMap,
+        bumpScale: 0.016,
+        roughnessMap: woodTex.roughnessMap,
+        roughness: 0.96,
+        metalness: 0.06,
+        envMapIntensity: 1.25,
+      }),
+    );
+    woodTablePlane.rotation.x = -Math.PI / 2;
+    woodTablePlane.position.y = -0.56;
+    woodTablePlane.receiveShadow = true;
+    group.add(woodTablePlane);
+
+    // Soft grounded contact shadow resting on the polished wood tabletop beneath the board plinth
+    const contactShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(totalW + 1.8, totalD + 1.8),
+      new THREE.MeshBasicMaterial({
+        map: shadowTex,
+        transparent: true,
+        opacity: 0.62,
+        depthWrite: false,
+      }),
+    );
+    contactShadow.rotation.x = -Math.PI / 2;
+    contactShadow.position.y = -0.552;
+    group.add(contactShadow);
+
+    // 2. Handcrafted Walnut & Brushed-Brass Tabletop Diorama Plinth Frame
+    const walnutFrameMat = new THREE.MeshStandardMaterial({
+      color: 0x5c3e26,
+      roughness: 0.36,
+      metalness: 0.08,
+      envMapIntensity: 1.1,
+    });
+    const brassTrimMat = new THREE.MeshStandardMaterial({
+      color: 0xd9a742,
+      roughness: 0.28,
+      metalness: 0.80,
+      envMapIntensity: 1.25,
+    });
+
+    const frameThick = 0.24;
+    const frameH = 0.58;
+    const outerW = totalW + frameThick * 2;
+    const outerD = totalD + frameThick * 2;
+
+    // Solid bottom plinth base tray supporting both land slabs and the recessed canal
+    const baseTray = new THREE.Mesh(new THREE.BoxGeometry(outerW, 0.14, outerD), walnutFrameMat);
+    baseTray.position.set(0, -0.49, 0);
+    baseTray.castShadow = true;
+    baseTray.receiveShadow = true;
+    group.add(baseTray);
+
+    // Four beveled walnut perimeter moldings enclosing the board cleanly on the table
+    const northFrame = new THREE.Mesh(new THREE.BoxGeometry(outerW, frameH, frameThick), walnutFrameMat);
+    northFrame.position.set(0, -0.27, -totalD / 2 - frameThick / 2);
+    northFrame.castShadow = true;
+    northFrame.receiveShadow = true;
+    group.add(northFrame);
+
+    const southFrame = northFrame.clone();
+    southFrame.position.z = totalD / 2 + frameThick / 2;
+    group.add(southFrame);
+
+    const westFrame = new THREE.Mesh(new THREE.BoxGeometry(frameThick, frameH, totalD), walnutFrameMat);
+    westFrame.position.set(-totalW / 2 - frameThick / 2, -0.27, 0);
+    westFrame.castShadow = true;
+    westFrame.receiveShadow = true;
+    group.add(westFrame);
+
+    const eastFrame = westFrame.clone();
+    eastFrame.position.x = totalW / 2 + frameThick / 2;
+    group.add(eastFrame);
+
+    // Subtle brushed-brass inlay strips along top of walnut perimeter frame
+    const brassNS = new THREE.BoxGeometry(outerW - 0.08, 0.025, 0.045);
+    const brassEW = new THREE.BoxGeometry(0.045, 0.025, outerD - 0.08);
+    for (const bz of [-totalD / 2 - frameThick / 2, totalD / 2 + frameThick / 2]) {
+      const trim = new THREE.Mesh(brassNS, brassTrimMat);
+      trim.position.set(0, 0.03, bz);
+      group.add(trim);
+    }
+    for (const bx of [-totalW / 2 - frameThick / 2, totalW / 2 + frameThick / 2]) {
+      const trim = new THREE.Mesh(brassEW, brassTrimMat);
+      trim.position.set(bx, 0.03, 0);
+      group.add(trim);
+    }
+
+    // 3. Calm Glassy Resin River Canal (confined strictly inside the recessed board channel!)
+    const canalWater = new THREE.Mesh(
+      new THREE.PlaneGeometry(riverW + 0.16, totalD - 0.02),
+      new THREE.MeshStandardMaterial({
+        map: waterTex,
+        color: 0x45c4d4,
+        roughness: 0.18,
+        metalness: 0.10,
+        envMapIntensity: 1.25,
+      }),
+    );
+    canalWater.rotation.x = -Math.PI / 2;
+    canalWater.position.set(riverX, -0.18, 0);
+    canalWater.receiveShadow = true;
+    group.add(canalWater);
+
+    // 4. Board-Aligned High-Detail Architectural & Cartographic Surface Slabs
+    const boardSurfaces = createDetailedBoardSurfaceTextures({
+      cols: map.cols,
+      rows: map.rows,
+      riverAfterCol: map.riverAfterCol,
+      cellSize: CELL,
+      marginX,
+      marginZ,
+      westWidth,
+      eastWidth,
+      plazas: map.plazas,
+    });
+    boardSurfaceTexRef.current = boardSurfaces;
+
+    const westTopMat = new THREE.MeshStandardMaterial({
+      map: boardSurfaces.westMap,
+      bumpMap: boardSurfaces.westBump,
+      bumpScale: 0.022,
+      roughnessMap: boardSurfaces.westRough,
+      roughness: 0.94,
+      metalness: 0.03,
+      envMapIntensity: 0.72,
+    });
+    const eastTopMat = new THREE.MeshStandardMaterial({
+      map: boardSurfaces.eastMap,
+      bumpMap: boardSurfaces.eastBump,
+      bumpScale: 0.022,
+      roughnessMap: boardSurfaces.eastRough,
+      roughness: 0.94,
+      metalness: 0.03,
+      envMapIntensity: 0.72,
+    });
+    const cliffSideMat = new THREE.MeshStandardMaterial({
+      map: sandstoneTex,
+      color: 0xe6d6b8,
+      roughness: 0.86,
+    });
+
+    const slabH = 0.44;
+    const westSlab = new THREE.Mesh(
+      new THREE.BoxGeometry(westWidth, slabH, totalD),
+      [cliffSideMat, cliffSideMat, westTopMat, cliffSideMat, cliffSideMat, cliffSideMat],
+    );
     westSlab.position.set(leftEdge + westWidth / 2, -slabH / 2, 0);
     westSlab.receiveShadow = true;
     westSlab.castShadow = true;
     group.add(westSlab);
 
-    const eastSlab = new THREE.Mesh(new THREE.BoxGeometry(eastWidth, slabH, totalD), landMaterials);
+    const eastSlab = new THREE.Mesh(
+      new THREE.BoxGeometry(eastWidth, slabH, totalD),
+      [cliffSideMat, cliffSideMat, eastTopMat, cliffSideMat, cliffSideMat, cliffSideMat],
+    );
     eastSlab.position.set(riverX + riverW / 2 + eastWidth / 2, -slabH / 2, 0);
     eastSlab.receiveShadow = true;
     eastSlab.castShadow = true;
     group.add(eastSlab);
 
-    // Subtle Sandstone Embankment Coping Stones along the river shores
+    // Carved Sandstone Embankment Coping Stones along the river shores
     const copingMat = new THREE.MeshStandardMaterial({ color: 0xeae0cc, roughness: 0.72 });
+    const copingGeom = new THREE.BoxGeometry(0.11, 0.05, totalD);
     for (const sx of [riverX - riverW / 2 + 0.04, riverX + riverW / 2 - 0.04]) {
-      const coping = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.05, totalD), copingMat);
+      const coping = new THREE.Mesh(copingGeom, copingMat);
       coping.position.set(sx, 0.025, 0);
       coping.receiveShadow = true;
       group.add(coping);
     }
 
-    // 3. Raised Lush Botanical Parks + Sculpted Miniature Trees
+    // 5. Raised Layered Botanical Parks + Sculpted Miniature Trees
     const parkMat = new THREE.MeshStandardMaterial({
       map: meadowTex,
-      color: 0xb6dba0,
-      roughness: 0.9,
+      color: 0xc8e4b6,
+      roughness: 0.88,
+      envMapIntensity: 0.55,
     });
+    const parkCurbMat = new THREE.MeshStandardMaterial({ color: 0xe0d5bf, roughness: 0.78 });
 
     // Southwest Botanical Park
     const swParkW = CELL * 2.1;
     const swParkD = CELL * 1.95;
-    const swPark = new THREE.Mesh(new THREE.BoxGeometry(swParkW, 0.06, swParkD), parkMat);
+    const swPark = new THREE.Mesh(
+      new THREE.BoxGeometry(swParkW, 0.06, swParkD),
+      [parkCurbMat, parkCurbMat, parkMat, parkCurbMat, parkCurbMat, parkCurbMat],
+    );
     swPark.position.set(-boardW / 2 + CELL * 0.85, 0.03, boardD / 2 - CELL * 0.78);
     swPark.receiveShadow = true;
     group.add(swPark);
@@ -825,7 +1068,10 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
     // Northwest Meadow Terrace
     const nwParkW = CELL * 2.15;
     const nwParkD = CELL * 1.25;
-    const nwPark = new THREE.Mesh(new THREE.BoxGeometry(nwParkW, 0.06, nwParkD), parkMat);
+    const nwPark = new THREE.Mesh(
+      new THREE.BoxGeometry(nwParkW, 0.06, nwParkD),
+      [parkCurbMat, parkCurbMat, parkMat, parkCurbMat, parkCurbMat, parkCurbMat],
+    );
     nwPark.position.set(-boardW / 2 + CELL * 1.45, 0.03, -boardD / 2 + CELL * 0.35);
     nwPark.receiveShadow = true;
     group.add(nwPark);
@@ -847,7 +1093,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
       group.add(tree);
     }
 
-    // 4. Sculpted Miniature Townhouses inside non-plaza blocks
+    // 6. Sculpted Miniature Townhouses inside non-plaza blocks
     for (let r = 0; r < map.rows - 1; r += 1) {
       for (let c = 0; c < map.cols - 1; c += 1) {
         if (c === map.riverAfterCol) continue;
@@ -874,7 +1120,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
       }
     }
 
-    // 5. Waterfront Wooden Pier + Bobbing Sailboat in the River!
+    // 7. Waterfront Wooden Pier + Moored Miniature Sailboat in the Calm Canal
     const pierZ = boardD / 2 - CELL * 1.45;
     const pierMat = new THREE.MeshStandardMaterial({ color: 0xb98d5c, roughness: 0.82 });
     const pierDeck = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.06, 0.34), pierMat);
@@ -884,12 +1130,11 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
     group.add(pierDeck);
 
     const sailboat = buildSailboat3D();
-    sailboat.position.set(riverX - 0.05, -0.13, pierZ + 0.36);
+    sailboat.position.set(riverX - 0.05, -0.15, pierZ + 0.36);
     sailboat.rotation.y = 0.45;
     group.add(sailboat);
-    sailboatRef.current = sailboat;
 
-    // 6. 3D Carved Stone Arch Bridges across the river
+    // 8. 3D Carved Stone Arch Bridges across the river
     for (const edge of Object.values(map.edges)) {
       if (!edge.isBridge) continue;
       const p1 = stationWorld(edge.from, 0);
@@ -900,7 +1145,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
       group.add(bridge);
     }
 
-    // 7. Bespoke 3D Architectural Landmarks beside Named Stations
+    // 9. Bespoke 3D Architectural Landmarks beside Named Stations
     for (const st of Object.values(map.stations)) {
       if (!st.name) continue;
       const p = worldOf(st.col, st.row, 0);
@@ -911,8 +1156,12 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
       landmark.position.set(p.x + ox, 0.02, p.z + oz);
       group.add(landmark);
     }
-    forceRenderRef.current = true;
-  }, [map, boardW, boardD, worldOf, stationWorld]);
+
+    if (rendererRef.current) {
+      rendererRef.current.shadowMap.needsUpdate = true;
+    }
+    requestRenderRef.current();
+  }, [staticLayoutKey, compact]);
 
   // -------------------- 3. UPDATE DYNAMIC RAILS, PLAZAS, STATIONS & 3D LOCOMOTIVES --------------------
   useEffect(() => {
@@ -922,9 +1171,6 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
 
     group.clear();
     edgeHitMeshesRef.current = [];
-    animatedTrainsRef.current = [];
-    animatedDropsRef.current = [];
-    animatedHalosRef.current = [];
 
     // 1. Fountain Plazas (updates golden glow & ring when surrounded!)
     for (const plaza of map.plazas) {
@@ -932,7 +1178,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
       const cz = (plaza.row + 0.5) * CELL - boardD / 2;
       const builtCount = plaza.edgeIds.filter((eid) => map.edges[eid]?.kind !== 'candidate').length;
       const isSurrounded = plaza.surroundedRound !== null;
-      const { group: pGroup, waterDrops, haloRing } = buildFountainPlaza3D(
+      const { group: pGroup } = buildFountainPlaza3D(
         CELL,
         isSurrounded,
         builtCount / 4,
@@ -940,13 +1186,12 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
       );
       pGroup.position.set(cx, 0, cz);
       group.add(pGroup);
-      animatedDropsRef.current.push(waterDrops);
-      animatedHalosRef.current.push(haloRing);
     }
 
-    // 2. 3D Ceramic Station Platform Tiles
+    // 2. 3D Ceramic Station Platform Tiles (shared geometries & materials)
     const destStationId = highlightTrainId ? trainById.get(highlightTrainId)?.currentDestinationId : null;
     const stationTileGeom = new THREE.CylinderGeometry(0.28, 0.32, 0.09, 8);
+    const stationRimGeom = new THREE.CylinderGeometry(0.32, 0.35, 0.06, 8);
     const stationMatNormal = new THREE.MeshStandardMaterial({ color: 0xfffdf8, roughness: 0.45 });
     const stationMatDest = new THREE.MeshStandardMaterial({
       color: 0xfef0b3,
@@ -961,10 +1206,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
       const p = worldOf(st.col, st.row, 0);
       const isDest = st.id === destStationId;
 
-      const rim = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.32, 0.35, 0.06, 8),
-        isDest ? rimMatDest : rimMatNormal,
-      );
+      const rim = new THREE.Mesh(stationRimGeom, isDest ? rimMatDest : rimMatNormal);
       rim.position.set(p.x, 0.03, p.z);
       rim.receiveShadow = true;
       group.add(rim);
@@ -987,7 +1229,6 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
         beacon.rotation.x = Math.PI / 2;
         beacon.position.set(p.x, 0.11, p.z);
         group.add(beacon);
-        animatedHalosRef.current.push(beacon);
       }
     }
 
@@ -995,11 +1236,13 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
     const sleeperMat = new THREE.MeshStandardMaterial({ color: 0x4f3c2c, roughness: 0.85 });
     const steelRailMat = new THREE.MeshStandardMaterial({
       color: 0xd5dfe8,
-      roughness: 0.32,
+      roughness: 0.30,
       metalness: 0.78,
+      envMapIntensity: 1.2,
     });
     const publicBedMat = new THREE.MeshStandardMaterial({ color: 0x3b4d61, roughness: 0.62 });
-    const candidateMat = new THREE.MeshStandardMaterial({ color: 0xcbc2b0, roughness: 0.9 });
+    const ceramicBedMat = new THREE.MeshStandardMaterial({ color: 0xfffdf8, roughness: 0.45 });
+    const candidateMat = new THREE.MeshStandardMaterial({ color: 0xc2b69f, roughness: 0.88 });
     const buildableMat = new THREE.MeshStandardMaterial({
       color: 0x09825f,
       emissive: 0x066e50,
@@ -1011,8 +1254,41 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
       emissive: 0x0284c7,
       emissiveIntensity: 0.85,
     });
-
+    const hotspotMat = new THREE.MeshStandardMaterial({
+      color: 0xf7b932,
+      emissive: 0xe6950e,
+      emissiveIntensity: 0.85,
+      transparent: true,
+      opacity: 0.5,
+    });
+    const selectedHaloMat = new THREE.MeshStandardMaterial({
+      color: 0x1b2632,
+      transparent: true,
+      opacity: 0.28,
+    });
     const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+
+    // Shared unit & standard geometries to eliminate hundreds of per-edge allocations
+    const unitBox = new THREE.BoxGeometry(1, 1, 1);
+    const tieGeom = new THREE.BoxGeometry(0.06, 0.025, 0.25);
+    const dashNormalGeom = new THREE.BoxGeometry(0.16, 0.025, 0.10);
+    const dashSelectedGeom = new THREE.BoxGeometry(0.16, 0.025, 0.20);
+    const pinGeom = new THREE.CylinderGeometry(0.15, 0.15, 0.14, 12);
+    const enamelMatCache = new Map<string, THREE.MeshStandardMaterial>();
+
+    const getEnamelMat = (hex: string) => {
+      let mat = enamelMatCache.get(hex);
+      if (!mat) {
+        mat = new THREE.MeshStandardMaterial({
+          color: new THREE.Color(hex),
+          roughness: 0.24,
+          metalness: 0.12,
+          envMapIntensity: 1.25,
+        });
+        enamelMatCache.set(hex, mat);
+      }
+      return mat;
+    };
 
     for (const edge of Object.values(map.edges)) {
       const p1 = stationWorld(edge.from, 0);
@@ -1034,7 +1310,8 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
       const isHotspot = hotspotActive && hotspotSet.has(edge.id);
 
       // Invisible clickable hitbox for 3D raycasting
-      const hitBox = new THREE.Mesh(new THREE.BoxGeometry(len * 0.86, 0.28, 0.56), hitMat);
+      const hitBox = new THREE.Mesh(unitBox, hitMat);
+      hitBox.scale.set(len * 0.86, 0.28, 0.56);
       hitBox.position.set(mid.x, 0.14, mid.z);
       hitBox.rotation.y = angleY;
       hitBox.userData = { edge, edgeLen: len * 0.84 };
@@ -1042,39 +1319,31 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
       edgeHitMeshesRef.current.push(hitBox);
 
       if (isHotspot) {
-        const glow = new THREE.Mesh(
-          new THREE.BoxGeometry(len * 0.88, 0.04, 0.46),
-          new THREE.MeshStandardMaterial({
-            color: 0xf7b932,
-            emissive: 0xe6950e,
-            emissiveIntensity: 0.85,
-            transparent: true,
-            opacity: 0.5,
-          }),
-        );
+        const glow = new THREE.Mesh(unitBox, hotspotMat);
+        glow.scale.set(len * 0.88, 0.04, 0.46);
         glow.position.y = 0.03;
         railGroup.add(glow);
       }
 
       if (edge.kind === 'candidate') {
         const segs = 5;
+        const dashGeom = isSelectedBuild ? dashSelectedGeom : dashNormalGeom;
+        const dashMat = isSelectedBuild || isBuildable ? buildableMat : candidateMat;
         for (let s = 0; s < segs; s += 1) {
           const sx = -len * 0.34 + (s / (segs - 1)) * (len * 0.68);
-          const dash = new THREE.Mesh(
-            new THREE.BoxGeometry(0.16, 0.025, isSelectedBuild ? 0.20 : 0.10),
-            isSelectedBuild || isBuildable ? buildableMat : candidateMat,
-          );
+          const dash = new THREE.Mesh(dashGeom, dashMat);
           dash.position.set(sx, 0.015, 0);
           railGroup.add(dash);
         }
         if (isSelectedBuild) {
-          const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.14, 12), buildableMat);
+          const pin = new THREE.Mesh(pinGeom, buildableMat);
           pin.position.y = 0.12;
           railGroup.add(pin);
         }
       } else if (edge.kind === 'public') {
         // Raised Dark Slate Ballast Bed + Wooden Sleepers + Twin Brushed Steel Rails
-        const bed = new THREE.Mesh(new THREE.BoxGeometry(len * 0.88, 0.045, 0.28), publicBedMat);
+        const bed = new THREE.Mesh(unitBox, publicBedMat);
+        bed.scale.set(len * 0.88, 0.045, 0.28);
         bed.position.y = 0.025;
         bed.receiveShadow = true;
         railGroup.add(bed);
@@ -1082,13 +1351,14 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
         const tieCount = 8;
         for (let t = 0; t < tieCount; t += 1) {
           const tx = -len * 0.39 + (t / (tieCount - 1)) * (len * 0.78);
-          const tie = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.025, 0.25), sleeperMat);
+          const tie = new THREE.Mesh(tieGeom, sleeperMat);
           tie.position.set(tx, 0.055, 0);
           railGroup.add(tie);
         }
 
         for (const rz of [-0.075, 0.075]) {
-          const rail = new THREE.Mesh(new THREE.BoxGeometry(len * 0.88, 0.036, 0.034), steelRailMat);
+          const rail = new THREE.Mesh(unitBox, steelRailMat);
+          rail.scale.set(len * 0.88, 0.036, 0.034);
           rail.position.set(0, 0.075, rz);
           rail.castShadow = true;
           railGroup.add(rail);
@@ -1096,46 +1366,38 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
       } else if (edge.kind === 'private' && edge.ownerTrainId) {
         const owner = trainById.get(edge.ownerTrainId);
         const ownerColor = owner?.color ?? '#2154B3';
-        const enamelRailMat = new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color(ownerColor),
-          roughness: 0.26,
-          metalness: 0.1,
-          clearcoat: 0.78,
-        });
-        const ceramicBedMat = new THREE.MeshStandardMaterial({ color: 0xfffdf8, roughness: 0.45 });
+        const enamelRailMat = getEnamelMat(ownerColor);
 
-        const bed = new THREE.Mesh(new THREE.BoxGeometry(len * 0.88, 0.05, 0.31), ceramicBedMat);
+        const bed = new THREE.Mesh(unitBox, ceramicBedMat);
+        bed.scale.set(len * 0.88, 0.05, 0.31);
         bed.position.y = 0.028;
         bed.receiveShadow = true;
         railGroup.add(bed);
 
-        const enamelDeck = new THREE.Mesh(new THREE.BoxGeometry(len * 0.88, 0.055, 0.21), enamelRailMat);
+        const enamelDeck = new THREE.Mesh(unitBox, enamelRailMat);
+        enamelDeck.scale.set(len * 0.88, 0.055, 0.21);
         enamelDeck.position.y = 0.058;
         enamelDeck.castShadow = true;
         railGroup.add(enamelDeck);
 
         for (const rz of [-0.065, 0.065]) {
-          const rail = new THREE.Mesh(new THREE.BoxGeometry(len * 0.88, 0.022, 0.024), steelRailMat);
+          const rail = new THREE.Mesh(unitBox, steelRailMat);
+          rail.scale.set(len * 0.88, 0.022, 0.024);
           rail.position.set(0, 0.092, rz);
           railGroup.add(rail);
         }
       }
 
       if (isDraft) {
-        const draftBar = new THREE.Mesh(new THREE.BoxGeometry(len * 0.84, 0.04, 0.12), draftMat);
+        const draftBar = new THREE.Mesh(unitBox, draftMat);
+        draftBar.scale.set(len * 0.84, 0.04, 0.12);
         draftBar.position.y = 0.13;
         railGroup.add(draftBar);
       }
 
       if (isSelected) {
-        const selHalo = new THREE.Mesh(
-          new THREE.BoxGeometry(len * 0.9, 0.035, 0.42),
-          new THREE.MeshStandardMaterial({
-            color: 0x1b2632,
-            transparent: true,
-            opacity: 0.28,
-          }),
-        );
+        const selHalo = new THREE.Mesh(unitBox, selectedHaloMat);
+        selHalo.scale.set(len * 0.9, 0.035, 0.42);
         selHalo.position.y = 0.02;
         railGroup.add(selHalo);
       }
@@ -1150,6 +1412,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
         emissive: 0x891629,
         emissiveIntensity: 0.4,
       });
+      const gateGeom = new THREE.CylinderGeometry(0.04, 0.04, 0.42, 8);
       for (const mov of lastResolution.movements) {
         const tr = trainById.get(mov.trainId);
         if (!tr) continue;
@@ -1166,7 +1429,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
           const p2 = stationWorld(step.toStationId, 0.15);
           if (step.outcome === 'blocked') {
             const bPos = p1.clone().lerp(p2, 0.28);
-            const gate = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.42, 8), gateMat);
+            const gate = new THREE.Mesh(gateGeom, gateMat);
             gate.position.set(bPos.x, 0.22, bPos.z);
             gate.rotation.z = Math.PI / 4;
             group.add(gate);
@@ -1177,7 +1440,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
             const mid = p1.clone().add(p2).multiplyScalar(0.5);
             mid.y = 0.34;
             const curve = new THREE.QuadraticBezierCurve3(p1, mid, p2);
-            const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 14, 0.042, 8, false), trailMat);
+            const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 12, 0.042, 8, false), trailMat);
             group.add(tube);
           }
         }
@@ -1228,28 +1491,14 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
         }
 
         group.add(loco.group);
-        animatedTrainsRef.current.push(loco);
       });
     }
-    forceRenderRef.current = true;
-  }, [
-    map,
-    trains,
-    phase,
-    lastResolution,
-    highlightTrainId,
-    selectedEdgeId,
-    draftRouteSet,
-    buildableEdgeIds,
-    selectedBuildEdgeId,
-    hotspotActive,
-    hotspotSet,
-    trainById,
-    worldOf,
-    stationWorld,
-    boardW,
-    boardD,
-  ]);
+
+    if (rendererRef.current) {
+      rendererRef.current.shadowMap.needsUpdate = true;
+    }
+    requestRenderRef.current();
+  }, [dynamicSceneKey, staticLayoutKey, compact]);
 
   return (
     <div

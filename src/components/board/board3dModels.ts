@@ -21,24 +21,25 @@ export function buildLocomotive3D(
 ): AnimatedLocomotive {
   const group = new THREE.Group();
 
-  const enamelMat = new THREE.MeshPhysicalMaterial({
+  const enamelMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(colorHex),
-    roughness: 0.24,
-    metalness: 0.08,
-    clearcoat: 0.82,
-    clearcoatRoughness: 0.16,
+    roughness: 0.22,
+    metalness: 0.12,
+    envMapIntensity: 1.3,
   });
 
   const darkLacquerMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(darkColorHex),
-    roughness: 0.36,
-    metalness: 0.18,
+    roughness: 0.34,
+    metalness: 0.20,
+    envMapIntensity: 1.0,
   });
 
   const brassMat = new THREE.MeshStandardMaterial({
     color: 0xe3b145,
-    roughness: 0.28,
+    roughness: 0.26,
     metalness: 0.82,
+    envMapIntensity: 1.25,
   });
 
   const ironMat = new THREE.MeshStandardMaterial({
@@ -174,17 +175,26 @@ export function buildLocomotive3D(
     group.add(rod);
   }
 
-  // 8. Animated Drifting 3D Steam Puffs
-  const steamMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.9,
-    transparent: true,
-    opacity: 0.82,
-  });
+  // 8. Sculpted Frosted 3D Miniature Steam Plume
   const steamPuffs: THREE.Mesh[] = [];
-  for (let i = 0; i < 3; i += 1) {
-    const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.065, 1), steamMat.clone());
-    puff.position.set(0, 0.78 + i * 0.16, 0.28 - i * 0.06);
+  const puffSpecs: Array<{ y: number; z: number; x: number; scale: number; opacity: number }> = [
+    { x: 0, y: 0.80, z: 0.27, scale: 0.72, opacity: 0.78 },
+    { x: 0.02, y: 0.96, z: 0.19, scale: 1.05, opacity: 0.56 },
+    { x: -0.02, y: 1.14, z: 0.10, scale: 1.32, opacity: 0.34 },
+  ];
+  const puffGeom = new THREE.IcosahedronGeometry(0.062, 1);
+  for (const spec of puffSpecs) {
+    const puff = new THREE.Mesh(
+      puffGeom,
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.9,
+        transparent: true,
+        opacity: spec.opacity,
+      }),
+    );
+    puff.position.set(spec.x, spec.y, spec.z);
+    puff.scale.setScalar(spec.scale);
     group.add(puff);
     steamPuffs.push(puff);
   }
@@ -361,15 +371,15 @@ export function buildFountainPlaza3D(
   goldRim.position.y = 0.21;
   group.add(goldRim);
 
-  // Shimmering Turquoise Basin Water
+  // Calm Luminous Resin Basin Water
   const basinWater = new THREE.Mesh(
     new THREE.CylinderGeometry(0.41, 0.41, 0.04, 8),
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       map: waterTex,
       color: 0x56d4e8,
-      roughness: 0.12,
-      metalness: 0.05,
-      clearcoat: 1.0,
+      roughness: 0.18,
+      metalness: 0.08,
+      envMapIntensity: 1.35,
     }),
   );
   basinWater.position.y = 0.195;
@@ -395,18 +405,25 @@ export function buildFountainPlaza3D(
   finial.position.y = 0.66;
   group.add(finial);
 
-  // Animated sparkling water jet droplets
+  // Sculpted crystalline fountain spray crown
   const dropMat = new THREE.MeshStandardMaterial({
     color: 0xdffbff,
     emissive: 0x72e2f4,
-    emissiveIntensity: 0.5,
-    roughness: 0.1,
+    emissiveIntensity: 0.45,
+    roughness: 0.15,
     transparent: true,
     opacity: 0.85,
   });
+  const dropGeom = new THREE.SphereGeometry(0.028, 8, 6);
   const waterDrops: THREE.Mesh[] = [];
   for (let i = 0; i < 6; i += 1) {
-    const drop = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 6), dropMat);
+    const drop = new THREE.Mesh(dropGeom, dropMat);
+    const ang = (i / 6) * Math.PI * 2;
+    const t = i % 2 === 0 ? 0.42 : 0.72;
+    const r = 0.06 + t * 0.24;
+    const y = 0.64 + Math.sin(t * Math.PI) * 0.18 - t * 0.34;
+    drop.position.set(Math.cos(ang) * r, y, Math.sin(ang) * r);
+    drop.scale.setScalar(0.85 + (i % 2) * 0.22);
     group.add(drop);
     waterDrops.push(drop);
   }
@@ -560,14 +577,14 @@ export function buildLandmark3D(name: string): THREE.Group {
     return g;
   }
 
-  // Default / 생태 공원: Glass Botanical Conservatory Pavilion
-  const glassMat = new THREE.MeshPhysicalMaterial({
+  // Default / 생태 공원: Glass Botanical Conservatory Pavilion (fast glossy glass without extra transmission pass)
+  const glassMat = new THREE.MeshStandardMaterial({
     color: 0xd4f4e8,
-    roughness: 0.15,
-    metalness: 0.05,
-    transmission: 0.35,
+    roughness: 0.16,
+    metalness: 0.18,
+    envMapIntensity: 1.4,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.74,
   });
   const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.08, 8), sandstoneMat);
   plinth.position.y = 0.04;
