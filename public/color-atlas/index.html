@@ -1,0 +1,1383 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>컬러 아틀라스 (Color Atlas) — A2 보드 스튜디오</title>
+<style>
+  :root {
+    --bg-stage: #F4EFE6;
+    --bg-warm: #EDE6D9;
+    --surface: #FCFBF8;
+    --surface-pure: #FFFFFF;
+    --border-hair: #E4DBC9;
+    --border-soft: rgba(30, 41, 59, 0.08);
+    --ink: #1E293B;
+    --ink-soft: #475569;
+    --ink-muted: #64748B;
+    --shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.04);
+    --shadow-md: 0 10px 28px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
+    --shadow-lg: 0 20px 48px rgba(15, 23, 42, 0.14), 0 4px 12px rgba(15, 23, 42, 0.06);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: 'Pretendard', 'Inter', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: radial-gradient(circle at 20% 0%, #FAF7F0 0%, var(--bg-stage) 55%, var(--bg-warm) 100%);
+    color: var(--ink);
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Quiet Luxury Warm Alabaster Topbar */
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: rgba(252, 251, 248, 0.88);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--border-hair);
+    padding: 10px 22px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand-mark {
+    width: 30px;
+    height: 30px;
+    display: inline-flex;
+  }
+  .brand-mark svg { width: 30px; height: 30px; }
+  .brand-title {
+    font-weight: 800;
+    font-size: 15.5px;
+    letter-spacing: -0.025em;
+    color: var(--ink);
+  }
+  .brand-sub {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #92400E;
+    background: linear-gradient(135deg, #FEF3C7, #FDE68A);
+    border: 1px solid rgba(180, 83, 9, 0.2);
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+
+  /* Segmented Minimalist Pill Navigation */
+  nav.tabs {
+    display: inline-flex;
+    background: #EFE9DD;
+    padding: 3px;
+    border-radius: 11px;
+    border: 1px solid rgba(30, 41, 59, 0.06);
+    gap: 2px;
+    flex-wrap: wrap;
+  }
+  .tab-btn {
+    background: transparent;
+    color: var(--ink-soft);
+    border: none;
+    padding: 6px 13px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.18s ease;
+    letter-spacing: -0.01em;
+  }
+  .tab-btn:hover { color: var(--ink); }
+  .tab-btn.active {
+    background: var(--surface-pure);
+    color: var(--ink);
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+
+  .audio-bar { display: flex; align-items: center; gap: 6px; }
+  .btn {
+    border: 1px solid transparent;
+    border-radius: 9px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.16s ease;
+    letter-spacing: -0.01em;
+  }
+  .btn:hover { transform: translateY(-1px); }
+  .btn:active { transform: translateY(0); }
+  .btn-gold {
+    background: linear-gradient(135deg, #FCD34D 0%, #F59E0B 100%);
+    color: #1E293B;
+    border-color: rgba(180, 83, 9, 0.22);
+    box-shadow: 0 2px 8px rgba(245, 158, 11, 0.25);
+  }
+  .btn-ivory {
+    background: var(--surface-pure);
+    color: var(--ink);
+    border-color: var(--border-hair);
+    box-shadow: var(--shadow-sm);
+  }
+  .btn-dark {
+    background: linear-gradient(135deg, #334155 0%, #1E293B 100%);
+    color: #FFFFFF;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+  }
+  .btn-emerald {
+    background: linear-gradient(135deg, #34D399 0%, #10B981 100%);
+    color: #0F172A;
+    border-color: rgba(4, 120, 87, 0.2);
+  }
+  .btn-cobalt {
+    background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%);
+    color: #FFFFFF;
+  }
+
+  main {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 18px 20px 28px;
+  }
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  /* Board Stage with Tactile Depth */
+  .play-grid {
+    display: grid;
+    grid-template-columns: 1fr 340px;
+    gap: 18px;
+    align-items: start;
+  }
+  @media (max-width: 980px) {
+    .play-grid { grid-template-columns: 1fr; }
+  }
+  .stage-wrap {
+    position: relative;
+    border-radius: 20px;
+    overflow: hidden;
+    background: linear-gradient(145deg, #38BDF8, #0284C7);
+    border: 1px solid rgba(255, 255, 255, 0.6);
+    box-shadow: var(--shadow-lg), inset 0 0 0 6px rgba(245, 239, 228, 0.85);
+    padding: 16px;
+  }
+  .hud-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: rgba(252, 251, 248, 0.88);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.8);
+    border-radius: 12px;
+    padding: 8px 14px;
+    margin-bottom: 8px;
+    font-size: 12.5px;
+    font-weight: 700;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+  }
+  #hex-svg {
+    width: 100%;
+    height: auto;
+    max-height: 550px;
+    display: block;
+    user-select: none;
+    overflow: visible;
+  }
+  .hex-tile-group {
+    cursor: pointer;
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), filter 0.18s ease;
+  }
+  .hex-tile-group:hover {
+    transform: translateY(-3px);
+    filter: brightness(1.04);
+  }
+  .hex-anchor-ring {
+    animation: pulseGold 1.2s ease-in-out infinite alternate;
+  }
+  @keyframes pulseGold {
+    from { stroke-opacity: 0.7; stroke-width: 3; }
+    to { stroke-opacity: 1; stroke-width: 4.5; }
+  }
+  .route-beam {
+    stroke-dasharray: 10 6;
+    animation: beamFlow 1.2s linear infinite;
+  }
+  @keyframes beamFlow {
+    to { stroke-dashoffset: -32; }
+  }
+
+  /* Sidebar Cards — Elevated Tactile Paper */
+  .sidebar { display: flex; flex-direction: column; gap: 14px; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border-hair);
+    border-radius: 16px;
+    padding: 15px 16px;
+    box-shadow: var(--shadow-md);
+  }
+  .card-title {
+    margin: 0 0 11px 0;
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: -0.015em;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .card-kicker {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--ink-muted);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .team-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 11px;
+    border-radius: 11px;
+    margin-bottom: 7px;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    border: 1.5px solid transparent;
+    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.09), inset 0 1px 0 rgba(255,255,255,0.35);
+    transition: transform 0.14s ease, box-shadow 0.14s ease;
+    font-variant-numeric: tabular-nums;
+  }
+  .team-row:hover { transform: translateY(-1px); }
+  .team-row.selected {
+    border-color: #1E293B;
+    box-shadow: 0 6px 16px rgba(15, 23, 42, 0.16), 0 0 0 2px rgba(30, 41, 59, 0.14);
+  }
+  .team-left { display: flex; align-items: center; gap: 8px; }
+  .team-icon { width: 25px; height: 25px; display: inline-flex; }
+  .team-icon svg { width: 25px; height: 25px; }
+
+  .action-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .action-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    padding: 9px 6px;
+    border-radius: 12px;
+    border: 1px solid var(--border-hair);
+    background: linear-gradient(180deg, #FFFFFF 0%, #F7F3EA 100%);
+    box-shadow: 0 2px 5px rgba(15, 23, 42, 0.05), inset 0 1px 0 #FFFFFF;
+    cursor: pointer;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--ink);
+    transition: all 0.15s ease;
+  }
+  .action-btn:hover { transform: translateY(-1.5px); box-shadow: 0 5px 12px rgba(15,23,42,0.09); }
+  .action-btn.active {
+    border-color: #2563EB;
+    background: linear-gradient(180deg, #EFF6FF 0%, #DBEAFE 100%);
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2), inset 0 1px 0 #FFFFFF;
+  }
+  .action-btn svg { width: 34px; height: 34px; }
+
+  .log-box {
+    max-height: 145px;
+    overflow-y: auto;
+    font-size: 11.8px;
+    line-height: 1.55;
+    background: #F7F4EC;
+    border-radius: 10px;
+    padding: 8px 11px;
+    border: 1px solid rgba(30, 41, 59, 0.07);
+    color: var(--ink-soft);
+  }
+  .log-item { padding: 4px 0; border-bottom: 1px solid rgba(30, 41, 59, 0.06); }
+  .log-item:last-child { border-bottom: none; }
+
+  /* Gallery & Audio Studio */
+  .gallery-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(154px, 1fr));
+    gap: 12px;
+  }
+  .asset-tile {
+    background: var(--surface);
+    border: 1px solid var(--border-hair);
+    border-radius: 14px;
+    padding: 12px;
+    text-align: center;
+    box-shadow: var(--shadow-sm);
+    transition: transform 0.16s ease, box-shadow 0.16s ease;
+  }
+  .asset-tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
+  .asset-preview {
+    height: 78px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 40%, #FFFFFF 0%, #F4EFE6 100%);
+    border-radius: 10px;
+    margin-bottom: 8px;
+    border: 1px solid rgba(30, 41, 59, 0.05);
+  }
+  .asset-preview svg { width: 64px; height: 64px; }
+  .art-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+    margin-bottom: 22px;
+  }
+  .art-card {
+    background: var(--surface);
+    border: 1px solid var(--border-hair);
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: var(--shadow-md);
+  }
+  .art-card img { width: 100%; height: auto; display: block; }
+  .art-card .cap { padding: 11px 14px; font-size: 12.5px; font-weight: 700; color: var(--ink); }
+
+  .bgm-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+    gap: 10px;
+  }
+  .sfx-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 9px;
+  }
+  table.audit-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.8px;
+    background: var(--surface-pure);
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid var(--border-hair);
+  }
+  table.audit-table th, table.audit-table td {
+    padding: 11px 13px;
+    border-bottom: 1px solid #EFEAE0;
+    text-align: left;
+    vertical-align: top;
+  }
+  table.audit-table th {
+    background: #1E293B;
+    color: #F8FAFC;
+    font-weight: 700;
+  }
+</style>
+<link rel="stylesheet" href="atlas.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="brand-mark" id="brand-icon"></span>
+    <span class="brand-title">컬러 아틀라스</span>
+    <span class="brand-sub">Tactile 2.5D · v1.4</span>
+  </div>
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="play">게임 보드</button>
+    <button class="tab-btn" data-tab="audio">음향</button>
+    <button class="tab-btn" data-tab="assets">에셋 도감</button>
+    <button class="tab-btn" data-tab="audit">규칙 검토</button>
+  </nav>
+  <div class="audio-bar">
+    <button id="btn-bgm-toggle" class="btn btn-gold">▶ BGM 재생 (LOBBY)</button>
+    <button id="btn-mute" class="btn btn-ivory">🔊 음소거</button>
+  </div>
+</header>
+
+<main>
+  <!-- TAB 1: PLAYABLE 2.5D BOARD -->
+  <section id="tab-play" class="panel active">
+    <div class="view-bar"><h1>영토 지도</h1>
+  <div class="mode-switch" aria-label="화면 전환"><button data-screen="teacher">교사 전광판</button><button data-screen="student">학생 조작</button></div></div>
+  <div class="play-grid">
+      <div class="stage-wrap">
+        <div class="hud-strip">
+          <span id="hud-round" style="color:#1E293B;">라운드 1/5 · 4팀 (16명)</span>
+
+          <div style="display:flex; gap:6px; align-items:center;">
+            <select aria-label="학급 인원" id="sel-scale" style="padding:4px 9px; border-radius:8px; border:1px solid #D6C7AE; background:#FFFFFF; font-weight:700; font-size:12px; color:#1E293B;">
+              <option value="9">3팀 (6~11명)</option>
+              <option value="16" selected>4팀 (12~19명)</option>
+              <option value="26">5팀 (20~30명)</option>
+            </select>
+            <button id="btn-fever" class="btn btn-ivory">🔥 5R 피버: OFF</button>
+            <button id="btn-reset" class="btn btn-dark">↺ 초기화</button>
+          </div>
+        </div>
+        <svg id="hex-svg" viewBox="-222 -205 444 410" aria-label="컬러 아틀라스 육각 지도"></svg>
+        <div class="stage-legend"><button type="button" id="zoom-map" class="btn btn-ivory">중앙 확대</button><button type="button" id="coords" class="btn btn-ivory" aria-pressed="false">좌표 표시</button><span class="legend-legal"><i></i> 출격 가능</span><span><i class="last"></i> 마지막 점령</span><span id="flip-legend"><b aria-hidden="true">◇</b> 포위로 바뀐 칸</span></div>
+      </div>
+
+      <aside class="sidebar"><div class="card"><h3 class="card-title">이번 판정</h3><p id="hud-summary" aria-live="polite"></p><button id="reference-scene" class="btn btn-ivory">수도 포위 장면 보기</button></div>
+        <div class="card">
+          <h3 class="card-title"><span>팀별 점수</span></h3>
+          <div id="team-list"></div>
+        </div>
+
+        <div class="card orders">
+          <h3 class="card-title"><span>전략 배치</span><span id="selected-team-tag"></span></h3>
+          <div id="team-stage"></div>
+          <div class="action-grid" id="action-grid"></div><details class="more-actions"><summary>특수 행동</summary><div class="action-grid" id="special-grid"></div></details><button id="order" disabled>타일을 선택하세요</button>
+          <div style="margin-top:11px; display:flex; gap:7px;">
+            <button id="btn-sim-encircle" class="btn btn-emerald" style="flex:1;">✨ 포위 반전 데모</button>
+            <button id="btn-sim-crystal" class="btn btn-cobalt" style="flex:1;">💎 크리스탈 +30 분할</button>
+          </div>
+        </div>
+
+        <details class="card history"><summary class="card-title">판정 기록</summary>
+          <div id="event-log" class="log-box"></div>
+        </details>
+      </aside>
+    </div>
+  </section>
+
+  <!-- TAB 2: AUDIO STUDIO -->
+  <section id="tab-audio" class="panel">
+    <div class="card" style="margin-bottom:16px;">
+      <h3 class="card-title"><span>페이즈별 프로시저럴 WebAudio BGM</span><span class="card-kicker">ZERO EXTERNAL AUDIO</span></h3>
+      <p style="font-size:12.8px; color:#475569; margin:0 0 13px 0; line-height:1.55;">
+        <code>platform/shell/audioEngine.js</code>에서 오실레이터·로우패스 필터·퍼커션 노이즈로 실시간 합성하는 6종 다이내믹 사운드트랙입니다.
+      </p>
+      <div class="bgm-grid" id="bgm-buttons"></div>
+    </div>
+    <div class="card">
+      <h3 class="card-title"><span>10종 전술 효과음 (SFX)</span><span class="card-kicker">INTERACTIVE TEST</span></h3>
+      <div class="sfx-grid" id="sfx-buttons"></div>
+    </div>
+  </section>
+
+  <!-- TAB 3: ASSETS -->
+  <section id="tab-assets" class="panel">
+    <h2 style="margin:0 0 12px 0; font-size:15.5px; letter-spacing:-0.02em;">A2 Vivid Paper Atlas 키 아트 &amp; 보드 배경 (3종)</h2>
+    <div class="art-grid">
+      <div class="art-card"><img src="assets/images/hero-key-art.webp" loading="lazy" alt="Hero Key Art"/><div class="cap">탐험의 시작 · 로비 키 아트</div></div>
+      <div class="art-card"><img src="assets/images/atlas-ocean-backdrop.png" loading="lazy" alt="Ocean Backdrop"/><div class="cap">atlas-ocean-backdrop.png — 바다 지도 보드판</div></div>
+      <div class="art-card"><img src="assets/images/victory-ceremony-banner.webp" loading="lazy" alt="Victory Banner"/><div class="cap">황금 왕관 · 결산 키 아트</div></div>
+    </div>
+    <h2 style="margin:0 0 12px 0; font-size:15.5px; letter-spacing:-0.02em;">벡터 도감 · 팀, 지형과 행동</h2>
+    <div class="gallery-grid" id="svg-gallery"></div><h2>입체 지형 말</h2><div class="gallery-grid" id="piece-gallery"></div>
+  </section>
+
+  <!-- TAB 4: RULES AUDIT -->
+  <section id="tab-audit" class="panel">
+    <div class="card">
+      <h3 class="card-title"><span>이슈 #1 규칙·운영 오류 검토 및 코드 반영 (8건 · 테스트 7/7 통과)</span><span class="card-kicker">VERIFIED</span></h3>
+      <table class="audit-table">
+        <thead>
+          <tr><th>#</th><th>영역</th><th>발견된 오류 / 모호성</th><th>코드 해결 사항</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>1</td><td>포위 뒤집기</td><td>외곽 본부(Base)가 바다와 접해 있어 본부 포함 묶음이 포위 판정에 걸릴 위험</td><td><code>isBase</code> 포함 연결 요소는 본부 보급으로 간주해 포위 대상에서 원천 제외</td></tr>
+          <tr><td>2</td><td>해안선 악용</td><td>바다 3~4면에 접한 모서리 중립 1칸을 아군 1칸만으로 포위 보너스 획득 가능</td><td>아군 인접 타일이 최소 2칸 이상 직접 접촉해야 포위 성립</td></tr>
+          <tr><td>3</td><td>동시 포위 순서</td><td>다수 팀 동시 점령 후 순차 포위 평가 시 팀 ID 순서에 따른 유불리 발생</td><td>모든 점령 1차 일괄 반영 후 동시 스냅샷 평가, 다중 팀 중복 타일 충돌 제외</td></tr>
+          <tr><td>4</td><td>방어 코팅·함정</td><td>설치 가능 타일 범위, 중복 구매 이중 차감, 미발동 시 영구 잔존 여부 불명확</td><td>코팅(아군 전용)·함정(아군/인접 중립) 상호 배타, 중복 환불 가드, 1R 후 자동 만료</td></tr>
+          <tr><td>5</td><td>크리스탈 분할·이월</td><td>이월 상한(30)을 크리스탈 보너스 지급 후 적용 시 보너스 증발 및 0명 나눗셈 위험</td><td><code>min(paint, 30)</code> 선적용 후 순환 정수 분할(<code>roundRobinOffset</code>) + 0명 가드</td></tr>
+          <tr><td>6</td><td>랜드마크 노선</td><td>랜드마크 4개 보유 시 (2+2) 단절 상태의 점수 기준 모호</td><td>아군 연결 요소(Connected Component)별 랜드마크 수 산정 후 합산</td></tr>
+          <tr><td>7</td><td>3팀 언더독 밸런스</td><td>6~11명(3팀)에서 하위 2팀 지급 시 전체의 2/3가 언더독 수혜</td><td><code>teamCount &lt;= 3 ? 1 : 2</code>로 인원 스케일링 연동</td></tr>
+          <tr><td>8</td><td>Phase 3 시간 초과</td><td>충돌 타일별 10초 번개 퀴즈 순차 진행 시 55초 예산 초과</td><td>모든 충돌·관문 퀴즈를 단일 동시 10초 윈도우로 통합 운영</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script src="board-art.js"></script>
+<script>
+const SVG_NAMES = ["action-capture.svg", "action-express.svg", "action-ink-trap.svg", "action-paint-bomb.svg", "action-shield.svg", "icon-target-ping.svg", "team-cobalt.svg", "team-coral.svg", "team-emerald.svg", "team-gold.svg", "team-violet.svg", "terrain-base.svg", "terrain-capital.svg", "terrain-crystal.svg", "terrain-fog-ruins.svg", "terrain-harbor.svg", "terrain-landmark.svg", "terrain-meadow.svg"];
+function assetIcon(name) {
+  return '<img src="assets/svg/' + name + '" alt="">';
+}
+const pieceNames = {capital:'황금 수도', crystal:'크리스탈 산맥', landmark:'고대 신전', base:'본부', meadow:'초원', harbor:'항구'};
+let screenMode = matchMedia('(max-width: 850px)').matches ? 'student' : 'teacher';
+let draftKey = null;
+let zoomed = false;
+
+/**
+ * Color Atlas Procedural WebAudio BGM & SFX Engine
+ * Zero external audio assets — synthesizes lively tabletop adventure BGM across
+ * 6 dynamic game states (LOBBY, QUIZ, STRATEGY, REVEAL, FEVER_5R, VICTORY) + 10 SFX.
+ */
+
+const NOTE_FREQ = {
+  C3: 130.81, D3: 146.83, E3: 164.81, F3: 174.61, G3: 196.00, A3: 220.00, B3: 246.94,
+  C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.00, A4: 440.00, Bb4: 466.16, B4: 493.88,
+  C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, A5: 880.00, C6: 1046.50,
+};
+
+const PATTERNS = {
+  // Playful bright marimba adventure groove (C major pentatonic)
+  LOBBY: {
+    bpm: 112,
+    leadWave: 'triangle',
+    bassWave: 'sine',
+    melody: ['C5', null, 'E5', 'G5', 'A5', null, 'G5', 'E5', 'D5', null, 'E5', 'G5', 'E5', null, 'D5', null],
+    bass:   ['C3', null, null, 'G3', 'A3', null, null, 'E3', 'F3', null, null, 'C3', 'G3', null, 'D3', null],
+    drums:  ['K',  null, 'H',  null, 'S',  null, 'H',  'K',  'K',  null, 'H',  null, 'S',  null, 'H',  null],
+  },
+  // Energetic Quiz Charge — bouncy focused synth pluck
+  QUIZ: {
+    bpm: 126,
+    leadWave: 'square',
+    bassWave: 'triangle',
+    melody: ['E5', 'G5', 'E5', 'C5', 'D5', 'F5', 'A5', 'G5', 'E5', 'G5', 'C6', 'A5', 'G5', 'E5', 'D5', null],
+    bass:   ['C3', 'C3', 'G3', null, 'F3', 'F3', 'C3', null, 'A3', 'A3', 'E3', null, 'G3', 'G3', 'D3', null],
+    drums:  ['K',  'H',  'S',  'H',  'K',  'H',  'S',  'H',  'K',  'H',  'S',  'H',  'K',  'K',  'S',  'H'],
+  },
+  // Mysterious Tactical Strategy Deploy — tense pizzicato minor groove
+  STRATEGY: {
+    bpm: 104,
+    leadWave: 'triangle',
+    bassWave: 'sawtooth',
+    melody: ['A4', null, 'C5', null, 'E5', 'D5', 'C5', null, 'B4', null, 'D5', null, 'E5', null, 'G5', null],
+    bass:   ['A3', null, null, 'E3', 'A3', null, 'G3', null, 'F3', null, null, 'C3', 'E3', null, 'E3', null],
+    drums:  ['K',  null, 'H',  'H',  null, null, 'H',  null, 'K',  null, 'H',  null, 'S',  null, 'H',  'H'],
+  },
+  // Heroic Conflict Reveal — punchy brassy lead & driving drums
+  REVEAL: {
+    bpm: 136,
+    leadWave: 'sawtooth',
+    bassWave: 'square',
+    melody: ['G5', 'G5', 'A5', 'G5', 'C6', null, 'B4', 'C5', 'D5', 'E5', 'G5', 'A5', 'G5', null, 'E5', 'G5'],
+    bass:   ['C3', 'G3', 'C3', 'G3', 'F3', 'C3', 'F3', 'C3', 'D3', 'A3', 'G3', 'D3', 'C3', 'G3', 'G3', 'B3'],
+    drums:  ['K',  'H',  'S',  'K',  'K',  'H',  'S',  'H',  'K',  'K',  'S',  'H',  'K',  'S',  'S',  'K'],
+  },
+  // 5R Fever Climax — high-octane double-time energy
+  FEVER_5R: {
+    bpm: 148,
+    leadWave: 'sawtooth',
+    bassWave: 'square',
+    melody: ['C6', 'A5', 'G5', 'E5', 'G5', 'A5', 'C6', null, 'D5', 'G5', 'A5', 'C6', 'A5', 'G5', 'E5', 'G5'],
+    bass:   ['C3', 'C3', 'G3', 'G3', 'A3', 'A3', 'E3', 'E3', 'F3', 'F3', 'G3', 'G3', 'C3', 'G3', 'A3', 'B3'],
+    drums:  ['K',  'H',  'S',  'K',  'K',  'S',  'K',  'H',  'K',  'H',  'S',  'K',  'S',  'S',  'K',  'S'],
+  },
+  // Victory Fanfare Loop
+  VICTORY: {
+    bpm: 120,
+    leadWave: 'triangle',
+    bassWave: 'sine',
+    melody: ['C5', 'E5', 'G5', 'C6', null, 'A5', 'G5', 'C6', 'F5', 'A5', 'G5', 'E5', 'D5', 'G5', 'C6', null],
+    bass:   ['C3', null, 'G3', null, 'A3', null, 'E3', null, 'F3', null, 'C3', null, 'G3', null, 'C3', null],
+    drums:  ['K',  null, 'S',  null, 'K',  'K',  'S',  'H',  'K',  null, 'S',  null, 'K',  'S',  'K',  'H'],
+  },
+};
+
+class AtlasAudioEngine {
+  constructor() {
+    this.ctx = null;
+    this.masterGain = null;
+    this.bgmGain = null;
+    this.sfxGain = null;
+    this.muted = false;
+    this.mode = 'LOBBY';
+    this.isPlaying = false;
+    this.step = 0;
+    this.timerId = null;
+  }
+
+  init() {
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+      return;
+    }
+    const AudioCtx = globalThis.AudioContext || globalThis.webkitAudioContext;
+    if (!AudioCtx) return;
+    this.ctx = new AudioCtx();
+    this.masterGain = this.ctx.createGain();
+    this.masterGain.gain.value = this.muted ? 0 : 0.7;
+    this.masterGain.connect(this.ctx.destination);
+
+    this.bgmGain = this.ctx.createGain();
+    this.bgmGain.gain.value = 0.34;
+    this.bgmGain.connect(this.masterGain);
+
+    this.sfxGain = this.ctx.createGain();
+    this.sfxGain.gain.value = 0.65;
+    this.sfxGain.connect(this.masterGain);
+  }
+
+  setMuted(muted) {
+    this.muted = Boolean(muted);
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.7, this.ctx.currentTime, 0.02);
+    }
+  }
+
+  toggleMute() {
+    this.setMuted(!this.muted);
+    return this.muted;
+  }
+
+  startBgm(mode = 'LOBBY') {
+    this.init();
+    this.mode = PATTERNS[mode] ? mode : 'LOBBY';
+    this.stopBgm();
+    if (!this.ctx) return;
+    this.isPlaying = true;
+    this.step = 0;
+    const pat = PATTERNS[this.mode];
+    const stepMs = (60 / pat.bpm / 4) * 1000;
+    this._tick();
+    this.timerId = setInterval(() => this._tick(), stepMs);
+  }
+
+  setMode(mode) {
+    if (!PATTERNS[mode]) return;
+    if (this.isPlaying && this.mode !== mode) {
+      this.startBgm(mode);
+    } else {
+      this.mode = mode;
+    }
+  }
+
+  stopBgm() {
+    this.isPlaying = false;
+    if (this.timerId) {
+      clearInterval(this.timerId);
+      this.timerId = null;
+    }
+  }
+
+  _tick() {
+    if (!this.ctx || !this.isPlaying) return;
+    const pat = PATTERNS[this.mode];
+    const i = this.step % 16;
+    const now = this.ctx.currentTime;
+
+    const leadNote = pat.melody[i];
+    if (leadNote && NOTE_FREQ[leadNote]) {
+      this._playTone(NOTE_FREQ[leadNote], pat.leadWave, 0.14, 0.22, this.bgmGain, now);
+    }
+    const bassNote = pat.bass[i];
+    if (bassNote && NOTE_FREQ[bassNote]) {
+      this._playTone(NOTE_FREQ[bassNote], pat.bassWave, 0.2, 0.24, this.bgmGain, now);
+    }
+    const drum = pat.drums[i];
+    if (drum === 'K') this._playKick(now, 0.32);
+    else if (drum === 'S') this._playSnare(now, 0.16);
+    else if (drum === 'H') this._playHiHat(now, 0.08);
+
+    this.step++;
+  }
+
+  _playTone(freq, type, duration, gainPeak, dest, startTime) {
+    const osc = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, startTime);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(type === 'sawtooth' ? 1800 : 2800, startTime);
+
+    gain.gain.setValueAtTime(0.001, startTime);
+    gain.gain.exponentialRampToValueAtTime(gainPeak, startTime + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(dest);
+    osc.start(startTime);
+    osc.stop(startTime + duration + 0.02);
+  }
+
+  _playKick(t, vol) {
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.frequency.setValueAtTime(140, t);
+    osc.frequency.exponentialRampToValueAtTime(42, t + 0.09);
+    gain.gain.setValueAtTime(vol, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+    osc.connect(gain);
+    gain.connect(this.bgmGain);
+    osc.start(t);
+    osc.stop(t + 0.12);
+  }
+
+  _playSnare(t, vol) {
+    const bufferSize = this.ctx.sampleRate * 0.08;
+    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 1800;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(vol, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.bgmGain);
+    noise.start(t);
+  }
+
+  _playHiHat(t, vol) {
+    const bufferSize = this.ctx.sampleRate * 0.03;
+    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buffer;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 6500;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(vol, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.03);
+    noise.connect(hp);
+    hp.connect(gain);
+    gain.connect(this.bgmGain);
+    noise.start(t);
+  }
+
+  // --- 10 Tactical SFX ---
+  playSfx(name, arg = 0) {
+    this.init();
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    switch (name) {
+      case 'paintSplash':
+        this._playTone(280, 'sine', 0.08, 0.4, this.sfxGain, t);
+        this._playTone(540, 'triangle', 0.14, 0.35, this.sfxGain, t + 0.04);
+        break;
+      case 'dominoFlip': {
+        const scale = [392, 440, 523.25, 587.33, 659.25, 783.99, 880, 1046.5];
+        const freq = scale[Math.min(scale.length - 1, Math.max(0, arg))];
+        this._playTone(freq, 'triangle', 0.18, 0.45, this.sfxGain, t);
+        this._playTone(freq * 1.5, 'sine', 0.15, 0.25, this.sfxGain, t + 0.03);
+        break;
+      }
+      case 'routeBeam':
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) =>
+          this._playTone(f, 'sine', 0.24, 0.3, this.sfxGain, t + idx * 0.06)
+        );
+        break;
+      case 'shieldClang':
+        this._playTone(880, 'triangle', 0.22, 0.42, this.sfxGain, t);
+        this._playTone(1318.5, 'sine', 0.28, 0.3, this.sfxGain, t + 0.02);
+        break;
+      case 'inkBurst':
+        this._playTone(190, 'sawtooth', 0.22, 0.4, this.sfxGain, t);
+        this._playTone(115, 'square', 0.25, 0.3, this.sfxGain, t + 0.05);
+        break;
+      case 'targetPing':
+        this._playTone(987.77, 'sine', 0.12, 0.35, this.sfxGain, t);
+        this._playTone(1479.98, 'sine', 0.16, 0.28, this.sfxGain, t + 0.09);
+        break;
+      case 'quizCorrect':
+        this._playTone(523.25, 'triangle', 0.12, 0.4, this.sfxGain, t);
+        this._playTone(659.25, 'triangle', 0.12, 0.4, this.sfxGain, t + 0.08);
+        this._playTone(783.99, 'triangle', 0.22, 0.45, this.sfxGain, t + 0.16);
+        break;
+      case 'quizWrong':
+        this._playTone(240, 'sawtooth', 0.16, 0.35, this.sfxGain, t);
+        this._playTone(185, 'sawtooth', 0.24, 0.35, this.sfxGain, t + 0.12);
+        break;
+      case 'countdownTick':
+        this._playTone(720, 'square', 0.05, 0.22, this.sfxGain, t);
+        break;
+      case 'underdogCrate':
+        [392, 493.88, 587.33, 783.99].forEach((f, idx) =>
+          this._playTone(f, 'triangle', 0.2, 0.38, this.sfxGain, t + idx * 0.07)
+        );
+        break;
+    }
+  }
+}
+
+
+const TEAMS_META = [
+  { id: 'coral',   name: '코랄 파이어',   top: '#FB7185', main: '#F43F5E', side: '#9F1239', grad: 'linear-gradient(135deg,#F43F5E,#BE123C)', text: '#FFFFFF', svg: 'team-coral.svg' },
+  { id: 'cobalt',  name: '코발트 웨이브', top: '#60A5FA', main: '#2563EB', side: '#1E3A8A', grad: 'linear-gradient(135deg,#3B82F6,#1D4ED8)', text: '#FFFFFF', svg: 'team-cobalt.svg' },
+  { id: 'gold',    name: '선샤인 골드',   top: '#FCD34D', main: '#F59E0B', side: '#92400E', grad: 'linear-gradient(135deg,#FCD34D,#F59E0B)', text: '#1E293B', svg: 'team-gold.svg' },
+  { id: 'emerald', name: '에메랄드 리프', top: '#34D399', main: '#10B981', side: '#065F46', grad: 'linear-gradient(135deg,#34D399,#059669)', text: '#0F172A', svg: 'team-emerald.svg' },
+  { id: 'violet',  name: '바이올렛 스타', top: '#A78BFA', main: '#7C3AED', side: '#4C1D95', grad: 'linear-gradient(135deg,#8B5CF6,#6D28D9)', text: '#FFFFFF', svg: 'team-violet.svg' },
+];
+
+const TERRAIN_INFO = {
+  MEADOW:   { label: '초원', pts: 10, svg: 'terrain-meadow.svg' },
+  CRYSTAL:  { label: '크리스탈', pts: 25, svg: 'terrain-crystal.svg' },
+  LANDMARK: { label: '랜드마크', pts: 20, svg: 'terrain-landmark.svg' },
+  CAPITAL:  { label: '황금 수도', pts: 40, feverPts: 80, svg: 'terrain-capital.svg' },
+  BASE:     { label: '팀 본부', pts: 10, svg: 'terrain-base.svg' },
+};
+
+const ACTIONS = [
+  { id: 'CAPTURE', label: '점령 (0)', svg: 'action-capture.svg' },
+  { id: 'SHIELD',  label: '방어 코팅 (15)', svg: 'action-shield.svg' },
+  { id: 'INK_TRAP',label: '먹물 함정 (15)', svg: 'action-ink-trap.svg' },
+  { id: 'EXPRESS', label: '급행 점프', svg: 'action-express.svg' },
+  { id: 'PING',    label: '표적 핑', svg: 'icon-target-ping.svg' },
+  { id: 'BOMB',    label: '물감 폭탄', svg: 'action-paint-bomb.svg' },
+];
+
+const HEX_DIRS = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
+const audio = new AtlasAudioEngine();
+
+let state = {
+  studentCount: 16,
+  round: 1,
+  fever: false,
+  selectedTeamId: 'coral',
+  selectedAction: 'CAPTURE',
+  tiles: new Map(),
+  teams: [],
+  encircleBonuses: {},
+  anchorKey: null,
+  pingKey: null,
+  crystalOffset: 0,
+  logs: [],
+};
+
+function hexKey(q, r) { return `${q},${r}`; }
+function hexDist(a, b) {
+  return Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs((-a.q - a.r) - (-b.q - b.r)));
+}
+function hexToPixel(q, r, size) {
+  const x = size * (Math.sqrt(3) * q + (Math.sqrt(3) / 2) * r);
+  return [x, size * 1.5 * BOARD_TILT * r];
+}
+function hexPoints(cx, cy, size) {
+  return pointsText(hexVertices(cx, cy, size));
+}
+
+function initBoard(studentCount) {
+  draftKey = null; zoomed = false;
+  document.getElementById('hud-summary').textContent = '첫 출격을 준비하세요';
+  state.studentCount = studentCount;
+  const teamCount = studentCount <= 11 ? 3 : studentCount <= 19 ? 4 : 5;
+  const R = studentCount <= 19 ? 3 : 4;
+  const lmCount = teamCount + 1;
+  const crCount = teamCount;
+
+  state.teams = TEAMS_META.slice(0, teamCount);
+  state.selectedTeamId = state.teams[0].id;
+  state.tiles = new Map();
+  state.encircleBonuses = {};
+  state.teams.forEach(t => state.encircleBonuses[t.id] = 0);
+  state.anchorKey = null;
+  state.flippedKeys = new Set();
+  state.pingKey = null;
+  state.logs = [];
+
+  for (let q = -R; q <= R; q++) {
+    const r1 = Math.max(-R, -q - R), r2 = Math.min(R, -q + R);
+    for (let r = r1; r <= r2; r++) {
+      const dist = hexDist({q:0,r:0}, {q,r});
+      if (R === 4 && dist === 4 && ((Math.abs(q)===2 && Math.abs(r)===2) || (Math.abs(q)===1 && Math.abs(r)===3) || (Math.abs(q)===3 && Math.abs(r)===1))) continue;
+      const key = hexKey(q, r);
+      const label = `${String.fromCharCode(65 + r + R)}${q + R + 1}`;
+      state.tiles.set(key, { key, q, r, label, terrain: 'MEADOW', ownerTeamId: null, isBase: false, shield: false, inkTrap: false });
+    }
+  }
+  state.tiles.get('0,0').terrain = 'CAPITAL';
+
+  const outer = [...state.tiles.values()].filter(t => hexDist({q:0,r:0}, t) === R)
+    .sort((a,b) => Math.atan2(a.r + a.q*0.5, a.q) - Math.atan2(b.r + b.q*0.5, b.q));
+  for (let i = 0; i < teamCount; i++) {
+    const t = outer[Math.floor((i * outer.length) / teamCount)];
+    t.terrain = 'BASE'; t.ownerTeamId = state.teams[i].id; t.isBase = true;
+  }
+
+  const ring2 = [...state.tiles.values()].filter(t => hexDist({q:0,r:0}, t) === 2 && !t.isBase)
+    .sort((a,b) => Math.atan2(a.r + a.q*0.5, a.q) - Math.atan2(b.r + b.q*0.5, b.q));
+  for (let i = 0; i < lmCount && ring2.length; i++) ring2[Math.floor((i * ring2.length) / lmCount)].terrain = 'LANDMARK';
+
+  const ring1 = [...state.tiles.values()].filter(t => hexDist({q:0,r:0}, t) === 1)
+    .sort((a,b) => Math.atan2(a.r + a.q*0.5, a.q) - Math.atan2(b.r + b.q*0.5, b.q));
+  for (let i = 0; i < crCount && ring1.length; i++) ring1[Math.floor((i * ring1.length) / crCount)].terrain = 'CRYSTAL';
+
+  addLog(`보드 초기화: ${teamCount}팀 (반경 ${R}, 육지 ${state.tiles.size}칸)`);
+  renderAll();
+}
+
+function addLog(msg) {
+  state.logs.unshift(`[R${state.round}] ${msg}`);
+  if (state.logs.length > 25) state.logs.pop();
+}
+
+function getLegalTargets(teamId, express) {
+  const owned = [...state.tiles.values()].filter(t => t.ownerTeamId === teamId);
+  const maxD = express ? 2 : 1;
+  const set = new Set();
+  for (const s of owned) {
+    for (const c of state.tiles.values()) {
+      if (c.ownerTeamId === teamId || c.isBase) continue;
+      const d = hexDist(s, c);
+      if (d >= 1 && d <= maxD) set.add(c.key);
+    }
+  }
+  return set;
+}
+
+function checkEncirclement(teamId, anchorKey) {
+  const visited = new Set();
+  let flippedAll = [];
+  for (const start of state.tiles.values()) {
+    if (start.ownerTeamId === teamId || visited.has(start.key)) continue;
+    const queue = [start], comp = [], friendly = new Set();
+    let touchesBase = false;
+    visited.add(start.key);
+    while (queue.length) {
+      const cur = queue.shift();
+      comp.push(cur);
+      if (cur.isBase) touchesBase = true;
+      for (const [dq, dr] of HEX_DIRS) {
+        const nb = state.tiles.get(hexKey(cur.q + dq, cur.r + dr));
+        if (!nb) continue;
+        if (nb.ownerTeamId === teamId) friendly.add(nb.key);
+        else if (!visited.has(nb.key)) { visited.add(nb.key); queue.push(nb); }
+      }
+    }
+    if (!touchesBase && comp.length >= 1 && comp.length <= 4 && friendly.size >= 2) {
+      comp.forEach(t => { t.ownerTeamId = teamId; flippedAll.push(t); });
+    }
+  }
+  state.flippedKeys = new Set(flippedAll.map(tile => tile.key));
+  if (flippedAll.length > 0) {
+    const bonus = flippedAll.length * 10;
+    state.encircleBonuses[teamId] = (state.encircleBonuses[teamId] || 0) + bonus;
+    state.anchorKey = anchorKey;
+    const label = state.tiles.get(anchorKey)?.label || anchorKey;
+    const summary = `${label} 점령 → ${flippedAll.length}칸 포위 → 포위 +${bonus}점`;
+    document.getElementById('hud-summary').textContent = summary;
+    addLog(`🔥 포위 반전! ${summary}`);
+    flippedAll.forEach((_, idx) => setTimeout(() => audio.playSfx('dominoFlip', idx), idx * 95));
+  }
+}
+
+function calcRouteInfo(teamId) {
+  const visited = new Set();
+  const segments = [];
+  let bonus = 0;
+  for (const start of state.tiles.values()) {
+    if (start.ownerTeamId !== teamId || visited.has(start.key)) continue;
+    const q = [start], lms = [];
+    visited.add(start.key);
+    while (q.length) {
+      const cur = q.shift();
+      if (cur.terrain === 'LANDMARK') lms.push(cur);
+      for (const [dq, dr] of HEX_DIRS) {
+        const nb = state.tiles.get(hexKey(cur.q + dq, cur.r + dr));
+        if (nb && nb.ownerTeamId === teamId && !visited.has(nb.key)) { visited.add(nb.key); q.push(nb); }
+      }
+    }
+    if (lms.length >= 2) {
+      const base = lms.length === 2 ? 15 : lms.length === 3 ? 30 : 50;
+      bonus += state.fever ? base * 2 : base;
+      for (let i = 0; i < lms.length - 1; i++) segments.push([lms[i], lms[i+1]]);
+    }
+  }
+  return { bonus, segments };
+}
+
+function calcScore(teamId) {
+  let tilePts = 0;
+  for (const t of state.tiles.values()) {
+    if (t.ownerTeamId !== teamId) continue;
+    const info = TERRAIN_INFO[t.terrain];
+    tilePts += (t.terrain === 'CAPITAL' && state.fever) ? info.feverPts : info.pts;
+  }
+  const route = calcRouteInfo(teamId);
+  const enc = state.encircleBonuses[teamId] || 0;
+  return { tilePts, routeBonus: route.bonus, encBonus: enc, total: tilePts + route.bonus + enc, segments: route.segments };
+}
+
+function handleTileClick(key) {
+  const tile = state.tiles.get(key);
+  if (!tile) return;
+  const teamId = state.selectedTeamId;
+  const team = state.teams.find(t => t.id === teamId);
+  const act = state.selectedAction;
+
+  if (act === 'PING') {
+    state.pingKey = key;
+    audio.playSfx('targetPing');
+    addLog(`🎯 ${team.name} 표적 지정: ${tile.label}`);
+    renderAll();
+    return;
+  }
+  if (act === 'SHIELD') {
+    if (tile.ownerTeamId !== teamId || tile.isBase || tile.shield || tile.inkTrap) {
+      audio.playSfx('quizWrong');
+      addLog(`⚠️ 방어 코팅은 본부 제외 아군 빈 타일에만 설치 가능합니다.`);
+      renderSidebar();
+      return;
+    }
+    tile.shield = true;
+    audio.playSfx('shieldClang');
+    addLog(`🛡️ ${team.name} ${tile.label} 방어 코팅 설치 (-15 물감)`);
+    renderAll();
+    return;
+  }
+  if (act === 'INK_TRAP') {
+    if (tile.isBase || tile.shield || tile.inkTrap || (tile.ownerTeamId && tile.ownerTeamId !== teamId)) {
+      audio.playSfx('quizWrong');
+      addLog(`⚠️ 먹물 함정은 아군 또는 인접 중립 타일에만 설치 가능합니다.`);
+      return;
+    }
+    tile.inkTrap = true;
+    tile.trapOwner = teamId;
+    audio.playSfx('inkBurst');
+    addLog(`🦑 ${team.name} ${tile.label} 먹물 함정 설치 (-15 물감)`);
+    renderAll();
+    return;
+  }
+
+  const legal = getLegalTargets(teamId, act === 'EXPRESS' || act === 'BOMB');
+  if (!legal.has(key)) {
+    audio.playSfx('quizWrong');
+    addLog(`⚠️ ${tile.label}은(는) 연결 확장 범위 밖이거나 상대 본부입니다.`);
+    return;
+  }
+  if (tile.shield && tile.ownerTeamId !== teamId) {
+    tile.shield = false;
+    audio.playSfx('shieldClang');
+    addLog(`🛡️ ${tile.label} 방어 코팅 발동! ${team.name} 공격 차단`);
+    renderAll();
+    return;
+  }
+  if (tile.inkTrap && tile.trapOwner !== teamId) {
+    tile.inkTrap = false;
+    audio.playSfx('inkBurst');
+    addLog(`💥 ${tile.label} 먹물 함정 발동! ${team.name} 물감 50% 증발`);
+    renderAll();
+    return;
+  }
+
+  const prevRoute = calcRouteInfo(teamId).bonus;
+  tile.ownerTeamId = teamId;
+  state.anchorKey = key;
+  audio.playSfx('paintSplash');
+  document.getElementById('hud-summary').textContent = `${team.name} — ${tile.label} (${TERRAIN_INFO[tile.terrain].label}) 점령`;
+  addLog(`🎨 ${team.name} ${tile.label} 점령`);
+  checkEncirclement(teamId, key);
+  const nextRoute = calcRouteInfo(teamId).bonus;
+  if (nextRoute > prevRoute) {
+    audio.playSfx('routeBeam');
+    addLog(`⚡ ${team.name} 랜드마크 노선 발광! (+${nextRoute}점)`);
+  }
+  renderAll();
+}
+
+function renderBoard() {
+  const svg = document.getElementById('hex-svg');
+  document.getElementById('flip-legend').hidden = !state.flippedKeys.size;
+  const closeUp = screenMode === 'student' && zoomed;
+  const centre = state.tiles.get(draftKey || '0,0');
+  const R = state.studentCount <= 19 ? 3 : 4;
+  const size = R === 3 ? 34 : 26.5;
+  const [focusX,focusY] = hexToPixel(centre.q,centre.r,size);
+  svg.setAttribute('viewBox', closeUp ? [focusX-126,focusY-94,252,188].join(' ') : '-231 -163 462 348');
+  document.getElementById('zoom-map').textContent = closeUp ? '전체 지도' : draftKey ? '선택 타일 확대' : '중앙 확대';
+  const legal = getLegalTargets(state.selectedTeamId, state.selectedAction === 'EXPRESS' || state.selectedAction === 'BOMB');
+  const sortedTiles = [...state.tiles.values()].sort((a, b) => a.r - b.r || a.q - b.q);
+  let faces = '', pieces = '', outlines = '', marks = '';
+  for (const tile of sortedTiles) {
+    const [cx, cy] = hexToPixel(tile.q, tile.r, size);
+    const owner = state.teams.find(t => t.id === tile.ownerTeamId);
+    const label = tile.label + ' · ' + TERRAIN_INFO[tile.terrain].label + ' · ' + (owner?.name || '중립');
+    const anchor = state.anchorKey === tile.key;
+    const selected = screenMode === 'student' && tile.key === draftKey;
+    const ping = state.pingKey === tile.key;
+    const outline = hexPoints(cx,cy,size-2);
+    faces += `<g class="hex-tile-group" data-key="${tile.key}" aria-label="${label}"><title>${label}</title>
+      ${renderTileFace(tile, cx, cy, size, owner)}</g>`;
+    pieces += renderMiniature(tile,cx,cy,size,owner);
+    if (legal.has(tile.key) && screenMode === 'student' && ['CAPTURE','EXPRESS','BOMB'].includes(state.selectedAction)) {
+      outlines += `<polygon points="${hexPoints(cx,cy,size-4)}" class="legal-outline"/>`;
+    }
+    if (anchor || selected || ping) {
+      outlines += `<polygon points="${outline}" class="${selected ? 'selected-outline' : ping ? 'ping-outline' : 'anchor-outline'}"/>`;
+    }
+    if (tile.shield || (tile.inkTrap && screenMode === 'student' && tile.trapOwner === state.selectedTeamId)) {
+      const icon = tile.shield ? 'action-shield' : 'action-ink-trap';
+      marks += `<circle cx="${cx+size*.5}" cy="${cy-size*.32}" r="${size*.19}" fill="#fff3da"/>
+        <image href="assets/svg/${icon}.svg" x="${cx+size*.33}" y="${cy-size*.49}" width="${size*.34}" height="${size*.34}"/>`;
+    }
+    const changed = state.flippedKeys.has(tile.key);
+    if (changed) marks += `<path d="M${cx-size*.38-3},${cy+size*.41} l3,-3 3,3 -3,3Z" fill="#fff1ad" stroke="#64451a" stroke-width="1"/>`;
+    const fixed = anchor || selected || ping;
+    marks += `<g class="tile-label ${fixed ? 'fixed' : ''}" data-label-key="${tile.key}" transform="translate(${cx},${cy+size*.53})">
+      <rect x="-8" y="-4.5" width="16" height="9.5" rx="2.5"/><text text-anchor="middle" y="2.5">${tile.label}</text></g>`;
+  }
+  // Layer 3: Luminous Landmark Route Beams
+  let beamLayer = '';
+  for (const team of state.teams) {
+    const sc = calcScore(team.id);
+    for (const [a, b] of sc.segments) {
+      const [x1, y1] = hexToPixel(a.q, a.r, size);
+      const [x2, y2] = hexToPixel(b.q, b.r, size);
+      beamLayer += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#FEF08A" stroke-width="6" stroke-linecap="round" opacity="0.32" pointer-events="none"/>`;
+      beamLayer += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" opacity="0.92" class="route-beam" pointer-events="none"/>`;
+    }
+  }
+
+  svg.innerHTML = boardArtDefs() + renderShore(state.tiles,size) + faces +
+    `<g pointer-events="none">${beamLayer}${outlines}${pieces}${marks}</g>`;
+  svg.querySelectorAll('.hex-tile-group').forEach(el => {
+    const label = svg.querySelector(`[data-label-key="${el.dataset.key}"]`);
+    for (const [enter,leave] of [['pointerenter','pointerleave'],['focus','blur']]) {
+      el.addEventListener(enter, () => label.classList.add('inspect'));
+      el.addEventListener(leave, () => label.classList.remove('inspect'));
+    }
+    if (screenMode !== 'student') return;
+    const tile = state.tiles.get(el.dataset.key);
+    el.setAttribute('aria-pressed',String(el.dataset.key === draftKey));
+    el.setAttribute('role','button');
+    el.setAttribute('tabindex','0');
+
+    function selectTile() {
+      draftKey = tile.key;
+      renderAll();
+      document.getElementById('order').focus({preventScroll:true});
+    }
+    el.addEventListener('click',selectTile);
+    el.addEventListener('keydown',event => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectTile(); }
+    });
+  });
+}
+
+function renderSidebar() {
+  document.getElementById('hud-round').textContent = `라운드 ${state.round}/5 · ${state.teams.length}팀 (${state.studentCount}명)`;
+  const list = document.getElementById('team-list');
+  list.innerHTML = state.teams.map(t => {
+    const sc = calcScore(t.id);
+    const sel = t.id === state.selectedTeamId ? 'selected' : '';
+    return `<button type="button" class="team-row ${sel}" data-team="${t.id}" style="--team:${t.main}" ${screenMode === 'teacher' ? 'disabled' : ''}>
+      <div class="team-left"><span class="team-icon">${assetIcon(t.svg)}</span><span>${t.name}</span></div>
+      <b class="score-total">${sc.total}<span>점</span></b><small class="score-detail">영토 ${sc.tilePts} · 노선 ${sc.routeBonus} · 포위 ${sc.encBonus}</small>
+    </button>`;
+  }).join('');
+  list.querySelectorAll('.team-row').forEach(el => {
+    el.addEventListener('click', () => { state.selectedTeamId = el.dataset.team; draftKey = null; renderAll(); });
+  });
+
+  const curTeam = state.teams.find(t => t.id === state.selectedTeamId);
+  document.getElementById('selected-team-tag').textContent = curTeam ? curTeam.name : '';
+
+  const selection = state.tiles.get(draftKey);
+  const teamStage = document.getElementById('team-stage');
+  teamStage.textContent = selection ? selection.label + ' · ' + TERRAIN_INFO[selection.terrain].label : '지도에서 타일을 선택하세요';
+  const order = document.getElementById('order');
+  const canSubmit = selection && (state.selectedAction === 'PING' ||
+    (state.selectedAction === 'SHIELD' ? selection.ownerTeamId === curTeam.id && !selection.isBase && !selection.shield && !selection.inkTrap :
+     state.selectedAction === 'INK_TRAP' ? !selection.isBase && !selection.shield && !selection.inkTrap &&
+       (selection.ownerTeamId === curTeam.id || !selection.ownerTeamId && getLegalTargets(curTeam.id,false).has(selection.key)) :
+     getLegalTargets(curTeam.id,['EXPRESS','BOMB'].includes(state.selectedAction)).has(selection.key)));
+  order.disabled = !canSubmit;
+  order.textContent = selection && !canSubmit ? '이 타일에는 적용할 수 없어요' : selection ? selection.label + ' · ' + ACTIONS.find(a => a.id === state.selectedAction).label.split(' (')[0] + ' 확정' : '타일을 선택하세요';
+  const actGrid = document.getElementById('action-grid');
+  function actionButton(a) { return `
+    <button class="action-btn ${state.selectedAction === a.id ? 'active' : ''}" data-act="${a.id}">
+      ${assetIcon(a.svg)}
+      <span>${a.label}</span>
+    </button>
+  `; }
+  actGrid.innerHTML = ACTIONS.slice(0,3).map(actionButton).join('');
+  document.getElementById('special-grid').innerHTML = ACTIONS.slice(3).map(actionButton).join('');
+  document.querySelectorAll('.action-btn').forEach(el => {
+    el.addEventListener('click', () => { state.selectedAction = el.dataset.act; renderAll(); });
+  });
+
+  document.getElementById('event-log').innerHTML = state.logs.filter(l => screenMode === "student" || !l.includes("먹물 함정 설치")).map(l => `<div class="log-item">${l}</div>`).join('');
+}
+
+function renderAll() {
+  document.body.dataset.screen = screenMode;
+  document.querySelectorAll('button[data-screen]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.screen === screenMode)));
+  renderBoard();
+  renderSidebar();
+}
+
+// --- Tabs & Controls ---
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+  });
+});
+
+document.getElementById('sel-scale').addEventListener('change', (e) => initBoard(Number(e.target.value)));
+document.getElementById('btn-reset').addEventListener('click', () => initBoard(state.studentCount));
+document.getElementById('btn-fever').addEventListener('click', (e) => {
+  state.fever = !state.fever;
+  state.round = state.fever ? 5 : 1;
+  e.target.textContent = state.fever ? '🔥 5R 피버: ON (수도80/노선2배)' : '🔥 5R 피버: OFF';
+  if (audio.isPlaying) audio.setMode(state.fever ? 'FEVER_5R' : 'LOBBY');
+  addLog(state.fever ? '🔥 5R 피버 모드 ON! 황금 수도 80점 · 노선 2배' : '표준 1R~4R 모드로 전환');
+  renderAll();
+});
+
+document.getElementById('btn-sim-encircle').addEventListener('click', () => {
+  const teamId = state.selectedTeamId;
+  const ring1 = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
+  ring1.forEach(([q,r]) => { const t = state.tiles.get(hexKey(q,r)); if (t) t.ownerTeamId = teamId; });
+  state.tiles.get('0,0').ownerTeamId = null;
+  checkEncirclement(teamId, '1,0');
+  renderAll();
+});
+
+document.getElementById('btn-sim-crystal').addEventListener('click', () => {
+  const k = 4, base = Math.floor(30 / k), rem = 30 % k;
+  const shares = Array.from({length: k}, (_, i) => base + (i < rem ? 1 : 0));
+  const rotated = shares.map((_, i) => shares[(i - state.crystalOffset + k) % k]);
+  state.crystalOffset = (state.crystalOffset + rem) % k;
+  audio.playSfx('underdogCrate');
+  addLog(`💎 크리스탈 +30 순환 정수 분할 (4인 팀): [${rotated.join(', ')}] (이월 30캡 선적용)`);
+  renderSidebar();
+});
+
+// --- Audio Controls ---
+const bgmBtn = document.getElementById('btn-bgm-toggle');
+bgmBtn.addEventListener('click', () => {
+  if (audio.isPlaying) {
+    audio.stopBgm();
+    bgmBtn.textContent = `▶ BGM 재생 (${audio.mode})`;
+  } else {
+    audio.startBgm(audio.mode);
+    bgmBtn.textContent = `⏹ BGM 정지 (${audio.mode})`;
+  }
+});
+document.getElementById('btn-mute').addEventListener('click', (e) => {
+  const m = audio.toggleMute();
+  e.target.textContent = m ? '🔇 음소거됨' : '🔊 음소거';
+});
+
+const BGM_LIST = [
+  ['LOBBY', 'LOBBY (112 BPM)', '경쾌한 마림바 모험 그루브'],
+  ['QUIZ', 'QUIZ CHARGE (126 BPM)', '집중력 높이는 퀴즈 신스'],
+  ['STRATEGY', 'STRATEGY (104 BPM)', '긴장감 있는 심리전 피치카토'],
+  ['REVEAL', 'CONFLICT REVEAL (136 BPM)', '박진감 넘치는 충돌 리빌'],
+  ['FEVER_5R', '5R FEVER (148 BPM)', '최종 라운드 더블타임 클라이맥스'],
+  ['VICTORY', 'VICTORY (120 BPM)', '우승 세리머니 팡파르'],
+];
+document.getElementById('bgm-buttons').innerHTML = BGM_LIST.map(([id, title, desc]) => `
+  <button class="btn btn-ivory bgm-pick" data-mode="${id}" style="text-align:left; padding:11px 13px;">
+    <div style="font-size:12.5px; color:#1E293B;">${title}</div>
+    <div style="font-size:11px; color:#64748B; font-weight:500; margin-top:3px;">${desc}</div>
+  </button>
+`).join('');
+document.querySelectorAll('.bgm-pick').forEach(b => {
+  b.addEventListener('click', () => {
+    audio.startBgm(b.dataset.mode);
+    bgmBtn.textContent = `⏹ BGM 정지 (${b.dataset.mode})`;
+  });
+});
+
+const SFX_LIST = [
+  ['paintSplash', '🎨 물감 스플래시'],
+  ['dominoFlip', '🁢 포위 도미노 반전'],
+  ['routeBeam', '⚡ 랜드마크 노선 빔'],
+  ['shieldClang', '🛡️ 방어 코팅 차단'],
+  ['inkBurst', '🦑 먹물 함정 폭발'],
+  ['targetPing', '🎯 표적 지정 핑'],
+  ['quizCorrect', '✅ 퀴즈 정답'],
+  ['quizWrong', '❌ 퀴즈 오답'],
+  ['countdownTick', '⏱️ 카운트다운 틱'],
+  ['underdogCrate', '🎁 언더독 보급 상자'],
+];
+document.getElementById('sfx-buttons').innerHTML = SFX_LIST.map(([id, label]) => `
+  <button class="btn btn-dark sfx-pick" data-sfx="${id}">${label}</button>
+`).join('');
+let dominoCounter = 0;
+document.querySelectorAll('.sfx-pick').forEach(b => {
+  b.addEventListener('click', () => {
+    if (b.dataset.sfx === 'dominoFlip') audio.playSfx('dominoFlip', dominoCounter++ % 8);
+    else audio.playSfx(b.dataset.sfx);
+  });
+});
+
+// Brand icon & SVG Gallery
+document.getElementById('brand-icon').innerHTML = '<img src="assets/pieces/capital.webp" alt="">';
+const assetLabels = {
+  "icon-target-ping.svg": "표적 지정",
+  "team-gold.svg": "태양",
+  "action-ink-trap.svg": "먹물 함정",
+  "terrain-meadow.svg": "초원 지형",
+  "terrain-fog-ruins.svg": "안개 유적 지형",
+  "terrain-harbor.svg": "항구 지형",
+  "terrain-base.svg": "팀 본부 타일",
+  "team-emerald.svg": "나뭇잎",
+  "action-shield.svg": "방어 코팅",
+  "team-cobalt.svg": "파도",
+  "terrain-capital.svg": "황금 수도 지형",
+  "terrain-landmark.svg": "고대 랜드마크 지형",
+  "team-coral.svg": "불꽃",
+  "terrain-crystal.svg": "크리스탈 산맥 지형",
+  "action-paint-bomb.svg": "물감 폭탄",
+  "action-capture.svg": "점령",
+  "team-violet.svg": "별",
+  "action-express.svg": "급행 점프"
+};
+document.getElementById('svg-gallery').innerHTML = SVG_NAMES.map(name => `
+  <div class="asset-tile">
+    <div class="asset-preview">${assetIcon(name)}</div>
+    <div style="font-size:11.8px; font-weight:700; color:#334155;">${assetLabels[name]}</div>
+  </div>
+`).join('');
+
+document.getElementById('piece-gallery').innerHTML = Object.entries(pieceNames).map(([name,label]) =>
+  `<figure class="piece"><img src="assets/pieces/${name}.webp" alt=""><figcaption>${label}</figcaption></figure>`).join('');
+document.querySelectorAll('button[data-screen]').forEach(b => b.addEventListener('click', () => {
+  screenMode = b.dataset.screen; draftKey = null; renderAll();
+}));
+document.getElementById('order').addEventListener('click', () => {
+  if (draftKey === null) return;
+  const key = draftKey; draftKey = null; handleTileClick(key); renderAll();
+});
+document.getElementById('coords').addEventListener('click', event => {
+  const visible = document.getElementById('hex-svg').classList.toggle('all-labels');
+  event.currentTarget.setAttribute('aria-pressed', String(visible));
+});
+document.getElementById('zoom-map').addEventListener('click', () => { zoomed = !zoomed; renderBoard(); });
+function referenceScene() {
+  initBoard(16);
+  document.getElementById('sel-scale').value = '16';
+  state.round = 3; state.fever = false;
+  document.getElementById('btn-fever').textContent = '5R 피버: OFF';
+  state.selectedTeamId = 'gold'; state.selectedAction = 'CAPTURE';
+  const pocket = new Set(['1,0','1,-1','2,-1']);
+  for (const tile of state.tiles.values()) {
+    if (tile.isBase || pocket.has(tile.key)) continue;
+    const bordersPocket = HEX_DIRS.some(([q,r]) => pocket.has(hexKey(tile.q+q,tile.r+r)));
+    if (bordersPocket) tile.ownerTeamId = 'gold';
+    else if (tile.q < 0 && tile.r <= 0) tile.ownerTeamId = 'coral';
+    else if (tile.r < 0) tile.ownerTeamId = 'cobalt';
+    else if (tile.r > 1) tile.ownerTeamId = 'emerald';
+  }
+  state.anchorKey = '0,0';
+  checkEncirclement('gold','0,0');
+  renderAll();
+}
+document.getElementById('reference-scene').addEventListener('click',referenceScene);
+referenceScene();
+</script>
+</body>
+</html>

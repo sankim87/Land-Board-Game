@@ -1,13 +1,16 @@
-import crypto from 'node:crypto';
-import type { WebSocket } from 'ws';
 import { runBotActionsForPhase, spawnBots } from '../games/junction/engine/bots.js';
 import { JunctionEngine } from '../games/junction/engine/junctionEngine.js';
 import type { BuildChoice, OfferType, PairingMode } from '../games/junction/shared/types.js';
 import { parseCsvText } from '../platform/csv/parser.js';
 import { SAMPLE_CSV_PACKS, getSamplePackQuestions } from '../platform/csv/samples.js';
 
+export interface RoomSocket {
+  readyState: number;
+  send(data: string): void;
+}
+
 export interface ClientSession {
-  ws: WebSocket;
+  ws: RoomSocket;
   roomCode: string;
   role: 'display' | 'teacher' | 'student';
   playerId?: string;
@@ -21,6 +24,12 @@ export interface RoomRecord {
   botActedPhaseKey: string | null;
 }
 
+function randomHex(byteLength: number): string {
+  const bytes = new Uint8Array(byteLength);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 function generateRoomCode(existing: Set<string>): string {
   for (let i = 0; i < 100; i += 1) {
     const code = String(100000 + Math.floor(Math.random() * 900000));
@@ -31,19 +40,25 @@ function generateRoomCode(existing: Set<string>): string {
 
 export class RoomManager {
   private rooms = new Map<string, RoomRecord>();
-  private tickInterval: NodeJS.Timeout | null = null;
+  private tickInterval: ReturnType<typeof setInterval> | null = null;
 
-  constructor() {
-    this.tickInterval = setInterval(() => this.tickAllRooms(), 1000);
+  constructor(enableTimer = true) {
+    if (enableTimer) {
+      this.tickInterval = setInterval(() => this.tickAllRooms(), 1000);
+    }
   }
 
   public destroy(): void {
     if (this.tickInterval) clearInterval(this.tickInterval);
+    this.tickInterval = null;
   }
 
-  public createRoom(): { roomCode: string; hostToken: string } {
-    const code = generateRoomCode(new Set(this.rooms.keys()));
-    const hostToken = crypto.randomBytes(12).toString('hex');
+  public createRoom(preferredCode?: string): { roomCode: string; hostToken: string } {
+    const code =
+      preferredCode && !this.rooms.has(preferredCode)
+        ? preferredCode
+        : generateRoomCode(new Set(this.rooms.keys()));
+    const hostToken = randomHex(12);
     const engine = new JunctionEngine(code, hostToken);
     this.rooms.set(code, {
       engine,
@@ -53,6 +68,22 @@ export class RoomManager {
       botActedPhaseKey: null,
     });
     return { roomCode: code, hostToken };
+  }
+
+  public adoptRoom(
+    engine: JunctionEngine,
+    botActedPhaseKey: string | null = null,
+    createdAt = Date.now(),
+  ): RoomRecord {
+    const record: RoomRecord = {
+      engine,
+      clients: new Set(),
+      createdAt,
+      lastActivityAt: Date.now(),
+      botActedPhaseKey,
+    };
+    this.rooms.set(engine.roomCode, record);
+    return record;
   }
 
   public getRoom(roomCode: string): RoomRecord | undefined {
@@ -78,6 +109,14 @@ export class RoomManager {
     if (!room) return;
     room.clients.add(session);
     room.lastActivityAt = Date.now();
+    if (session.role === 'student' && session.playerId) {
+      const p = room.engine.participants.get(session.playerId);
+      if (p && !p.connected) {
+        p.connected = true;
+        this.broadcastRoomState(room);
+        return;
+      }
+    }
     this.sendStateToClient(room, session);
   }
 
@@ -97,8 +136,8 @@ export class RoomManager {
     }
   }
 
-  private sendJson(ws: WebSocket, payload: unknown): void {
-    if (ws.readyState === ws.OPEN) {
+  private sendJson(ws: RoomSocket, payload: unknown): void {
+    if (ws.readyState === 1) {
       ws.send(JSON.stringify(payload));
     }
   }
@@ -151,6 +190,25 @@ export class RoomManager {
         room.botActedPhaseKey = phaseKey;
         runBotActionsForPhase(room.engine);
         this.broadcastRoomState(room);
+      }
+    }
+  }
+
+  /**
+   * Immediately catches up timers when a teacher browser tab returns from background throttling.
+   */
+  public tickNow(): void {
+    const now = Date.now();
+    for (const room of this.rooms.values()) {
+      if (room.engine.phase !== 'LOBBY' && room.engine.phase !== 'DEBRIEF') {
+        const res = room.engine.syncClockNow(now);
+        if (res.phaseChanged) {
+          room.botActedPhaseKey = null;
+        }
+        this.triggerBotsIfNeeded(room);
+        if (res.changed) {
+          this.broadcastRoomState(room);
+        }
       }
     }
   }

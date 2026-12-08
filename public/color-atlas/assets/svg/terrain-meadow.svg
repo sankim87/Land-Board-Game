@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="초원 지형">
+  <defs>
+    <radialGradient id="tm-shad" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0F172A" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tm-hill" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#A7F3D0"/>
+      <stop offset="45%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="tm-base" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#F5EFE4"/>
+      <stop offset="100%" stop-color="#D6C7AE"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="32" cy="53" rx="25" ry="7.5" fill="url(#tm-shad)"/>
+  <!-- Architectural cream stone terrace plinth (separates cleanly from Emerald tiles) -->
+  <path d="M11,47.5 C11,52.5 20.5,55.5 32,55.5 C43.5,55.5 53,52.5 53,47.5 L53,44.5 L11,44.5 Z" fill="url(#tm-base)"/>
+  <ellipse cx="32" cy="44.5" rx="21" ry="6.5" fill="#FAF8F4"/>
+  <!-- Soft sculpted meadow mound -->
+  <path d="M13,44.5 C16.5,35.5 25,34 33,37.5 C40.5,34.5 48,37 51,44.5 C45,48.2 19,48.2 13,44.5 Z" fill="url(#tm-hill)"/>
+  <!-- Cast tree shadows -->
+  <ellipse cx="26.5" cy="43.5" rx="6" ry="2.2" fill="#064E3B" opacity="0.25"/>
+  <ellipse cx="42.5" cy="44" rx="5" ry="1.8" fill="#064E3B" opacity="0.25"/>
+  <!-- Left faceted low-poly pine (lit left / shaded right) -->
+  <rect x="22" y="37" width="2.8" height="6.5" rx="1" fill="#78350F"/>
+  <polygon points="23.4,14 14.5,38 23.4,39.5" fill="#22C55E"/>
+  <polygon points="23.4,14 32.3,38 23.4,39.5" fill="#15803D"/>
+  <polygon points="23.4,14 17.5,28 23.4,29" fill="#86EFAC" opacity="0.5"/>
+  <!-- Right faceted low-poly pine -->
+  <rect x="38.6" y="38.5" width="2.6" height="5.5" rx="1" fill="#78350F"/>
+  <polygon points="39.9,20 32.5,39.5 39.9,40.8" fill="#34D399"/>
+  <polygon points="39.9,20 47.3,39.5 39.9,40.8" fill="#047857"/>
+  <!-- Warm wildflower accents -->
+  <circle cx="32" cy="43.2" r="2" fill="#FEF08A"/>
+  <circle cx="46.5" cy="43" r="1.5" fill="#FFFFFF"/>
+</svg>

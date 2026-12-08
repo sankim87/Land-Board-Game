@@ -5,7 +5,13 @@ import type {
   TeacherControlView,
 } from '../../games/junction/shared/types.js';
 import { soundEngine } from '../../platform/audio/soundEngine.js';
-import { isStaticModeEnabled, localRoomRuntime } from '../runtime/localRoomRuntime.js';
+import {
+  detectTransportMode,
+  getApiBase,
+  getWsUrl,
+  type TransportMode,
+} from '../../platform/transport/backendMode.js';
+import type { FirebaseHostSession } from '../../platform/transport/firebase/hostSession.js';
 
 export type AnyRoleView = PublicBoardView | StudentPrivateView | TeacherControlView;
 
@@ -22,8 +28,23 @@ export interface RoomConnectionState<T extends AnyRoleView> {
   connected: boolean;
   error: string | null;
   toast: string | null;
+  transportMode: TransportMode | null;
+  /** Firebase 모드에서 학생·전광판이 내려받았을 것으로 추정되는 누적 전송량 (바이트) */
+  usageBytes: number | null;
   send: (action: string, payload?: Record<string, unknown>) => void;
   clearToast: () => void;
+}
+
+function withComputedTimer<T extends AnyRoleView>(view: T, nextSec: number): T {
+  if (view.viewKind === 'public') {
+    if (view.timerRemainingSec === nextSec) return view;
+    return { ...view, timerRemainingSec: nextSec };
+  }
+  if (view.publicBoard.timerRemainingSec === nextSec) return view;
+  return {
+    ...view,
+    publicBoard: { ...view.publicBoard, timerRemainingSec: nextSec },
+  };
 }
 
 export function useRoomConnection<T extends AnyRoleView>(
@@ -33,8 +54,15 @@ export function useRoomConnection<T extends AnyRoleView>(
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [transportMode, setTransportMode] = useState<TransportMode | null>(null);
+  const [usageBytes, setUsageBytes] = useState<number | null>(null);
 
+  const modeRef = useRef<TransportMode | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const fbHostRef = useRef<FirebaseHostSession | null>(null);
+  const localSendRef = useRef<((action: string, payload: Record<string, unknown>) => void) | null>(
+    null,
+  );
   const toastTimerRef = useRef<number | null>(null);
   const prevPhaseRef = useRef<string | null>(null);
   const prevResolutionRoundRef = useRef<number | null>(null);
@@ -47,7 +75,10 @@ export function useRoomConnection<T extends AnyRoleView>(
 
   const clearToast = useCallback(() => setToast(null), []);
 
-  const applyViewAudioCue = useCallback((nextView: T) => {
+  const applyIncomingView = useCallback((nextView: T) => {
+    setView(nextView);
+    setError(null);
+
     const roleView = nextView as AnyRoleView;
     const pub: PublicBoardView =
       roleView.viewKind === 'public' ? roleView : roleView.publicBoard;
@@ -63,10 +94,7 @@ export function useRoomConnection<T extends AnyRoleView>(
     }
     prevPhaseRef.current = pub.phase;
 
-    if (
-      pub.lastResolution &&
-      prevResolutionRoundRef.current !== pub.lastResolution.round
-    ) {
+    if (pub.lastResolution && prevResolutionRoundRef.current !== pub.lastResolution.round) {
       prevResolutionRoundRef.current = pub.lastResolution.round;
       if (pub.lastResolution.newlySurroundedPlazas.length > 0) {
         setTimeout(() => soundEngine.playPlazaBloom(), 450);
@@ -85,155 +113,299 @@ export function useRoomConnection<T extends AnyRoleView>(
     }
   }, []);
 
-  const useLocalRuntime = Boolean(
-    params?.roomCode &&
-      (isStaticModeEnabled() || localRoomRuntime.hasLocalRoom(params.roomCode)),
+  const handleActionNotice = useCallback(
+    (ok: boolean, notice?: string, errMsg?: string) => {
+      if (ok && notice) {
+        showToast(notice);
+        if (notice.includes('예약 완료') || notice.includes('동의')) {
+          soundEngine.playAgree();
+        } else {
+          soundEngine.playClick();
+        }
+      } else if (!ok && errMsg) {
+        showToast(errMsg);
+        soundEngine.playWrong();
+      }
+    },
+    [showToast],
   );
+
+  // Firebase 모드(전광판·학생)에서 1초마다 DB 쓰기 없이 부드러운 로컬 카운트다운 유지
+  const currentPub: PublicBoardView | null = view
+    ? (() => {
+        const rv = view as AnyRoleView;
+        return rv.viewKind === 'public' ? rv : rv.publicBoard;
+      })()
+    : null;
+  const activeEndsAt = currentPub?.timerEndsAt ?? null;
+  const activePaused = currentPub?.paused ?? false;
+  const activePhase = currentPub?.phase ?? 'LOBBY';
+
+  useEffect(() => {
+    if (transportMode !== 'FIREBASE' || params?.role === 'teacher') return;
+    if (!activeEndsAt || activePaused || activePhase === 'LOBBY' || activePhase === 'DEBRIEF') {
+      return;
+    }
+    const syncTimer = () => {
+      const nextSec = Math.max(0, Math.ceil((activeEndsAt - Date.now()) / 1000));
+      setView((prev) => (prev ? withComputedTimer(prev, nextSec) : prev));
+    };
+    syncTimer();
+    const id = window.setInterval(syncTimer, 500);
+    return () => window.clearInterval(id);
+  }, [transportMode, params?.role, activeEndsAt, activePaused, activePhase]);
 
   useEffect(() => {
     if (!params?.roomCode) return;
 
     let cancelled = false;
+    let cleanupMode: (() => void) | null = null;
+
     setView(null);
     setError(null);
+    setConnected(false);
+    setUsageBytes(null);
+    prevPhaseRef.current = null;
+    prevResolutionRoundRef.current = null;
 
-    // -------------------- STATIC / IN-BROWSER LOCAL RUNTIME MODE --------------------
-    if (useLocalRuntime) {
-      const pullLocal = () => {
-        void localRoomRuntime
-          .getSnapshotOrRemote({
-            roomCode: params.roomCode,
-            role: params.role,
-            hostToken: params.hostToken,
-            playerId: params.playerId,
-            pin: params.pin,
-          })
-          .then((res) => {
-            if (cancelled) return;
-            if (res.ok && res.view) {
-              const next = res.view as T;
-              setView(next);
-              setConnected(true);
-              setError(null);
-              applyViewAudioCue(next);
-            } else if (res.error) {
-              setConnected(false);
-              setError(res.error);
-            }
-          });
-      };
-
-      pullLocal();
-      const unsub = localRoomRuntime.subscribe(params.roomCode, pullLocal);
-      return () => {
-        cancelled = true;
-        unsub();
-        if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-      };
-    }
-
-    // -------------------- REAL EXPRESS + WEBSOCKET BACKEND MODE --------------------
-    let retryTimer: number | null = null;
-    const qs = new URLSearchParams({
-      room: params.roomCode,
-      role: params.role,
-    });
-    if (params.hostToken) qs.set('hostToken', params.hostToken);
-    if (params.playerId) qs.set('playerId', params.playerId);
-    if (params.pin) qs.set('pin', params.pin);
-
-    let wsStartTimer: number | null = null;
-    const fetchSnapshot = () => {
-      fetch(`/api/rooms/${encodeURIComponent(params.roomCode)}/snapshot?${qs.toString()}`, {
-        cache: 'no-store',
-      })
-        .then((r) => r.json())
-        .then((data: { ok?: boolean; view?: T; error?: string }) => {
-          if (cancelled) return;
-          if (data.ok && data.view) {
-            setView(data.view);
-            setError(null);
-          } else if (data.error) {
-            setError(data.error);
-          }
-        })
-        .catch(() => {});
-    };
-
-    fetchSnapshot();
-
-    const pollTimer = window.setInterval(() => {
+    detectTransportMode().then(async (detected) => {
       if (cancelled) return;
-      if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-        fetchSnapshot();
-      }
-    }, 1200);
+      modeRef.current = detected;
+      setTransportMode(detected);
 
-    const connect = () => {
-      if (cancelled) return;
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${proto}//${window.location.host}/ws?${qs.toString()}`);
-      wsRef.current = ws;
+      // -------------------- MODE 1: FIREBASE REALTIME DATABASE --------------------
+      if (detected === 'FIREBASE') {
+        const offs: Array<() => void> = [];
+        cleanupMode = () => {
+          for (const off of offs) off();
+          fbHostRef.current = null;
+        };
 
-      ws.onopen = () => {
-        if (cancelled) return;
-        setConnected(true);
-        setError(null);
-      };
-
-      ws.onmessage = (ev) => {
-        if (cancelled) return;
         try {
-          const msg = JSON.parse(ev.data as string) as Record<string, unknown>;
-          if (msg.type === 'state' && msg.view) {
-            const nextView = msg.view as T;
-            setView(nextView);
-            applyViewAudioCue(nextView);
-          } else if (msg.type === 'action_result') {
-            if (msg.ok && typeof msg.notice === 'string' && msg.notice) {
-              showToast(msg.notice);
-              if (msg.notice.includes('예약 완료') || msg.notice.includes('동의')) {
-                soundEngine.playAgree();
-              } else {
-                soundEngine.playClick();
-              }
-            } else if (!msg.ok && typeof msg.error === 'string') {
-              showToast(msg.error);
-              soundEngine.playWrong();
+          const fb = await import('../../platform/transport/firebase/index.js');
+          if (cancelled) return;
+
+          if (params.role === 'teacher') {
+            if (!params.hostToken) {
+              setError('교사 인증 토큰이 없어요. 방을 다시 개설해 주세요.');
+              return;
             }
-          } else if (msg.type === 'error' && typeof msg.message === 'string') {
-            setError(msg.message);
-            showToast(msg.message);
+            const session = await fb.fbAcquireHost(params.roomCode, params.hostToken);
+            if (cancelled) {
+              fb.fbReleaseHost(params.roomCode);
+              return;
+            }
+            fbHostRef.current = session;
+            offs.push(() => fb.fbReleaseHost(params.roomCode));
+
+            offs.push(
+              session.subscribeHost((msg) => {
+                if (cancelled) return;
+                if (msg.type === 'state') {
+                  applyIncomingView(msg.view as unknown as T);
+                } else if (msg.type === 'action_result') {
+                  handleActionNotice(msg.ok, msg.notice, msg.error);
+                } else if (msg.type === 'error') {
+                  showToast(msg.message);
+                }
+              }),
+            );
+            offs.push(
+              session.watchConnection((ok) => {
+                if (!cancelled) setConnected(ok);
+              }),
+            );
+            setUsageBytes(session.getUsageBytes());
+            const usageTimer = window.setInterval(() => {
+              if (!cancelled) setUsageBytes(session.getUsageBytes());
+            }, 5000);
+            offs.push(() => window.clearInterval(usageTimer));
+
+            const onVisible = () => {
+              if (document.visibilityState === 'visible') session.tickNow();
+            };
+            const onHide = () => {
+              void session.flushNow();
+            };
+            document.addEventListener('visibilitychange', onVisible);
+            window.addEventListener('pagehide', onHide);
+            offs.push(() => document.removeEventListener('visibilitychange', onVisible));
+            offs.push(() => window.removeEventListener('pagehide', onHide));
+          } else if (params.role === 'display') {
+            const off = await fb.fbSubscribeDisplay(params.roomCode, {
+              onState: (pub) => {
+                if (cancelled || !pub) return;
+                applyIncomingView(pub as unknown as T);
+              },
+              onError: (message) => {
+                if (!cancelled) setError(message);
+              },
+              onConnection: (ok) => {
+                if (!cancelled) setConnected(ok);
+              },
+            });
+            if (cancelled) off();
+            else offs.push(off);
+          } else {
+            const off = await fb.fbSubscribePlayer(params.roomCode, {
+              onState: (studentView) => {
+                if (cancelled) return;
+                if (studentView) {
+                  applyIncomingView(studentView as unknown as T);
+                }
+              },
+              onToast: (ok, message) => {
+                if (!cancelled) {
+                  handleActionNotice(ok, ok ? message : undefined, ok ? undefined : message);
+                }
+              },
+              onConnection: (ok) => {
+                if (!cancelled) setConnected(ok);
+              },
+              onError: (message) => {
+                if (!cancelled) setError(message);
+              },
+            });
+            if (cancelled) off();
+            else offs.push(off);
           }
-        } catch {
-          // ignore malformed packet
+        } catch (err) {
+          if (!cancelled) {
+            const message = err instanceof Error ? err.message : 'Firebase 연결에 실패했어요.';
+            setError(message);
+            showToast(message);
+          }
         }
-      };
+        return;
+      }
 
-      ws.onclose = (ev) => {
+      // -------------------- MODE 2: LOCAL BROWSER ENGINE --------------------
+      if (detected === 'LOCAL') {
+        const local = await import('../../platform/transport/localHost.js');
         if (cancelled) return;
-        setConnected(false);
-        if (ev.code === 4004 || ev.code === 4001) {
-          setError(ev.reason || '연결이 종료되었어요.');
-          return;
-        }
-        retryTimer = window.setTimeout(connect, 1800);
-      };
-    };
+        const handle = local.localSubscribe(params, {
+          onPacket: (pkt) => {
+            if (cancelled) return;
+            if (pkt.type === 'state' && pkt.view) {
+              applyIncomingView(pkt.view as T);
+            } else if (pkt.type === 'action_result') {
+              handleActionNotice(Boolean(pkt.ok), pkt.notice, pkt.error);
+            } else if (pkt.type === 'error' && pkt.message) {
+              setError(pkt.message);
+              showToast(pkt.message);
+            }
+          },
+          onConnection: (ok) => {
+            if (!cancelled) setConnected(ok);
+          },
+        });
+        localSendRef.current = handle.send;
+        cleanupMode = () => {
+          localSendRef.current = null;
+          handle.close();
+        };
+        return;
+      }
 
-    wsStartTimer = window.setTimeout(connect, 250);
+      // -------------------- MODE 3: NODE WEBSOCKET + REST SERVER --------------------
+      let retryTimer: number | null = null;
+      let wsStartTimer: number | null = null;
+
+      const qs = new URLSearchParams({
+        room: params.roomCode,
+        role: params.role,
+      });
+      if (params.hostToken) qs.set('hostToken', params.hostToken);
+      if (params.playerId) qs.set('playerId', params.playerId);
+      if (params.pin) qs.set('pin', params.pin);
+
+      const apiBase = getApiBase();
+      const fetchSnapshot = () => {
+        fetch(`${apiBase}/api/rooms/${encodeURIComponent(params.roomCode)}/snapshot?${qs.toString()}`, {
+          cache: 'no-store',
+        })
+          .then((r) => r.json())
+          .then((data: { ok?: boolean; view?: T; error?: string }) => {
+            if (cancelled) return;
+            if (data.ok && data.view) {
+              applyIncomingView(data.view);
+            } else if (data.error) {
+              setError(data.error);
+            }
+          })
+          .catch(() => {});
+      };
+
+      fetchSnapshot();
+
+      const pollTimer = window.setInterval(() => {
+        if (cancelled) return;
+        if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+          fetchSnapshot();
+        }
+      }, 1200);
+
+      const connect = () => {
+        if (cancelled) return;
+        const ws = new WebSocket(getWsUrl(qs.toString()));
+        wsRef.current = ws;
+
+        ws.onopen = () => {
+          if (cancelled) return;
+          setConnected(true);
+          setError(null);
+        };
+
+        ws.onmessage = (ev) => {
+          if (cancelled) return;
+          try {
+            const msg = JSON.parse(ev.data as string) as Record<string, unknown>;
+            if (msg.type === 'state' && msg.view) {
+              applyIncomingView(msg.view as T);
+            } else if (msg.type === 'action_result') {
+              handleActionNotice(
+                Boolean(msg.ok),
+                typeof msg.notice === 'string' ? msg.notice : undefined,
+                typeof msg.error === 'string' ? msg.error : undefined,
+              );
+            } else if (msg.type === 'error' && typeof msg.message === 'string') {
+              setError(msg.message);
+              showToast(msg.message);
+            }
+          } catch {
+            // ignore malformed packet
+          }
+        };
+
+        ws.onclose = (ev) => {
+          if (cancelled) return;
+          setConnected(false);
+          if (ev.code === 4004 || ev.code === 4001) {
+            setError(ev.reason || '연결이 종료되었어요.');
+            return;
+          }
+          retryTimer = window.setTimeout(connect, 1800);
+        };
+      };
+
+      wsStartTimer = window.setTimeout(connect, 250);
+
+      cleanupMode = () => {
+        window.clearInterval(pollTimer);
+        if (wsStartTimer) window.clearTimeout(wsStartTimer);
+        if (retryTimer) window.clearTimeout(retryTimer);
+        const sock = wsRef.current;
+        wsRef.current = null;
+        if (sock && (sock.readyState === WebSocket.OPEN || sock.readyState === WebSocket.CONNECTING)) {
+          sock.close();
+        }
+      };
+    });
 
     return () => {
       cancelled = true;
-      window.clearInterval(pollTimer);
-      if (wsStartTimer) window.clearTimeout(wsStartTimer);
-      if (retryTimer) window.clearTimeout(retryTimer);
+      cleanupMode?.();
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-      const sock = wsRef.current;
-      wsRef.current = null;
-      if (sock && (sock.readyState === WebSocket.OPEN || sock.readyState === WebSocket.CONNECTING)) {
-        sock.close();
-      }
     };
   }, [
     params?.roomCode,
@@ -241,46 +413,36 @@ export function useRoomConnection<T extends AnyRoleView>(
     params?.hostToken,
     params?.playerId,
     params?.pin,
-    useLocalRuntime,
+    applyIncomingView,
+    handleActionNotice,
     showToast,
-    applyViewAudioCue,
   ]);
 
   const send = useCallback(
     (action: string, payload: Record<string, unknown> = {}) => {
       if (!params?.roomCode) return;
       const actionId = `${action}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const mode = modeRef.current;
 
-      if (useLocalRuntime) {
-        void localRoomRuntime
-          .dispatchActionOrRemote({
-            roomCode: params.roomCode,
-            role: params.role,
-            hostToken: params.hostToken,
-            playerId: params.playerId,
-            pin: params.pin,
-            action,
-            actionId,
-            payload,
-          })
-          .then((res) => {
-            if (res.view) {
-              const next = res.view as T;
-              setView(next);
-              applyViewAudioCue(next);
-            }
-            if (res.ok && res.notice) {
-              showToast(res.notice);
-              if (res.notice.includes('예약 완료') || res.notice.includes('동의')) {
-                soundEngine.playAgree();
-              } else {
-                soundEngine.playClick();
-              }
-            } else if (!res.ok && res.error) {
-              showToast(res.error);
+      if (mode === 'FIREBASE') {
+        if (params.role === 'teacher') {
+          fbHostRef.current?.sendTeacherCommand(action, { ...payload, actionId });
+          return;
+        }
+        if (params.role === 'student') {
+          import('../../platform/transport/firebase/index.js')
+            .then((fb) => fb.fbSendPlayerAction(params.roomCode, action, { ...payload, actionId }))
+            .catch((err: Error) => {
+              showToast(`전송 실패: ${err.message}`);
               soundEngine.playWrong();
-            }
-          });
+            });
+          return;
+        }
+        return;
+      }
+
+      if (mode === 'LOCAL') {
+        localSendRef.current?.(action, { ...payload, actionId });
         return;
       }
 
@@ -290,7 +452,8 @@ export function useRoomConnection<T extends AnyRoleView>(
         return;
       }
 
-      fetch(`/api/rooms/${encodeURIComponent(params.roomCode)}/action`, {
+      // Seamless HTTP fallback if WS is still handshaking -> zero dropped clicks!
+      fetch(`${getApiBase()}/api/rooms/${encodeURIComponent(params.roomCode)}/action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         cache: 'no-store',
@@ -306,14 +469,8 @@ export function useRoomConnection<T extends AnyRoleView>(
       })
         .then((r) => r.json())
         .then((res: { ok?: boolean; notice?: string; error?: string; view?: T }) => {
-          if (res.view) setView(res.view);
-          if (res.ok && res.notice) {
-            showToast(res.notice);
-            soundEngine.playClick();
-          } else if (!res.ok && res.error) {
-            showToast(res.error);
-            soundEngine.playWrong();
-          }
+          if (res.view) applyIncomingView(res.view);
+          handleActionNotice(Boolean(res.ok), res.notice, res.error);
         })
         .catch(() => {
           showToast('서버와 연결 중이에요. 잠시 후 다시 시도해 주세요.');
@@ -325,11 +482,11 @@ export function useRoomConnection<T extends AnyRoleView>(
       params?.hostToken,
       params?.playerId,
       params?.pin,
-      useLocalRuntime,
+      applyIncomingView,
+      handleActionNotice,
       showToast,
-      applyViewAudioCue,
     ],
   );
 
-  return { view, connected, error, toast, send, clearToast };
+  return { view, connected, error, toast, transportMode, usageBytes, send, clearToast };
 }

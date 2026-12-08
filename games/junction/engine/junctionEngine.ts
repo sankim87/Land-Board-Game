@@ -77,6 +77,38 @@ export interface EngineActionResult {
   duplicate?: boolean;
 }
 
+export interface JunctionEngineSnapshot {
+  roomCode: string;
+  hostToken: string;
+  phase: JunctionPhase;
+  isPractice: boolean;
+  round: number;
+  totalRounds: number;
+  timerRemainingSec: number;
+  phaseDurationSec: number;
+  timerEndsAt: number | null;
+  paused: boolean;
+  pairingMode: PairingMode;
+  csvPackName: string;
+  questions: CsvQuestion[];
+  map: JunctionMapState;
+  participants: Map<string, RoomParticipant>;
+  trains: Map<string, AuthoritativeTrain>;
+  playerToTrainId: Map<string, string>;
+  partnerTakeoverByTrain: Map<string, boolean>;
+  priorityOrder: string[];
+  offers: Map<string, PrivateOffer>;
+  publicPostings: Map<string, PublicPosting>;
+  lastResolution: PublicResolutionSummary | null;
+  adjustmentLogs: TeacherAdjustmentLog[];
+  roundTeacherDeltas: Map<string, { credit: number; score: number }>;
+  usedQuestionIdsByTrain: Map<string, Set<string>>;
+  questionStats: Map<string, { question: CsvQuestion; attempts: number; wrongCount: number }>;
+  processedActionIds: Set<string>;
+  lastResolvedRoundKey: string | null;
+  idCounter: number;
+}
+
 export class JunctionEngine {
   public readonly roomCode: string;
   public readonly hostToken: string;
@@ -87,6 +119,7 @@ export class JunctionEngine {
   public totalRounds = DEFAULT_TOTAL_ROUNDS;
   public timerRemainingSec = 0;
   public phaseDurationSec = 0;
+  public timerEndsAt: number | null = null;
   public paused = false;
 
   public pairingMode: PairingMode = 'auto';
@@ -371,6 +404,7 @@ export class JunctionEngine {
     this.isPractice = false;
     this.timerRemainingSec = 0;
     this.phaseDurationSec = 0;
+    this.timerEndsAt = null;
     this.paused = false;
     this.offers.clear();
     this.publicPostings.clear();
@@ -476,6 +510,8 @@ export class JunctionEngine {
     this.paused = false;
     this.phaseDurationSec = PHASE_DURATIONS_SEC[next];
     this.timerRemainingSec = this.phaseDurationSec;
+    this.timerEndsAt =
+      this.phaseDurationSec > 0 ? Date.now() + this.phaseDurationSec * 1000 : null;
   }
 
   public tickSecond(): { phaseChanged: boolean; newPhase: JunctionPhase } {
@@ -490,6 +526,31 @@ export class JunctionEngine {
       return { phaseChanged: true, newPhase: this.phase };
     }
     return { phaseChanged: false, newPhase: this.phase };
+  }
+
+  /**
+   * Catches up timerRemainingSec from wall-clock timerEndsAt when a teacher browser tab
+   * returns from background throttling.
+   */
+  public syncClockNow(nowMs = Date.now()): {
+    phaseChanged: boolean;
+    newPhase: JunctionPhase;
+    changed: boolean;
+  } {
+    if (this.paused || this.phase === 'LOBBY' || this.phase === 'DEBRIEF' || !this.timerEndsAt) {
+      return { phaseChanged: false, newPhase: this.phase, changed: false };
+    }
+    const nextSec = Math.max(0, Math.ceil((this.timerEndsAt - nowMs) / 1000));
+    if (nextSec <= 0) {
+      this.timerRemainingSec = 0;
+      this.advancePhase();
+      return { phaseChanged: true, newPhase: this.phase, changed: true };
+    }
+    if (nextSec < this.timerRemainingSec) {
+      this.timerRemainingSec = nextSec;
+      return { phaseChanged: false, newPhase: this.phase, changed: true };
+    }
+    return { phaseChanged: false, newPhase: this.phase, changed: false };
   }
 
   public advancePhase(): EngineActionResult {
@@ -545,6 +606,7 @@ export class JunctionEngine {
     if (this.timerRemainingSec > this.phaseDurationSec) {
       this.phaseDurationSec = this.timerRemainingSec;
     }
+    this.timerEndsAt = this.paused ? null : Date.now() + this.timerRemainingSec * 1000;
     return {
       ok: true,
       notice: deltaSec > 0 ? `시간 ${deltaSec}초 연장` : `시간 ${Math.abs(deltaSec)}초 단축`,
@@ -556,6 +618,7 @@ export class JunctionEngine {
       return { ok: false, error: '게임 진행 중에만 일시정지할 수 있어요.' };
     }
     this.paused = !this.paused;
+    this.timerEndsAt = this.paused ? null : Date.now() + this.timerRemainingSec * 1000;
     return { ok: true, notice: this.paused ? '타이머 일시정지' : '타이머 재개' };
   }
 
@@ -1949,6 +2012,7 @@ export class JunctionEngine {
       totalRounds: this.totalRounds,
       timerRemainingSec: this.timerRemainingSec,
       phaseDurationSec: this.phaseDurationSec,
+      timerEndsAt: this.timerEndsAt,
       paused: this.paused,
       hotspotActive: hotspots.active,
       hotspotEdgeIds: hotspots.edgeIds,
@@ -2194,5 +2258,98 @@ export class JunctionEngine {
       train.stationId,
       train.currentDelivery.destinationStationId,
     );
+  }
+
+  /**
+   * Exports full authoritative engine state for lossless persistence/recovery (e.g. Firebase host refresh).
+   */
+  public exportSnapshot(): JunctionEngineSnapshot {
+    return {
+      roomCode: this.roomCode,
+      hostToken: this.hostToken,
+      phase: this.phase,
+      isPractice: this.isPractice,
+      round: this.round,
+      totalRounds: this.totalRounds,
+      timerRemainingSec: this.timerRemainingSec,
+      phaseDurationSec: this.phaseDurationSec,
+      timerEndsAt: this.timerEndsAt,
+      paused: this.paused,
+      pairingMode: this.pairingMode,
+      csvPackName: this.csvPackName,
+      questions: this.questions,
+      map: this.map,
+      participants: this.participants,
+      trains: this.trains,
+      playerToTrainId: this.playerToTrainId,
+      partnerTakeoverByTrain: this.partnerTakeoverByTrain,
+      priorityOrder: this.priorityOrder,
+      offers: this.offers,
+      publicPostings: this.publicPostings,
+      lastResolution: this.lastResolution,
+      adjustmentLogs: this.adjustmentLogs,
+      roundTeacherDeltas: this.roundTeacherDeltas,
+      usedQuestionIdsByTrain: this.usedQuestionIdsByTrain,
+      questionStats: this.questionStats,
+      processedActionIds: this.processedActionIds,
+      lastResolvedRoundKey: this.lastResolvedRoundKey,
+      idCounter: this.idCounter,
+    };
+  }
+
+  public static fromSnapshot(snap: JunctionEngineSnapshot): JunctionEngine {
+    const engine = new JunctionEngine(snap.roomCode, snap.hostToken);
+    engine.phase = snap.phase;
+    engine.isPractice = snap.isPractice;
+    engine.round = snap.round;
+    engine.totalRounds = snap.totalRounds;
+    engine.timerRemainingSec = snap.timerRemainingSec;
+    engine.phaseDurationSec = snap.phaseDurationSec;
+    engine.timerEndsAt = snap.timerEndsAt ?? null;
+    engine.paused = snap.paused;
+    engine.pairingMode = snap.pairingMode;
+    engine.csvPackName = snap.csvPackName;
+    engine.questions = snap.questions ?? [];
+    engine.map = snap.map;
+    engine.participants =
+      snap.participants instanceof Map ? snap.participants : new Map(Object.entries(snap.participants ?? {}));
+    engine.trains =
+      snap.trains instanceof Map ? snap.trains : new Map(Object.entries(snap.trains ?? {}));
+    engine.playerToTrainId =
+      snap.playerToTrainId instanceof Map
+        ? snap.playerToTrainId
+        : new Map(Object.entries(snap.playerToTrainId ?? {}));
+    engine.partnerTakeoverByTrain =
+      snap.partnerTakeoverByTrain instanceof Map
+        ? snap.partnerTakeoverByTrain
+        : new Map(Object.entries(snap.partnerTakeoverByTrain ?? {}));
+    engine.priorityOrder = snap.priorityOrder ?? [];
+    engine.offers =
+      snap.offers instanceof Map ? snap.offers : new Map(Object.entries(snap.offers ?? {}));
+    engine.publicPostings =
+      snap.publicPostings instanceof Map
+        ? snap.publicPostings
+        : new Map(Object.entries(snap.publicPostings ?? {}));
+    engine.lastResolution = snap.lastResolution ?? null;
+    engine.adjustmentLogs = snap.adjustmentLogs ?? [];
+    engine.roundTeacherDeltas =
+      snap.roundTeacherDeltas instanceof Map
+        ? snap.roundTeacherDeltas
+        : new Map(Object.entries(snap.roundTeacherDeltas ?? {}));
+    engine.usedQuestionIdsByTrain =
+      snap.usedQuestionIdsByTrain instanceof Map
+        ? snap.usedQuestionIdsByTrain
+        : new Map();
+    engine.questionStats =
+      snap.questionStats instanceof Map
+        ? snap.questionStats
+        : new Map();
+    engine.processedActionIds =
+      snap.processedActionIds instanceof Set
+        ? snap.processedActionIds
+        : new Set(Array.isArray(snap.processedActionIds) ? snap.processedActionIds : []);
+    engine.lastResolvedRoundKey = snap.lastResolvedRoundKey ?? null;
+    engine.idCounter = snap.idCounter ?? 1;
+    return engine;
   }
 }

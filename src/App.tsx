@@ -1,5 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import {
+  buildAppUrl,
+  buildDisplayUrl,
+  buildTeacherUrl,
+  getAppBaseUrl,
+} from '../platform/shell/joinUrl.js';
+import {
   clearHostSession,
   clearStudentSession,
   loadHostSession,
@@ -7,15 +13,29 @@ import {
   saveHostSession,
   saveStudentSession,
 } from '../platform/shell/safeStorage.js';
+import {
+  detectTransportMode,
+  transportModeLabel,
+  type TransportMode,
+} from '../platform/transport/backendMode.js';
+import type { RoomPeekResult } from '../platform/transport/firebase/roomOps.js';
+import {
+  createDemoRoom,
+  createRoom,
+  joinRoom,
+  peekRoom,
+  reconnectRoom,
+} from '../platform/transport/roomClient.js';
+import { ColorAtlasStage } from './components/color-atlas/ColorAtlasStage.js';
 import { ClassroomDisplay } from './components/display/ClassroomDisplay.js';
 import { ArrowRightIcon, BookIcon } from './components/icons/GameIcons.js';
 import { StudentMobile } from './components/student/StudentMobile.js';
 import { TeacherConsole } from './components/teacher/TeacherConsole.js';
 import { GuidedTutorial } from './components/tutorial/GuidedTutorial.js';
-import { getAppBaseUrl, isStaticModeEnabled, localRoomRuntime } from './runtime/localRoomRuntime.js';
 
 type ActiveView =
   | { kind: 'portal' }
+  | { kind: 'color-atlas' }
   | { kind: 'teacher'; roomCode: string; hostToken: string }
   | { kind: 'display'; roomCode: string }
   | { kind: 'student'; roomCode: string; playerId: string; pin: string };
@@ -27,27 +47,68 @@ interface DemoSwitchContext {
   pin: string;
 }
 
-type JoinTrayTab = 'student' | 'display' | 'pair';
+function replaceBrowserUrl(url: string): void {
+  try {
+    window.history.replaceState(null, '', url);
+  } catch {
+    // ignore history restriction
+  }
+}
 
 export const App: React.FC = () => {
   const [active, setActive] = useState<ActiveView>({ kind: 'portal' });
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [demoCtx, setDemoCtx] = useState<DemoSwitchContext | null>(null);
-  const [joinTab, setJoinTab] = useState<JoinTrayTab>('student');
+  const [transportMode, setTransportMode] = useState<TransportMode | null>(null);
+  const [joinTab, setJoinTab] = useState<'student' | 'display' | 'pair'>('student');
   const [showPinField, setShowPinField] = useState(false);
 
   const [joinCode, setJoinCode] = useState('');
   const [joinName, setJoinName] = useState('');
   const [joinPin, setJoinPin] = useState('');
+  const [roomPeek, setRoomPeek] = useState<RoomPeekResult | 'NOT_FOUND' | null>(null);
   const [displayCode, setDisplayCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  // Detect active transport mode on startup (FIREBASE -> SERVER -> LOCAL)
+  useEffect(() => {
+    let alive = true;
+    void detectTransportMode().then((mode) => {
+      if (alive) setTransportMode(mode);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Live room peek when student enters a 6-digit code
+  useEffect(() => {
+    const clean = joinCode.replace(/\D/g, '');
+    if (clean.length !== 6) {
+      setRoomPeek(null);
+      return;
+    }
+    let alive = true;
+    void peekRoom(clean).then((res) => {
+      if (alive) setRoomPeek(res);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [joinCode]);
+
+  // Read URL query params for direct game selection / QR scan / projector / teacher reload recovery
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const g = params.get('game');
     const v = params.get('view');
-    const r = params.get('room') ?? '';
+    const r = (params.get('room') ?? '').trim();
 
+    if (g === 'color-atlas') {
+      setActive({ kind: 'color-atlas' });
+      return;
+    }
     if (v === 'display' && r) {
       setActive({ kind: 'display', roomCode: r });
       return;
@@ -56,30 +117,14 @@ export const App: React.FC = () => {
       setJoinCode(r);
       const saved = loadStudentSession();
       if (saved && saved.roomCode === r) {
-        if (isStaticModeEnabled()) {
-          if (localRoomRuntime.reconnect(r, saved.playerId, saved.pin)) {
-            setActive({
-              kind: 'student',
-              roomCode: saved.roomCode,
-              playerId: saved.playerId,
-              pin: saved.pin,
-            });
-          }
-          return;
-        }
-        fetch(`/api/rooms/${r}/reconnect`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ playerId: saved.playerId, pin: saved.pin }),
-        })
-          .then((res) => res.json())
-          .then((d: { ok?: boolean }) => {
+        void reconnectRoom(saved.roomCode, saved.playerId, saved.pin, saved.playerName)
+          .then((d) => {
             if (d.ok) {
               setActive({
                 kind: 'student',
                 roomCode: saved.roomCode,
-                playerId: saved.playerId,
-                pin: saved.pin,
+                playerId: d.playerId ?? saved.playerId,
+                pin: d.pin ?? saved.pin,
               });
             }
           })
@@ -95,31 +140,46 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  const exitToPortal = async (opts?: { clearHost?: boolean; clearStudent?: boolean }) => {
+    const prevRoomCode =
+      active.kind === 'teacher' || active.kind === 'display' || active.kind === 'student'
+        ? active.roomCode
+        : null;
+    if (opts?.clearHost) {
+      clearHostSession();
+      setDemoCtx(null);
+    }
+    if (opts?.clearStudent) {
+      clearStudentSession();
+    }
+    if (prevRoomCode && (opts?.clearHost || demoCtx?.roomCode === prevRoomCode)) {
+      if (transportMode === 'FIREBASE') {
+        import('../platform/transport/firebase/index.js')
+          .then((fb) => fb.fbReleaseHost(prevRoomCode, true))
+          .catch(() => {});
+      }
+      setDemoCtx(null);
+    }
+    replaceBrowserUrl(getAppBaseUrl());
+    setActive({ kind: 'portal' });
+  };
+
+  const openColorAtlas = () => {
+    replaceBrowserUrl(buildAppUrl({ game: 'color-atlas' }));
+    setActive({ kind: 'color-atlas' });
+  };
+
   const createTeacherRoom = async () => {
     setBusy(true);
     setFormError(null);
-    const openLocalRoom = () => {
-      const data = localRoomRuntime.createRoom();
-      saveHostSession({ roomCode: data.roomCode, hostToken: data.hostToken, savedAt: Date.now() });
-      setDemoCtx(null);
-      setActive({ kind: 'teacher', roomCode: data.roomCode, hostToken: data.hostToken });
-    };
     try {
-      if (isStaticModeEnabled()) {
-        openLocalRoom();
-        return;
-      }
-      const res = await fetch('/api/rooms', { method: 'POST' });
-      if (!res.ok) {
-        openLocalRoom();
-        return;
-      }
-      const data = (await res.json()) as { roomCode: string; hostToken: string };
+      const data = await createRoom();
       saveHostSession({ roomCode: data.roomCode, hostToken: data.hostToken, savedAt: Date.now() });
       setDemoCtx(null);
+      replaceBrowserUrl(buildTeacherUrl(data.roomCode));
       setActive({ kind: 'teacher', roomCode: data.roomCode, hostToken: data.hostToken });
-    } catch {
-      openLocalRoom();
+    } catch (err) {
+      setFormError(`방 생성 실패 (${err instanceof Error ? err.message : '서버 연결 오류'})`);
     } finally {
       setBusy(false);
     }
@@ -128,15 +188,18 @@ export const App: React.FC = () => {
   const launchInstantDemo = async (
     botCount = 5,
     pairingMode: 'auto' | 'pair' = 'auto',
-    initialScreen: 'display' | 'student' = 'display',
+    initialRole: 'display' | 'student' | 'teacher' = 'display',
   ) => {
     setBusy(true);
     setFormError(null);
-    const applyDemoData = (data: {
-      roomCode: string;
-      hostToken: string;
-      demoStudent: { id: string; name: string; pin: string };
-    }) => {
+    try {
+      const data = await createDemoRoom({
+        studentName: '지우(나)',
+        botCount,
+        pairingMode,
+        autoStart: true,
+        startNegotiate: initialRole === 'display',
+      });
       const ctx: DemoSwitchContext = {
         roomCode: data.roomCode,
         hostToken: data.hostToken,
@@ -152,8 +215,10 @@ export const App: React.FC = () => {
         pin: ctx.pin,
         savedAt: Date.now(),
       });
-      if (initialScreen === 'display') {
+      if (initialRole === 'display') {
         setActive({ kind: 'display', roomCode: ctx.roomCode });
+      } else if (initialRole === 'teacher') {
+        setActive({ kind: 'teacher', roomCode: ctx.roomCode, hostToken: ctx.hostToken });
       } else {
         setActive({
           kind: 'student',
@@ -162,47 +227,8 @@ export const App: React.FC = () => {
           pin: ctx.pin,
         });
       }
-    };
-
-    try {
-      const localDemoOpts = {
-        studentName: '지우(나)',
-        botCount,
-        pairingMode,
-        autoStart: true,
-        startNegotiate: initialScreen === 'display',
-      };
-
-      if (isStaticModeEnabled()) {
-        applyDemoData(localRoomRuntime.createDemoRoom(localDemoOpts));
-        return;
-      }
-
-      const res = await fetch('/api/rooms/demo', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(localDemoOpts),
-      });
-      if (!res.ok) {
-        applyDemoData(localRoomRuntime.createDemoRoom(localDemoOpts));
-        return;
-      }
-      const data = (await res.json()) as {
-        roomCode: string;
-        hostToken: string;
-        demoStudent: { id: string; name: string; pin: string };
-      };
-      applyDemoData(data);
-    } catch {
-      applyDemoData(
-        localRoomRuntime.createDemoRoom({
-          studentName: '지우(나)',
-          botCount,
-          pairingMode,
-          autoStart: true,
-          startNegotiate: initialScreen === 'display',
-        }),
-      );
+    } catch (err) {
+      setFormError(`체험 방 생성 실패 (${err instanceof Error ? err.message : '서버 연결 오류'})`);
     } finally {
       setBusy(false);
     }
@@ -214,41 +240,7 @@ export const App: React.FC = () => {
     setFormError(null);
     try {
       const code = joinCode.trim();
-      if (isStaticModeEnabled() || localRoomRuntime.hasLocalRoom(code)) {
-        const data = localRoomRuntime.joinParticipant(code, joinName, joinPin || undefined);
-        if (!data.ok || !data.roomCode || !data.playerId || !data.pin) {
-          setFormError(data.error ?? '입장에 실패했어요.');
-          return;
-        }
-        saveStudentSession({
-          roomCode: data.roomCode,
-          playerId: data.playerId,
-          playerName: data.playerName ?? joinName,
-          pin: data.pin,
-          savedAt: Date.now(),
-        });
-        setActive({
-          kind: 'student',
-          roomCode: data.roomCode,
-          playerId: data.playerId,
-          pin: data.pin,
-        });
-        return;
-      }
-
-      const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/join`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: joinName, pin: joinPin || undefined }),
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        error?: string;
-        roomCode?: string;
-        playerId?: string;
-        playerName?: string;
-        pin?: string;
-      };
+      const data = await joinRoom(code, joinName, joinPin || undefined);
       if (!data.ok || !data.roomCode || !data.playerId || !data.pin) {
         setFormError(data.error ?? '입장에 실패했어요.');
         return;
@@ -266,31 +258,52 @@ export const App: React.FC = () => {
         playerId: data.playerId,
         pin: data.pin,
       });
-    } catch {
-      setFormError('서버 연결에 실패했어요.');
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? `연결 실패: ${err.message}` : '서버 연결에 실패했어요.',
+      );
     } finally {
       setBusy(false);
     }
   };
 
   const openDisplayWindow = (code: string) => {
-    window.open(`${getAppBaseUrl()}?view=display&room=${encodeURIComponent(code)}`, '_blank');
+    window.open(buildDisplayUrl(code), '_blank');
   };
 
-  // Compact Floating 3-Screen Switcher during Demo Sessions (bottom-right in 3D Display so bottom-left camera bar is 100% unobstructed!)
-  const demoBar = demoCtx && active.kind !== 'portal' && (
+  // Floating 3-Screen Demo Switcher
+  const demoBar = demoCtx && active.kind !== 'portal' && active.kind !== 'color-atlas' && (
     <div
       className="demo-switcher-dock"
-      style={active.kind === 'display' ? { right: 20 } : { left: 18 }}
+      style={active.kind === 'display' ? { right: 18 } : { left: 18 }}
     >
+      <span
+        style={{
+          fontSize: 12,
+          fontWeight: 700,
+          color: '#64748B',
+          paddingLeft: 8,
+          paddingRight: 4,
+        }}
+      >
+        화면 전환
+      </span>
       <button
-        className={`btn btn-sm ${active.kind === 'display' ? 'btn-amber' : 'btn-ghost-dark'}`}
+        className={`btn btn-sm ${active.kind === 'display' ? 'btn-agree' : 'btn-ghost'}`}
         onClick={() => setActive({ kind: 'display', roomCode: demoCtx.roomCode })}
       >
         3D 전광판
       </button>
       <button
-        className={`btn btn-sm ${active.kind === 'student' ? 'btn-amber' : 'btn-ghost-dark'}`}
+        className={`btn btn-sm ${active.kind === 'teacher' ? 'btn-agree' : 'btn-ghost'}`}
+        onClick={() =>
+          setActive({ kind: 'teacher', roomCode: demoCtx.roomCode, hostToken: demoCtx.hostToken })
+        }
+      >
+        교사 콘솔
+      </button>
+      <button
+        className={`btn btn-sm ${active.kind === 'student' ? 'btn-agree' : 'btn-ghost'}`}
         onClick={() =>
           setActive({
             kind: 'student',
@@ -302,19 +315,21 @@ export const App: React.FC = () => {
       >
         학생 폰
       </button>
-      <button
-        className={`btn btn-sm ${active.kind === 'teacher' ? 'btn-amber' : 'btn-ghost-dark'}`}
-        onClick={() => setActive({ kind: 'teacher', roomCode: demoCtx.roomCode, hostToken: demoCtx.hostToken })}
-      >
-        교사 콘솔
-      </button>
     </div>
   );
+
+  if (active.kind === 'color-atlas') {
+    return <ColorAtlasStage onExit={() => void exitToPortal()} />;
+  }
 
   if (active.kind === 'display') {
     return (
       <>
-        <ClassroomDisplay key={`disp-${active.roomCode}`} roomCode={active.roomCode} onExit={() => setActive({ kind: 'portal' })} />
+        <ClassroomDisplay
+          key={`disp-${active.roomCode}`}
+          roomCode={active.roomCode}
+          onExit={() => void exitToPortal()}
+        />
         {demoBar}
       </>
     );
@@ -329,10 +344,7 @@ export const App: React.FC = () => {
           hostToken={active.hostToken}
           onOpenDisplayWindow={openDisplayWindow}
           onOpenTutorial={() => setTutorialOpen(true)}
-          onExit={() => {
-            clearHostSession();
-            setActive({ kind: 'portal' });
-          }}
+          onExit={() => void exitToPortal({ clearHost: true })}
         />
         <GuidedTutorial open={tutorialOpen} onClose={() => setTutorialOpen(false)} />
         {demoBar}
@@ -349,10 +361,7 @@ export const App: React.FC = () => {
           playerId={active.playerId}
           pin={active.pin}
           onOpenTutorial={() => setTutorialOpen(true)}
-          onExit={() => {
-            clearStudentSession();
-            setActive({ kind: 'portal' });
-          }}
+          onExit={() => void exitToPortal({ clearStudent: true })}
         />
         <GuidedTutorial open={tutorialOpen} onClose={() => setTutorialOpen(false)} />
         {demoBar}
@@ -360,17 +369,33 @@ export const App: React.FC = () => {
     );
   }
 
+  const savedHost = loadHostSession();
+
   return (
     <div className="lbg-stage">
-      {/* Ultra-Minimal Header (Strictly 2 elements: Emblem + Guide) */}
+      {/* Ultra-Minimal Editorial Header */}
       <header className="atelier-topbar">
         <div className="atelier-brand">
           <img
-            src="./assets/png/locomotive-icon.png"
+            src={`${import.meta.env.BASE_URL}assets/png/locomotive-icon.png`}
             alt=""
             className="atelier-brand-img"
           />
-          <span className="atelier-brand-name">분기점</span>
+          <span className="atelier-brand-name">Land Board Game</span>
+          {transportMode && (
+            <span
+              className={`badge ${
+                transportMode === 'FIREBASE'
+                  ? 'badge-green'
+                  : transportMode === 'SERVER'
+                    ? 'badge-dark'
+                    : 'badge-amber'
+              }`}
+              style={{ fontSize: 11.5 }}
+            >
+              {transportModeLabel(transportMode)}
+            </span>
+          )}
         </div>
 
         <button className="btn btn-sm btn-ghost" onClick={() => setTutorialOpen(true)}>
@@ -378,24 +403,24 @@ export const App: React.FC = () => {
         </button>
       </header>
 
-      {/* Calm Focused Centerpiece (Minimum Information Hierarchy) */}
+      {/* Calm Focused Centerpiece — Primary Game #1: 분기점 (PR #6 3D Diorama + Firebase Realtime) */}
       <main className="portal-minimal">
         <div className="portal-hero-box">
           {/* Transparent-PNG 3D Sculpted Miniature Showcase */}
           <div className="portal-sculpture-stage" aria-hidden="true">
             <div className="portal-sculpture-glow" />
             <img
-              src="./assets/png/stone-bridge.png"
+              src={`${import.meta.env.BASE_URL}assets/png/stone-bridge.png`}
               alt=""
               className="portal-png-side is-left"
             />
             <img
-              src="./assets/png/fountain-plaza.png"
+              src={`${import.meta.env.BASE_URL}assets/png/fountain-plaza.png`}
               alt=""
               className="portal-png-side is-right"
             />
             <img
-              src="./assets/png/locomotive-hero.png"
+              src={`${import.meta.env.BASE_URL}assets/png/locomotive-hero.png`}
               alt="분기점 에메랄드 브라스 증기 기관차 미니어처"
               className="portal-png-main"
             />
@@ -426,6 +451,43 @@ export const App: React.FC = () => {
               교사 방 만들기
             </button>
           </div>
+
+          {savedHost && transportMode === 'FIREBASE' && (
+            <div
+              style={{
+                width: '100%',
+                maxWidth: 480,
+                padding: '9px 14px',
+                borderRadius: 12,
+                background: '#fffdf9',
+                border: '1px dashed #d6cbb5',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                fontSize: 13,
+              }}
+            >
+              <span style={{ color: 'var(--ink-secondary)' }}>
+                이전 교사 방 <strong className="mono">#{savedHost.roomCode}</strong> 복구 가능
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline"
+                onClick={() => {
+                  replaceBrowserUrl(buildTeacherUrl(savedHost.roomCode));
+                  setActive({
+                    kind: 'teacher',
+                    roomCode: savedHost.roomCode,
+                    hostToken: savedHost.hostToken,
+                  });
+                }}
+              >
+                이어서 열기
+              </button>
+            </div>
+          )}
 
           {/* Single Compact Join Tray (1 active flow at a time) */}
           <div className="portal-join-tray">
@@ -486,6 +548,18 @@ export const App: React.FC = () => {
                     required
                   />
                 </div>
+
+                {roomPeek === 'NOT_FOUND' && (
+                  <div style={{ fontSize: 12.5, color: 'var(--accent-crimson)', fontWeight: 700 }}>
+                    해당 6자리 방을 찾을 수 없어요.
+                  </div>
+                )}
+                {roomPeek && roomPeek !== 'NOT_FOUND' && (
+                  <div style={{ fontSize: 12.5, color: '#066E50', fontWeight: 700 }}>
+                    방 확인됨 · 현재 {roomPeek.participantsCount}/30명 ·{' '}
+                    {roomPeek.phase === 'LOBBY' ? '입장 대기 중' : '진행 중 (PIN 재입장)'}
+                  </div>
+                )}
 
                 {showPinField ? (
                   <input
@@ -562,6 +636,48 @@ export const App: React.FC = () => {
             )}
           </div>
         </div>
+
+        {/* Lower Game Selection Section — Game #2: 컬러 아틀라스 (PR #5) */}
+        <section className="portal-secondary-games" aria-label="다른 게임 선택">
+          <div className="portal-secondary-label">함께 즐길 수 있는 다른 보드게임</div>
+          <div className="atlas-game-card">
+            <div className="atlas-game-thumb" aria-hidden="true">
+              <img
+                src={`${import.meta.env.BASE_URL}color-atlas/assets/images/hero-key-art.webp`}
+                alt=""
+                className="atlas-game-thumb-bg"
+              />
+              <img
+                src={`${import.meta.env.BASE_URL}color-atlas/assets/pieces/capital.webp`}
+                alt=""
+                className="atlas-game-thumb-piece"
+              />
+            </div>
+
+            <div style={{ display: 'grid', gap: 4 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                <strong style={{ fontSize: 18, fontWeight: 900, letterSpacing: '-0.025em', color: 'var(--ink-primary)' }}>
+                  컬러 아틀라스 (Color Atlas)
+                </strong>
+                <span className="badge badge-amber" style={{ fontSize: 11.5 }}>
+                  플레이 가능 · A2 v1.4
+                </span>
+              </div>
+              <p style={{ margin: 0, fontSize: 13.5, color: 'var(--ink-secondary)', lineHeight: 1.5 }}>
+                육각 대륙 팀 영토전 · 포위 반전 · 랜드마크 노선 · 입체 보드 스튜디오 (교사/학생 화면 전환 지원)
+              </p>
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-dark atlas-game-action"
+              onClick={openColorAtlas}
+            >
+              게임 선택
+              <ArrowRightIcon size={16} />
+            </button>
+          </div>
+        </section>
       </main>
 
       <GuidedTutorial open={tutorialOpen} onClose={() => setTutorialOpen(false)} />

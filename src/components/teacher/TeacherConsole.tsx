@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import type { PairingMode, TeacherControlView } from '../../../games/junction/shared/types.js';
 import { soundEngine } from '../../../platform/audio/soundEngine.js';
+import { useRoomJoinQr } from '../../../platform/shell/joinUrl.js';
+import { transportModeLabel } from '../../../platform/transport/backendMode.js';
 import { useRoomConnection } from '../../hooks/useRoomConnection.js';
-import { getAppBaseUrl, isStaticModeEnabled, localRoomRuntime } from '../../runtime/localRoomRuntime.js';
 import { TransitBoard3D } from '../board/TransitBoard3D.js';
 import {
   ArrowRightIcon,
@@ -37,36 +38,18 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
   onOpenTutorial,
   onExit,
 }) => {
-  const { view, connected, error, toast, send } = useRoomConnection<TeacherControlView>({
-    roomCode,
-    role: 'teacher',
-    hostToken,
-  });
+  const { view, connected, error, toast, transportMode, usageBytes, send } =
+    useRoomConnection<TeacherControlView>({
+      roomCode,
+      role: 'teacher',
+      hostToken,
+    });
 
   const [csvOpen, setCsvOpen] = useState(false);
-  const [qrData, setQrData] = useState<{ joinUrl: string; dataUrl: string } | null>(null);
+  const { joinUrl: studentUrl, dataUrl: qrDataUrl } = useRoomJoinQr(roomCode, 240);
   const [muted, setMuted] = useState(soundEngine.isMuted());
   const [adjustReason, setAdjustReason] = useState('');
   const [confirmKickId, setConfirmKickId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (view?.publicBoard.phase !== 'LOBBY' || qrData) return;
-    if (isStaticModeEnabled() || localRoomRuntime.hasLocalRoom(roomCode)) {
-      void localRoomRuntime.generateQrDataUrl(roomCode).then((d) => setQrData(d)).catch(() => {});
-      return;
-    }
-    const base = getAppBaseUrl().replace(/\/$/, '');
-    fetch(`/api/rooms/${roomCode}/qr?baseUrl=${encodeURIComponent(base)}`)
-      .then((r) => r.json())
-      .then((d: { ok?: boolean; joinUrl?: string; dataUrl?: string }) => {
-        if (d.ok && d.joinUrl && d.dataUrl) {
-          setQrData({ joinUrl: d.joinUrl, dataUrl: d.dataUrl });
-        }
-      })
-      .catch(() => {
-        void localRoomRuntime.generateQrDataUrl(roomCode).then((d) => setQrData(d)).catch(() => {});
-      });
-  }, [roomCode, view?.publicBoard.phase, qrData]);
 
   if (error) {
     return (
@@ -89,7 +72,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
   }
 
   const pub = view.publicBoard;
-  const studentUrl = `${getAppBaseUrl()}?view=student&room=${encodeURIComponent(roomCode)}`;
+  const usageMb = usageBytes !== null ? (usageBytes / (1024 * 1024)).toFixed(2) : null;
 
   return (
     <div className="lbg-stage">
@@ -99,9 +82,29 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
           <img src="./assets/png/locomotive-icon.png" alt="" className="atelier-brand-img" />
           <span className="atelier-brand-name">분기점 교사 콘솔</span>
           <span className="badge badge-amber mono">#{pub.roomCode}</span>
-          <span className="badge badge-slate">
-            {view.participants.length}명 · {connected ? '연결됨' : '재연결'}
+          <span
+            className={`badge ${connected && transportMode === 'FIREBASE' ? 'badge-green' : 'badge-slate'}`}
+            title={
+              transportMode === 'FIREBASE'
+                ? '교사 브라우저가 게임 서버 역할을 합니다. 수업 중에는 이 탭을 열어 두세요.'
+                : undefined
+            }
+          >
+            {view.participants.length}명 ·{' '}
+            {connected
+              ? transportMode
+                ? transportModeLabel(transportMode)
+                : '연결됨'
+              : '재연결'}
           </span>
+          {transportMode === 'FIREBASE' && usageMb !== null && (
+            <span
+              className="badge badge-slate mono"
+              title="Firebase Spark 무료 요금제 하루 다운로드 한도(360MB) 대비 추정 사용량"
+            >
+              {usageMb}MB
+            </span>
+          )}
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
@@ -299,9 +302,9 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                   {pub.roomCode}
                 </div>
               </div>
-              {qrData && (
+              {qrDataUrl && (
                 <img
-                  src={qrData.dataUrl}
+                  src={qrDataUrl}
                   alt="입장 QR"
                   style={{
                     width: 214,

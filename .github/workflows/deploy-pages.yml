@@ -1,11 +1,8 @@
-name: Deploy to GitHub Pages
+name: Deploy Land Board Game to GitHub Pages
 
 on:
   push:
-    branches:
-      - main
-      - feat/junction-platform
-      - feat/junction-3d-diorama
+    branches: ['main']
   workflow_dispatch:
 
 permissions:
@@ -14,8 +11,8 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: 'pages'
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -24,25 +21,28 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+          cache: 'npm'
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Build static web bundle (GitHub Pages browser-engine mode)
+      - name: Run unit and server tests
+        run: npm test
+
+      - name: Build production bundle for GitHub Pages
         env:
-          VITE_STATIC_MODE: 'true'
+          GITHUB_ACTIONS: 'true'
+          VITE_BACKEND_URL: ${{ secrets.VITE_BACKEND_URL }}
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_DATABASE_URL: ${{ secrets.VITE_FIREBASE_DATABASE_URL }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
         run: npm run build
-
-      - name: Add .nojekyll for clean asset serving
-        run: touch dist/.nojekyll
-
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

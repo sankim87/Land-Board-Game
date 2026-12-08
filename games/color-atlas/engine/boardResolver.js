@@ -1,0 +1,411 @@
+import { getNeighbors, hexDistance } from '../shared/hexGrid.js';
+import { TERRAIN_META } from '../shared/themeTokens.js';
+
+export const PAINT_CARRYOVER_CAP = 30;
+export const SHIELD_COST = 15;
+export const INK_TRAP_COST = 15;
+export const COOP_BONUS = 10;
+export const LIGHTNING_QUIZ_BONUS = 20;
+export const ENCIRCLE_BONUS_PER_TILE = 10;
+
+/**
+ * Audit #5: Apply 30-paint carryover cap FIRST, then distribute Crystal +30 bonus
+ * via cyclic round-robin integer split so zero bonus paint is ever lost.
+ */
+export function distributeCrystalBonus(playerPaints, crystalTileCount, roundRobinOffset = 0) {
+  const k = playerPaints.length;
+  if (k === 0) return { paints: [], nextOffset: roundRobinOffset };
+
+  // Step 1: Carryover cap applied before adding next-round Crystal bonus
+  const capped = playerPaints.map((p) => Math.min(Math.max(0, Math.floor(p)), PAINT_CARRYOVER_CAP));
+  if (crystalTileCount <= 0) {
+    return { paints: capped, nextOffset: roundRobinOffset };
+  }
+
+  const totalBonus = crystalTileCount * 30;
+  const baseShare = Math.floor(totalBonus / k);
+  const remainder = totalBonus % k;
+
+  const updated = capped.map((p) => p + baseShare);
+  for (let i = 0; i < remainder; i++) {
+    const idx = (roundRobinOffset + i) % k;
+    updated[idx] += 1;
+  }
+
+  return {
+    paints: updated,
+    nextOffset: (roundRobinOffset + remainder) % k,
+  };
+}
+
+/**
+ * Returns legal target tile keys for a team's capture deployment.
+ * Audit #4: Base tiles are strictly immune; if 0 adjacent non-friendly targets exist
+ * (soft-lock), automatically allows 2-hex jump fallback.
+ */
+export function getLegalCaptureTargets(tiles, teamId, hasExpressJump = false) {
+  const owned = [...tiles.values()].filter((t) => t.ownerTeamId === teamId);
+  const maxDist = hasExpressJump ? 2 : 1;
+
+  const findTargets = (distLimit) => {
+    const set = new Set();
+    for (const src of owned) {
+      for (const cand of tiles.values()) {
+        if (cand.ownerTeamId === teamId) continue;
+        if (cand.isBase) continue; // Opponent Base is strictly uncapturable
+        const d = hexDistance(src, cand);
+        if (d >= 1 && d <= distLimit) set.add(cand.key);
+      }
+    }
+    return set;
+  };
+
+  let targets = findTargets(maxDist);
+  if (targets.size === 0 && maxDist === 1) {
+    // Soft-lock safety fallback: 2-hex jump
+    targets = findTargets(2);
+  }
+  return targets;
+}
+
+/**
+ * Audit #4: Validate and apply Shield Prism / Ink Trap placement.
+ * - Shield: friendly non-base tile only, mutually exclusive with Ink Trap, deduplicated.
+ * - Ink Trap: friendly non-base or adjacent neutral tile, mutually exclusive with Shield.
+ */
+export function placeTacticalDefense(tile, actionType, teamId, currentRound, isAdjacentToTeam = true) {
+  if (tile.isBase) return { ok: false, reason: 'BASE_IMMUNE' };
+  if (actionType === 'SHIELD') {
+    if (tile.ownerTeamId !== teamId) return { ok: false, reason: 'MUST_OWN_TILE' };
+    if (tile.shield || tile.inkTrap) return { ok: false, reason: 'SLOT_OCCUPIED' };
+    tile.shield = { teamId, expiresAfterRound: currentRound + 1 };
+    return { ok: true, cost: SHIELD_COST };
+  }
+  if (actionType === 'INK_TRAP') {
+    const allowed = tile.ownerTeamId === teamId || (tile.ownerTeamId === null && isAdjacentToTeam);
+    if (!allowed) return { ok: false, reason: 'INVALID_TRAP_TILE' };
+    if (tile.shield || tile.inkTrap) return { ok: false, reason: 'SLOT_OCCUPIED' };
+    tile.inkTrap = { teamId, expiresAfterRound: currentRound + 1 };
+    return { ok: true, cost: INK_TRAP_COST };
+  }
+  return { ok: false, reason: 'UNKNOWN_ACTION' };
+}
+
+/**
+ * Audit #1, #2, #3: Simultaneous Encirclement Detection.
+ * - Connected components of 1..4 non-friendly tiles surrounded by friendly tiles + ocean.
+ * - Strictly excludes any component containing a Base tile (Base supplies connected tiles).
+ * - Requires at least 2 distinct friendly neighbor tiles (prevents 1-tile coastline exploit).
+ */
+export function findEncirclements(tiles, teamIds) {
+  const candidateMap = new Map(); // tileKey -> Set(encirclingTeamIds)
+  const teamComponents = new Map(); // teamId -> Array<{ tileKeys: string[] }>
+
+  for (const teamId of teamIds) {
+    const visited = new Set();
+    const found = [];
+
+    for (const start of tiles.values()) {
+      if (start.ownerTeamId === teamId || visited.has(start.key)) continue;
+
+      // BFS over connected non-friendly tiles
+      const queue = [start];
+      const component = [];
+      let touchesBase = false;
+      let touchesOtherNonFriendlyEdge = false;
+      const friendlyContacts = new Set();
+
+      visited.add(start.key);
+
+      while (queue.length > 0) {
+        const curr = queue.shift();
+        component.push(curr);
+        if (curr.isBase) touchesBase = true;
+
+        for (const n of getNeighbors(curr.q, curr.r)) {
+          const neighbor = tiles.get(n.key);
+          if (!neighbor) continue; // Ocean boundary is valid encirclement wall
+          if (neighbor.ownerTeamId === teamId) {
+            friendlyContacts.add(neighbor.key);
+          } else if (!visited.has(neighbor.key)) {
+            visited.add(neighbor.key);
+            queue.push(neighbor);
+          }
+        }
+      }
+
+      if (
+        !touchesBase &&
+        !touchesOtherNonFriendlyEdge &&
+        component.length >= 1 &&
+        component.length <= 4 &&
+        friendlyContacts.size >= 2
+      ) {
+        const keys = component.map((t) => t.key);
+        found.push({ tileKeys: keys, friendlyContactCount: friendlyContacts.size });
+        for (const k of keys) {
+          if (!candidateMap.has(k)) candidateMap.set(k, new Set());
+          candidateMap.get(k).add(teamId);
+        }
+      }
+    }
+    teamComponents.set(teamId, found);
+  }
+
+  // Audit #3: Exclude any tile simultaneously claimed by 2+ teams' encirclement snapshot
+  const resolved = [];
+  for (const [teamId, comps] of teamComponents.entries()) {
+    for (const comp of comps) {
+      const uncontested = comp.tileKeys.filter((k) => candidateMap.get(k)?.size === 1);
+      if (uncontested.length > 0) {
+        resolved.push({
+          teamId,
+          flippedTileKeys: uncontested,
+          bonusPoints: uncontested.length * ENCIRCLE_BONUS_PER_TILE,
+        });
+      }
+    }
+  }
+  return resolved;
+}
+
+/**
+ * Audit #6: Connected-component Landmark Route Bonus.
+ * Calculates bonus per connected friendly territory cluster: 2 -> +15, 3 -> +30, 4+ -> +50.
+ */
+export function calculateLandmarkRouteBonus(tiles, teamId, isFeverDouble = false) {
+  const visited = new Set();
+  const routes = [];
+  let totalBonus = 0;
+
+  for (const start of tiles.values()) {
+    if (start.ownerTeamId !== teamId || visited.has(start.key)) continue;
+
+    const queue = [start];
+    visited.add(start.key);
+    const landmarkKeys = [];
+
+    while (queue.length > 0) {
+      const curr = queue.shift();
+      if (curr.terrain === 'LANDMARK') landmarkKeys.push(curr.key);
+      for (const n of getNeighbors(curr.q, curr.r)) {
+        const neighbor = tiles.get(n.key);
+        if (neighbor && neighbor.ownerTeamId === teamId && !visited.has(neighbor.key)) {
+          visited.add(neighbor.key);
+          queue.push(neighbor);
+        }
+      }
+    }
+
+    let base = 0;
+    if (landmarkKeys.length === 2) base = 15;
+    else if (landmarkKeys.length === 3) base = 30;
+    else if (landmarkKeys.length >= 4) base = 50;
+
+    if (base > 0) {
+      const pts = isFeverDouble ? base * 2 : base;
+      totalBonus += pts;
+      routes.push({ landmarkKeys, count: landmarkKeys.length, points: pts });
+    }
+  }
+
+  return { totalBonus, routes };
+}
+
+/**
+ * Phase 3 Conflict & Reveal Resolver (supports single capture, multi-team clash,
+ * Shield Prism, Ink Trap, Capital/Crystal first-capture gate, and Encirclement anchor).
+ *
+ * deployments: Array<{
+ *   tileKey: string,
+ *   teamId: string,
+ *   investedPaint: number,
+ *   memberCount: number,
+ *   lightningQuizCorrect: boolean,
+ *   gateQuizCorrect?: boolean
+ * }>
+ */
+export function resolvePhase3Round({
+  tiles,
+  deployments,
+  prevRoundRanks, // Map<teamId, rankNumber> (1 = first place, larger = lower rank)
+  currentRound,
+  teamIds,
+}) {
+  const byTile = new Map();
+  for (const d of deployments) {
+    if (!byTile.has(d.tileKey)) byTile.set(d.tileKey, []);
+    byTile.get(d.tileKey).push(d);
+  }
+
+  const events = [];
+  const lastDecisionTiles = new Map(); // teamId -> tileKey
+
+  for (const [tileKey, entries] of byTile.entries()) {
+    const tile = tiles.get(tileKey);
+    if (!tile || tile.isBase) continue;
+
+    // 1. Check Shield Prism (blocks ALL enemy attacks once, then expires)
+    const enemyEntries = entries.filter((e) => e.teamId !== tile.ownerTeamId);
+    if (tile.shield && enemyEntries.length > 0) {
+      const blocker = tile.shield.teamId;
+      tile.shield = null;
+      events.push({
+        type: 'SHIELD_BLOCKED',
+        tileKey,
+        tileLabel: tile.label,
+        defenderTeamId: blocker,
+        blockedTeams: enemyEntries.map((e) => e.teamId),
+      });
+      continue;
+    }
+
+    // 2. Check Ink Trap (evaporates 50% of enemy paint & fails capture, then expires)
+    if (tile.inkTrap && enemyEntries.some((e) => e.teamId !== tile.inkTrap.teamId)) {
+      const trapper = tile.inkTrap.teamId;
+      const victims = enemyEntries
+        .filter((e) => e.teamId !== trapper)
+        .map((e) => ({ teamId: e.teamId, lostPaint: Math.ceil(e.investedPaint * 0.5) }));
+      tile.inkTrap = null;
+      events.push({
+        type: 'INK_TRAP_TRIGGERED',
+        tileKey,
+        tileLabel: tile.label,
+        trapperTeamId: trapper,
+        victims,
+      });
+      continue;
+    }
+
+    // 3. Capital / Crystal first-capture gate (v1.4: only teams with >=1 correct answer compete)
+    const needsGate = (tile.terrain === 'CAPITAL' || tile.terrain === 'CRYSTAL') && !tile.firstCaptured;
+    const eligible = needsGate ? entries.filter((e) => e.gateQuizCorrect === true) : entries;
+
+    if (eligible.length === 0) {
+      events.push({
+        type: 'GATE_FAILED_NEUTRAL',
+        tileKey,
+        tileLabel: tile.label,
+      });
+      continue;
+    }
+
+    // 4. Compute combat power
+    const scored = eligible.map((e) => {
+      const coop = e.memberCount >= 2 ? COOP_BONUS : 0;
+      const lightning = eligible.length > 1 && e.lightningQuizCorrect ? LIGHTNING_QUIZ_BONUS : 0;
+      return {
+        ...e,
+        power: e.investedPaint + coop + lightning,
+      };
+    });
+
+    const maxPower = Math.max(...scored.map((s) => s.power));
+    const tied = scored.filter((s) => s.power === maxPower);
+
+    let winnerTeamId = null;
+    let tieReason = null;
+
+    if (tied.length === 1) {
+      winnerTeamId = tied[0].teamId;
+    } else {
+      // Tie-breaker 1: Existing owner holds
+      const ownerTie = tied.find((t) => t.teamId === tile.ownerTeamId);
+      if (ownerTie) {
+        winnerTeamId = ownerTie.teamId;
+        tieReason = 'OWNER_HOLDS';
+      } else {
+        // Tie-breaker 2: Lower previous-round rank (higher rank number) wins
+        const sortedByRank = [...tied].sort(
+          (a, b) => (prevRoundRanks.get(b.teamId) ?? 0) - (prevRoundRanks.get(a.teamId) ?? 0)
+        );
+        const topRank = prevRoundRanks.get(sortedByRank[0].teamId) ?? 0;
+        const secondRank = prevRoundRanks.get(sortedByRank[1].teamId) ?? 0;
+        if (topRank > secondRank) {
+          winnerTeamId = sortedByRank[0].teamId;
+          tieReason = 'UNDERDOG_TIEBREAK';
+        } else {
+          // Tie-breaker 3: Equal rank -> stays neutral / unchanged
+          winnerTeamId = tile.ownerTeamId;
+          tieReason = 'TIE_UNCHANGED';
+        }
+      }
+    }
+
+    if (winnerTeamId && winnerTeamId !== tile.ownerTeamId) {
+      tile.ownerTeamId = winnerTeamId;
+      tile.firstCaptured = true;
+      lastDecisionTiles.set(winnerTeamId, tileKey);
+    }
+
+    events.push({
+      type: eligible.length > 1 ? 'CONFLICT_RESOLVED' : 'SOLO_CAPTURE',
+      tileKey,
+      tileLabel: tile.label,
+      winnerTeamId,
+      tieReason,
+      contenders: scored.map((s) => ({ teamId: s.teamId, power: s.power })),
+    });
+  }
+
+  // 5. Simultaneous Encirclement Pass
+  const encirclements = findEncirclements(tiles, teamIds);
+  for (const enc of encirclements) {
+    for (const k of enc.flippedTileKeys) {
+      const t = tiles.get(k);
+      if (t && !t.isBase) {
+        t.ownerTeamId = enc.teamId;
+        t.firstCaptured = true;
+      }
+    }
+    const anchorKey = lastDecisionTiles.get(enc.teamId) ?? enc.flippedTileKeys[0];
+    const anchorLabel = tiles.get(anchorKey)?.label ?? anchorKey;
+    events.push({
+      type: 'ENCIRCLEMENT',
+      teamId: enc.teamId,
+      anchorTileKey: anchorKey,
+      flippedTileKeys: enc.flippedTileKeys,
+      bonusPoints: enc.bonusPoints,
+      hudSummary: `${anchorLabel} 점령 -> ${enc.flippedTileKeys.length}칸 포위 -> 포위 +${enc.bonusPoints}점`,
+    });
+  }
+
+  // 6. Expire old shields & traps (Audit #4: expire after 1 round)
+  for (const tile of tiles.values()) {
+    if (tile.shield && tile.shield.expiresAfterRound <= currentRound) tile.shield = null;
+    if (tile.inkTrap && tile.inkTrap.expiresAfterRound <= currentRound) tile.inkTrap = null;
+  }
+
+  return { events, encirclements };
+}
+
+/**
+ * Total team score calculation per Issue #1.
+ */
+export function calculateTeamScore({
+  tiles,
+  teamId,
+  cumulativeRouteBonus = 0,
+  cumulativeEncircleBonus = 0,
+  bountyBonus = 0,
+  capitalFeverDouble = false,
+}) {
+  let tilePoints = 0;
+  for (const tile of tiles.values()) {
+    if (tile.ownerTeamId !== teamId) continue;
+    const meta = TERRAIN_META[tile.terrain];
+    if (!meta) continue;
+    if (tile.terrain === 'CAPITAL' && capitalFeverDouble) {
+      tilePoints += meta.feverPoints;
+    } else {
+      tilePoints += meta.points;
+    }
+  }
+  return {
+    tilePoints,
+    cumulativeRouteBonus,
+    cumulativeEncircleBonus,
+    bountyBonus,
+    total: tilePoints + cumulativeRouteBonus + cumulativeEncircleBonus + bountyBonus,
+  };
+}

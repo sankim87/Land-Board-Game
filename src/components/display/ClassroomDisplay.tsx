@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import type { PublicBoardView } from '../../../games/junction/shared/types.js';
 import { soundEngine } from '../../../platform/audio/soundEngine.js';
+import { useRoomJoinQr } from '../../../platform/shell/joinUrl.js';
 import { useRoomConnection } from '../../hooks/useRoomConnection.js';
-import { getAppBaseUrl, isStaticModeEnabled, localRoomRuntime } from '../../runtime/localRoomRuntime.js';
 import { TransitBoard3D } from '../board/TransitBoard3D.js';
 import { ClockIcon, EmblemGlyph, SoundIcon } from '../icons/GameIcons.js';
 
@@ -39,26 +39,9 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
     roomCode,
     role: 'display',
   });
-  const [qrUrl, setQrUrl] = useState<string | null>(null);
+  const { dataUrl: qrUrl } = useRoomJoinQr(roomCode, 240);
   const [muted, setMuted] = useState(soundEngine.isMuted());
   const [legendOpen, setLegendOpen] = useState(false);
-
-  useEffect(() => {
-    if (view?.phase !== 'LOBBY' || qrUrl) return;
-    if (isStaticModeEnabled() || localRoomRuntime.hasLocalRoom(roomCode)) {
-      void localRoomRuntime.generateQrDataUrl(roomCode).then((d) => setQrUrl(d.dataUrl)).catch(() => {});
-      return;
-    }
-    const base = getAppBaseUrl().replace(/\/$/, '');
-    fetch(`/api/rooms/${roomCode}/qr?baseUrl=${encodeURIComponent(base)}`)
-      .then((r) => r.json())
-      .then((d: { ok?: boolean; dataUrl?: string }) => {
-        if (d.ok && d.dataUrl) setQrUrl(d.dataUrl);
-      })
-      .catch(() => {
-        void localRoomRuntime.generateQrDataUrl(roomCode).then((d) => setQrUrl(d.dataUrl)).catch(() => {});
-      });
-  }, [roomCode, view?.phase, qrUrl]);
 
   if (error) {
     return (
