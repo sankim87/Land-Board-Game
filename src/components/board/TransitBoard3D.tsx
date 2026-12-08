@@ -1,0 +1,1675 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import type {
+  PublicBoardView,
+  PublicPosting,
+  RailEdge,
+} from '../../../games/junction/shared/types.js';
+import { TransitBoardCanvas } from './TransitBoardCanvas.js';
+import {
+  buildFountainPlaza3D,
+  buildLandmark3D,
+  buildLocomotive3D,
+  buildMiniatureTownhouse3D,
+  buildSailboat3D,
+  buildStoneArchBridge3D,
+  buildTree3D,
+} from './board3dModels.js';
+import {
+  createDetailedBoardSurfaceTextures,
+  createMeadowTexture,
+  createSandstoneTexture,
+  createTableContactShadowTexture,
+  createTurquoiseWaterTexture,
+  createWoodTableTextures,
+  type DetailedBoardTextureSet,
+  type WoodTableTextureSet,
+} from './board3dTextures.js';
+
+interface TransitBoard3DProps {
+  board: PublicBoardView;
+  highlightTrainId?: string | null;
+  selectedEdgeId?: string | null;
+  draftRouteEdgeIds?: string[];
+  buildableEdgeIds?: Set<string>;
+  selectedBuildEdgeId?: string | null;
+  compact?: boolean;
+  onEdgeClick?: (edge: RailEdge) => void;
+  onPostingClick?: (posting: PublicPosting) => void;
+}
+
+interface LabelAnchor {
+  id: string;
+  worldPos: THREE.Vector3;
+  kind:
+    | 'train'
+    | 'landmark'
+    | 'stationCode'
+    | 'bridge'
+    | 'ownerBridge'
+    | 'ownerRail'
+    | 'plaza'
+    | 'posting'
+    | 'resolveStep'
+    | 'resolveDelivery';
+  text: string;
+  color?: string;
+  textColor?: string;
+  borderColor?: string;
+  accent?: boolean;
+  posting?: PublicPosting;
+}
+
+type CameraPreset = 'diorama' | 'aerial' | 'bridge';
+
+const CELL = 2.15;
+
+function detectWebGLSupport(): boolean {
+  try {
+    const c = document.createElement('canvas');
+    return Boolean(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl')));
+  } catch {
+    return false;
+  }
+}
+
+export const TransitBoard3D: React.FC<TransitBoard3DProps> = (props) => {
+  const [webglSupported] = useState(() => (typeof window !== 'undefined' ? detectWebGLSupport() : false));
+  if (!webglSupported) {
+    return <TransitBoardCanvas {...props} />;
+  }
+  return <TransitBoard3DInner {...props} />;
+};
+
+const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
+  board,
+  highlightTrainId,
+  selectedEdgeId,
+  draftRouteEdgeIds = [],
+  buildableEdgeIds,
+  selectedBuildEdgeId,
+  compact = false,
+  onEdgeClick,
+  onPostingClick,
+}) => {
+  const { map, trains, publicPostings, hotspotActive, hotspotEdgeIds, lastResolution, phase } = board;
+
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const canvasHostRef = useRef<HTMLDivElement | null>(null);
+  const labelRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const hoveredEdgeRef = useRef<string | null>(null);
+
+  const [cameraPreset, setCameraPreset] = useState<CameraPreset>('diorama');
+  const [showCoords, setShowCoords] = useState(false);
+  const [hoveredEdgeLabel, setHoveredEdgeLabel] = useState<string | null>(null);
+
+  // Refs for persistent Three.js objects across state updates
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const controlsRef = useRef<OrbitControls | null>(null);
+  const dynamicGroupRef = useRef<THREE.Group | null>(null);
+  const staticGroupRef = useRef<THREE.Group | null>(null);
+  const edgeHitMeshesRef = useRef<THREE.Mesh[]>([]);
+  const hoverHighlightRef = useRef<THREE.Mesh | null>(null);
+
+  const waterTexRef = useRef<THREE.CanvasTexture | null>(null);
+  const sandstoneTexRef = useRef<THREE.CanvasTexture | null>(null);
+  const woodTexRef = useRef<WoodTableTextureSet | null>(null);
+  const meadowTexRef = useRef<THREE.CanvasTexture | null>(null);
+  const shadowTexRef = useRef<THREE.CanvasTexture | null>(null);
+  const boardSurfaceTexRef = useRef<DetailedBoardTextureSet | null>(null);
+
+  const cameraGoalRef = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>(null);
+  const requestRenderRef = useRef<() => void>(() => {});
+  const onEdgeClickRef = useRef(onEdgeClick);
+  onEdgeClickRef.current = onEdgeClick;
+
+  const boardW = (map.cols - 1) * CELL;
+  const boardD = (map.rows - 1) * CELL;
+
+  const worldOf = useCallback(
+    (col: number, row: number, y = 0): THREE.Vector3 => {
+      return new THREE.Vector3(
+        col * CELL - boardW / 2,
+        y,
+        row * CELL - boardD / 2,
+      );
+    },
+    [boardW, boardD],
+  );
+
+  const stationWorld = useCallback(
+    (stationId: string, y = 0): THREE.Vector3 => {
+      const s = map.stations[stationId];
+      return worldOf(s?.col ?? 0, s?.row ?? 0, y);
+    },
+    [map.stations, worldOf],
+  );
+
+  const trainById = useMemo(() => new Map(trains.map((t) => [t.id, t])), [trains]);
+  const draftRouteSet = useMemo(() => new Set(draftRouteEdgeIds), [draftRouteEdgeIds]);
+  const hotspotSet = useMemo(() => new Set(hotspotEdgeIds), [hotspotEdgeIds]);
+
+  const postingsByEdge = useMemo(() => {
+    const m = new Map<string, PublicPosting[]>();
+    for (const p of publicPostings) {
+      const list = m.get(p.edgeId) ?? [];
+      list.push(p);
+      m.set(p.edgeId, list);
+    }
+    return m;
+  }, [publicPostings]);
+
+  // Structural keys decouple Three.js scene rebuilds from 1-second server clock ticks!
+  const staticLayoutKey = useMemo(() => {
+    const bridges = Object.values(map.edges)
+      .filter((e) => e.isBridge)
+      .map((e) => e.id)
+      .sort()
+      .join(',');
+    const landmarks = Object.values(map.stations)
+      .filter((s) => Boolean(s.name))
+      .map((s) => `${s.id}:${s.name}`)
+      .sort()
+      .join(',');
+    const plazas = map.plazas.map((p) => `${p.col},${p.row}`).join('|');
+    return `${map.cols}x${map.rows}:r${map.riverAfterCol}:b[${bridges}]:l[${landmarks}]:p[${plazas}]`;
+  }, [map]);
+
+  const dynamicSceneKey = useMemo(() => {
+    const edgeSig = Object.values(map.edges)
+      .map((e) => `${e.id}:${e.kind}:${e.ownerTrainId ?? ''}`)
+      .join('|');
+    const trainSig = trains
+      .map((t) => `${t.id}:${t.stationId}:${t.currentDestinationId}:${t.color}`)
+      .join('|');
+    const plazaSig = map.plazas
+      .map((p) => `${p.id}:${p.surroundedRound ?? ''}:${p.freeActiveRound ?? ''}`)
+      .join('|');
+    const buildSig = buildableEdgeIds ? Array.from(buildableEdgeIds).sort().join(',') : '';
+    const resolveSig =
+      phase === 'RESOLVE' && lastResolution
+        ? lastResolution.movements
+            .map((m) => `${m.trainId}:${m.deliveredStationId ?? ''}:${m.steps.map((s) => `${s.fromStationId}-${s.toStationId}:${s.outcome}`).join(',')}`)
+            .join('|')
+        : '';
+    return [
+      phase,
+      board.round,
+      highlightTrainId ?? '',
+      selectedEdgeId ?? '',
+      selectedBuildEdgeId ?? '',
+      hotspotActive ? hotspotEdgeIds.join(',') : '',
+      draftRouteEdgeIds.join(','),
+      buildSig,
+      edgeSig,
+      trainSig,
+      plazaSig,
+      resolveSig,
+    ].join('##');
+  }, [
+    map,
+    trains,
+    phase,
+    board.round,
+    highlightTrainId,
+    selectedEdgeId,
+    selectedBuildEdgeId,
+    hotspotActive,
+    hotspotEdgeIds,
+    draftRouteEdgeIds,
+    buildableEdgeIds,
+    lastResolution,
+  ]);
+
+  const postingsSig = useMemo(
+    () => publicPostings.map((p) => `${p.id}:${p.edgeId}:${p.price}`).join('|'),
+    [publicPostings],
+  );
+
+  // Keep fresh state in a ref so structural-key effects read current values without firing on clock ticks
+  const latestStateRef = useRef({
+    map,
+    trains,
+    phase,
+    round: board.round,
+    lastResolution,
+    highlightTrainId,
+    selectedEdgeId,
+    draftRouteSet,
+    buildableEdgeIds,
+    selectedBuildEdgeId,
+    hotspotActive,
+    hotspotSet,
+    trainById,
+    postingsByEdge,
+    worldOf,
+    stationWorld,
+    boardW,
+    boardD,
+  });
+  latestStateRef.current = {
+    map,
+    trains,
+    phase,
+    round: board.round,
+    lastResolution,
+    highlightTrainId,
+    selectedEdgeId,
+    draftRouteSet,
+    buildableEdgeIds,
+    selectedBuildEdgeId,
+    hotspotActive,
+    hotspotSet,
+    trainById,
+    postingsByEdge,
+    worldOf,
+    stationWorld,
+    boardW,
+    boardD,
+  };
+
+  // Compute screen-projected 3D label anchors (strictly ZERO private prices!)
+  const labelAnchors = useMemo<LabelAnchor[]>(() => {
+    const {
+      map: curMap,
+      trains: curTrains,
+      phase: curPhase,
+      round: curRound,
+      lastResolution: curResolution,
+      highlightTrainId: curHighlight,
+      trainById: curTrainById,
+      postingsByEdge: curPostingsByEdge,
+      worldOf: curWorldOf,
+      stationWorld: curStationWorld,
+      boardW: curBoardW,
+      boardD: curBoardD,
+    } = latestStateRef.current;
+    const list: LabelAnchor[] = [];
+
+    // 1. Named Landmarks & Optional Station Coordinates
+    for (const st of Object.values(curMap.stations)) {
+      const base = curWorldOf(st.col, st.row, 0);
+      if (st.name) {
+        const isDest = curHighlight && curTrainById.get(curHighlight)?.currentDestinationId === st.id;
+        list.push({
+          id: `lm_${st.id}`,
+          worldPos: new THREE.Vector3(base.x, 0.25, base.z + 0.52),
+          kind: 'landmark',
+          text: st.name,
+          accent: Boolean(isDest),
+        });
+      } else if (showCoords) {
+        list.push({
+          id: `cd_${st.id}`,
+          worldPos: new THREE.Vector3(base.x, 0.14, base.z + 0.38),
+          kind: 'stationCode',
+          text: st.code,
+        });
+      }
+    }
+
+    // 2. Plazas
+    for (const plaza of curMap.plazas) {
+      const cx = (plaza.col + 0.5) * CELL - curBoardW / 2;
+      const cz = (plaza.row + 0.5) * CELL - curBoardD / 2;
+      const builtCount = plaza.edgeIds.filter((eid) => curMap.edges[eid]?.kind !== 'candidate').length;
+      const isSurrounded = plaza.surroundedRound !== null;
+      const isFreeNow = plaza.freeActiveRound === curRound;
+      const isFreeNext = plaza.freeActiveRound === curRound + 1;
+      list.push({
+        id: `plz_${plaza.id}`,
+        worldPos: new THREE.Vector3(cx, 0.42, cz + 0.28),
+        kind: 'plaza',
+        text: isSurrounded
+          ? isFreeNow
+            ? '이번 운행 무료'
+            : isFreeNext
+              ? '다음 운행 무료'
+              : '광장 포위'
+          : `광장 ${builtCount}/4`,
+        accent: isSurrounded || builtCount === 3,
+      });
+    }
+
+    // Build set of edges currently displaying a RESOLVE movement step badge
+    const edgesWithResolveStep = new Set<string>();
+    if (curPhase === 'RESOLVE' && curResolution) {
+      for (const mov of curResolution.movements) {
+        for (const step of mov.steps) {
+          if (step.outcome === 'blocked' || step.outcome === 'pass_ok' || step.outcome === 'plaza_free_ok') {
+            const pairKey = [step.fromStationId, step.toStationId].sort().join('|');
+            edgesWithResolveStep.add(pairKey);
+          }
+        }
+      }
+    }
+
+    // 3. Bridges, Private Owners & Public Postings
+    for (const edge of Object.values(curMap.edges)) {
+      const p1 = curStationWorld(edge.from, 0);
+      const p2 = curStationWorld(edge.to, 0);
+      const mid = p1.clone().add(p2).multiplyScalar(0.5);
+      const owner = edge.ownerTrainId ? curTrainById.get(edge.ownerTrainId) : null;
+      const pairKey = [edge.from, edge.to].sort().join('|');
+      const edgePostings = curPhase !== 'RESOLVE' ? curPostingsByEdge.get(edge.id) : undefined;
+      const hasPosting = Boolean(edgePostings && edgePostings.length > 0);
+      const hasResolveStep = edgesWithResolveStep.has(pairKey);
+
+      if (edge.isBridge && edge.bridgeName) {
+        list.push({
+          id: `br_${edge.id}`,
+          worldPos: new THREE.Vector3(mid.x, 0.58, mid.z - 0.44),
+          kind: 'bridge',
+          text: edge.bridgeName,
+        });
+      }
+
+      if (edge.kind === 'private' && owner) {
+        if (edge.isBridge) {
+          list.push({
+            id: `own_${edge.id}`,
+            worldPos: new THREE.Vector3(mid.x, 0.36, mid.z + 0.48),
+            kind: 'ownerBridge',
+            text: `${owner.numberLabel}호 소유`,
+            borderColor: owner.color,
+          });
+        } else if (!compact && !hasPosting && !hasResolveStep) {
+          list.push({
+            id: `own_${edge.id}`,
+            worldPos: new THREE.Vector3(mid.x, 0.24, mid.z),
+            kind: 'ownerRail',
+            text: `#${owner.numberLabel}`,
+            color: owner.color,
+            textColor: owner.textOnColor,
+          });
+        }
+      }
+
+      if (hasPosting && edgePostings) {
+        list.push({
+          id: `post_${edge.id}`,
+          worldPos: new THREE.Vector3(mid.x, edge.isBridge ? 0.96 : 0.80, edge.isBridge ? mid.z + 0.08 : mid.z),
+          kind: 'posting',
+          text: `${compact ? '요청 ' : '공개 요청 '}${edgePostings[0].price}C${edgePostings.length > 1 ? ` +${edgePostings.length - 1}` : ''}`,
+          posting: edgePostings[0],
+        });
+      }
+    }
+
+    // 4. Train Number Badges hovering right above each 3D locomotive
+    const byStation = new Map<string, typeof curTrains>();
+    for (const t of curTrains) {
+      const arr = byStation.get(t.stationId) ?? [];
+      arr.push(t);
+      byStation.set(t.stationId, arr);
+    }
+    for (const [stId, groupTrains] of byStation.entries()) {
+      const base = curStationWorld(stId, 0);
+      groupTrains.forEach((tr, i) => {
+        const angle = (i * 2 * Math.PI) / Math.max(1, groupTrains.length);
+        const spread = groupTrains.length === 1 ? 0 : 0.42;
+        list.push({
+          id: `tr_${tr.id}`,
+          worldPos: new THREE.Vector3(
+            base.x + Math.cos(angle) * spread,
+            1.08,
+            base.z + Math.sin(angle) * spread,
+          ),
+          kind: 'train',
+          text: `${tr.numberLabel}`,
+          color: tr.color,
+          textColor: tr.textOnColor,
+          accent: curHighlight === tr.id,
+        });
+      });
+    }
+
+    // 5. RESOLVE Stamps (✓ 통과 / ✕ 대기 / +4점!)
+    if (curPhase === 'RESOLVE' && curResolution) {
+      const deliveryCountByStation = new Map<string, number>();
+      for (const mov of curResolution.movements) {
+        const tr = curTrainById.get(mov.trainId);
+        if (!tr) continue;
+        mov.steps.forEach((step, idx) => {
+          if (step.outcome === 'blocked' || step.outcome === 'pass_ok' || step.outcome === 'plaza_free_ok') {
+            const p1 = curStationWorld(step.fromStationId, 0);
+            const p2 = curStationWorld(step.toStationId, 0);
+            const mid = p1.clone().add(p2).multiplyScalar(0.5);
+            const isBlocked = step.outcome === 'blocked';
+            list.push({
+              id: `rst_${mov.trainId}_${idx}`,
+              worldPos: new THREE.Vector3(mid.x, 0.88, mid.z),
+              kind: 'resolveStep',
+              text: step.badgeText ?? (isBlocked ? `${tr.numberLabel} ✕ 대기` : `${tr.numberLabel} ✓ 통과`),
+              color: isBlocked ? '#C52840' : '#066E50',
+              textColor: '#FFFFFF',
+            });
+          }
+        });
+        if (mov.delivered && mov.deliveredStationId) {
+          const dp = curStationWorld(mov.deliveredStationId, 0);
+          const stackIdx = deliveryCountByStation.get(mov.deliveredStationId) ?? 0;
+          deliveryCountByStation.set(mov.deliveredStationId, stackIdx + 1);
+          list.push({
+            id: `del_${mov.trainId}`,
+            worldPos: new THREE.Vector3(dp.x, 2.08 + stackIdx * 0.56, dp.z),
+            kind: 'resolveDelivery',
+            text: `${tr.numberLabel}호 +4점!`,
+          });
+        }
+      }
+    }
+
+    return list;
+  }, [staticLayoutKey, dynamicSceneKey, postingsSig, showCoords, compact]);
+
+  const labelAnchorsRef = useRef<LabelAnchor[]>(labelAnchors);
+  labelAnchorsRef.current = labelAnchors;
+
+  useEffect(() => {
+    requestRenderRef.current();
+  }, [labelAnchors]);
+
+  // Compute preset camera poses cleanly scaled to map size (6x6 or 8x8)
+  const computePresetCamera = useCallback(
+    (preset: CameraPreset): { pos: THREE.Vector3; target: THREE.Vector3 } => {
+      const span = Math.max(boardW, boardD);
+      const riverX = (map.riverAfterCol + 0.5) * CELL - boardW / 2;
+
+      if (preset === 'aerial') {
+        return {
+          pos: new THREE.Vector3(0, span * 2.02, span * 0.28),
+          target: new THREE.Vector3(0, 0, 0.08),
+        };
+      }
+      if (preset === 'bridge') {
+        return {
+          pos: new THREE.Vector3(riverX - 4.1, 4.5, 5.8),
+          target: new THREE.Vector3(riverX, 0.15, -0.2),
+        };
+      }
+      // Hero 3/4 Diorama Angle — sculpted depth, walnut tabletop framing & rich board detail
+      if (compact) {
+        return {
+          pos: new THREE.Vector3(-span * 0.22, span * 1.28, span * 1.42),
+          target: new THREE.Vector3(0, -0.08, 0.10),
+        };
+      }
+      return {
+        pos: new THREE.Vector3(-span * 0.24, span * 1.19, span * 1.32),
+        target: new THREE.Vector3(0, -0.08, 0.10),
+      };
+    },
+    [boardW, boardD, map.riverAfterCol, compact],
+  );
+
+  const selectCameraPreset = useCallback(
+    (preset: CameraPreset) => {
+      setCameraPreset(preset);
+      cameraGoalRef.current = computePresetCamera(preset);
+      requestRenderRef.current();
+    },
+    [computePresetCamera],
+  );
+
+  // -------------------- 1. INITIALIZE THREE.JS SCENE & DEMAND-DRIVEN LOOP --------------------
+  useEffect(() => {
+    const host = canvasHostRef.current;
+    if (!host) return;
+
+    const scene = new THREE.Scene();
+    sceneRef.current = scene;
+
+    const width = Math.max(host.clientWidth, 320);
+    const height = Math.max(host.clientHeight, 260);
+
+    const camera = new THREE.PerspectiveCamera(35, width / height, 0.1, 120);
+    const initialPose = computePresetCamera('diorama');
+    camera.position.copy(initialPose.pos);
+    cameraRef.current = camera;
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: true,
+      powerPreference: 'high-performance',
+    });
+    renderer.setSize(width, height);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Bake shadows only when board meshes actually change — zero per-frame shadow re-render cost!
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+    renderer.domElement.style.display = 'block';
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    renderer.domElement.style.outline = 'none';
+    host.innerHTML = '';
+    host.appendChild(renderer.domElement);
+    rendererRef.current = renderer;
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.copy(initialPose.target);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.095;
+    controls.enableRotate = true;
+    controls.enableZoom = true;
+    controls.enablePan = !compact;
+    controls.minDistance = 4.6;
+    controls.maxDistance = 32;
+    controls.minPolarAngle = 0.14;
+    controls.maxPolarAngle = Math.PI / 2.22;
+    controls.update();
+    controlsRef.current = controls;
+
+    // Sunlit Museum Tabletop Lighting Rig (fast directional specular sheen on satin wood, zero PMREM overhead)
+    const hemi = new THREE.HemisphereLight(0xf6f9ff, 0xcab08a, 1.05);
+    scene.add(hemi);
+
+    const sun = new THREE.DirectionalLight(0xfff5e0, 1.75);
+    sun.position.set(-10, 17, 11);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.camera.near = 2;
+    sun.shadow.camera.far = 48;
+    const d = 13.5;
+    sun.shadow.camera.left = -d;
+    sun.shadow.camera.right = d;
+    sun.shadow.camera.top = d;
+    sun.shadow.camera.bottom = -d;
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.025;
+    scene.add(sun);
+
+    // Clean angled skylight dedicated to smooth specular reflection gliding across the varnished wood planks
+    const specularSkylight = new THREE.DirectionalLight(0xfffaf0, 1.55);
+    specularSkylight.position.set(6, 9.5, -14);
+    scene.add(specularSkylight);
+
+    // Procedural Tactile PBR Textures
+    const woodTex = createWoodTableTextures();
+    const waterTex = createTurquoiseWaterTexture();
+    const sandstoneTex = createSandstoneTexture();
+    const meadowTex = createMeadowTexture();
+    const shadowTex = createTableContactShadowTexture();
+    woodTexRef.current = woodTex;
+    waterTexRef.current = waterTex;
+    sandstoneTexRef.current = sandstoneTex;
+    meadowTexRef.current = meadowTex;
+    shadowTexRef.current = shadowTex;
+
+    const staticGroup = new THREE.Group();
+    const dynamicGroup = new THREE.Group();
+    scene.add(staticGroup);
+    scene.add(dynamicGroup);
+    staticGroupRef.current = staticGroup;
+    dynamicGroupRef.current = dynamicGroup;
+
+    // Hover indicator ribbon for interactive 3D rails
+    const hoverMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 0.08, 0.36),
+      new THREE.MeshStandardMaterial({
+        color: 0xf7c954,
+        emissive: 0xe69c18,
+        emissiveIntensity: 0.75,
+        transparent: true,
+        opacity: 0.55,
+      }),
+    );
+    hoverMesh.visible = false;
+    scene.add(hoverMesh);
+    hoverHighlightRef.current = hoverMesh;
+
+    // True On-Demand Render Loop: silky 60fps while dragging/zooming/gliding, 0% GPU/CPU when settled!
+    let rafId = 0;
+    let disposed = false;
+    let needsRender = true;
+    let inControlsUpdate = false;
+    let lastFrameMs = performance.now();
+    const prevCamPos = new THREE.Vector3();
+    const prevTarget = new THREE.Vector3();
+    const projVec = new THREE.Vector3();
+
+    const projectLabels = () => {
+      const cw = renderer.domElement.clientWidth;
+      const ch = renderer.domElement.clientHeight;
+      for (const anchor of labelAnchorsRef.current) {
+        const el = labelRefs.current.get(anchor.id);
+        if (!el) continue;
+        projVec.copy(anchor.worldPos).project(camera);
+        if (projVec.z > 1) {
+          el.style.opacity = '0';
+          continue;
+        }
+        const sx = (projVec.x * 0.5 + 0.5) * cw;
+        const sy = (-projVec.y * 0.5 + 0.5) * ch;
+        const inView = sx > -40 && sx < cw + 40 && sy > -30 && sy < ch + 30;
+        el.style.opacity = inView ? '1' : '0';
+        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+      }
+    };
+
+    const renderStep = (now: number) => {
+      rafId = 0;
+      if (disposed) return;
+
+      const dt = Math.min(Math.max((now - lastFrameMs) / 1000, 0.008), 0.05);
+      lastFrameMs = now;
+      needsRender = false;
+
+      // Smooth preset camera glide
+      if (cameraGoalRef.current) {
+        camera.position.lerp(cameraGoalRef.current.pos, Math.min(1, dt * 7));
+        controls.target.lerp(cameraGoalRef.current.target, Math.min(1, dt * 7));
+        if (
+          camera.position.distanceTo(cameraGoalRef.current.pos) < 0.03 &&
+          controls.target.distanceTo(cameraGoalRef.current.target) < 0.03
+        ) {
+          camera.position.copy(cameraGoalRef.current.pos);
+          controls.target.copy(cameraGoalRef.current.target);
+          cameraGoalRef.current = null;
+        }
+      }
+
+      prevCamPos.copy(camera.position);
+      prevTarget.copy(controls.target);
+      inControlsUpdate = true;
+      controls.update();
+      inControlsUpdate = false;
+
+      const cameraStillMoving =
+        camera.position.distanceToSquared(prevCamPos) > 1e-5 ||
+        controls.target.distanceToSquared(prevTarget) > 1e-5;
+
+      renderer.render(scene, camera);
+      projectLabels();
+
+      if (cameraGoalRef.current !== null || cameraStillMoving || needsRender) {
+        rafId = window.requestAnimationFrame(renderStep);
+      }
+    };
+
+    const requestRender = () => {
+      if (disposed || inControlsUpdate) return;
+      needsRender = true;
+      if (!rafId) {
+        lastFrameMs = performance.now();
+        rafId = window.requestAnimationFrame(renderStep);
+      }
+    };
+    requestRenderRef.current = requestRender;
+
+    // Cancel automatic preset glide if user manually drags/zooms
+    const onControlStart = () => {
+      cameraGoalRef.current = null;
+      requestRender();
+    };
+    const onControlChange = () => {
+      requestRender();
+    };
+    controls.addEventListener('start', onControlStart);
+    controls.addEventListener('change', onControlChange);
+
+    // Raycasting for 3D Hover & Click
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let downX = 0;
+    let downY = 0;
+
+    const getHitEdge = (clientX: number, clientY: number): RailEdge | null => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(edgeHitMeshesRef.current, false);
+      if (hits.length === 0) return null;
+      return (hits[0].object.userData.edge as RailEdge) ?? null;
+    };
+
+    const handlePointerMove = (ev: PointerEvent) => {
+      if (ev.buttons > 0) {
+        requestRender();
+      }
+      if (!onEdgeClickRef.current) return;
+      const edge = getHitEdge(ev.clientX, ev.clientY);
+      if (edge) {
+        renderer.domElement.style.cursor = 'pointer';
+        if (hoveredEdgeRef.current !== edge.id) {
+          hoveredEdgeRef.current = edge.id;
+          const hitMesh = edgeHitMeshesRef.current.find((m) => (m.userData.edge as RailEdge)?.id === edge.id);
+          if (hitMesh && hoverHighlightRef.current) {
+            hoverHighlightRef.current.visible = true;
+            hoverHighlightRef.current.position.copy(hitMesh.position);
+            hoverHighlightRef.current.position.y = 0.13;
+            hoverHighlightRef.current.rotation.copy(hitMesh.rotation);
+            hoverHighlightRef.current.scale.set(
+              (hitMesh.userData.edgeLen as number) ?? CELL,
+              1,
+              1,
+            );
+          }
+          setHoveredEdgeLabel(edge.bridgeName ?? `${edge.from}–${edge.to}`);
+          requestRender();
+        }
+      } else if (hoveredEdgeRef.current !== null) {
+        renderer.domElement.style.cursor = 'grab';
+        hoveredEdgeRef.current = null;
+        if (hoverHighlightRef.current) hoverHighlightRef.current.visible = false;
+        setHoveredEdgeLabel(null);
+        requestRender();
+      }
+    };
+
+    const handlePointerDown = (ev: PointerEvent) => {
+      downX = ev.clientX;
+      downY = ev.clientY;
+      requestRender();
+    };
+
+    const handlePointerUp = (ev: PointerEvent) => {
+      requestRender();
+      if (!onEdgeClickRef.current) return;
+      const dist = Math.hypot(ev.clientX - downX, ev.clientY - downY);
+      if (dist > 6) return; // User orbited/panned, not clicked
+      const edge = getHitEdge(ev.clientX, ev.clientY);
+      if (edge) {
+        onEdgeClickRef.current(edge);
+      }
+    };
+
+    const handleWheel = () => {
+      requestRender();
+    };
+
+    renderer.domElement.style.cursor = 'grab';
+    renderer.domElement.addEventListener('pointermove', handlePointerMove);
+    renderer.domElement.addEventListener('pointerdown', handlePointerDown);
+    renderer.domElement.addEventListener('pointerup', handlePointerUp);
+    renderer.domElement.addEventListener('wheel', handleWheel, { passive: true });
+
+    // Responsive ResizeObserver
+    const ro = new ResizeObserver(() => {
+      const w = Math.max(host.clientWidth, 300);
+      const h = Math.max(host.clientHeight, 240);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+      requestRender();
+    });
+    ro.observe(host);
+
+    requestRender();
+
+    return () => {
+      disposed = true;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      ro.disconnect();
+      controls.removeEventListener('start', onControlStart);
+      controls.removeEventListener('change', onControlChange);
+      renderer.domElement.removeEventListener('pointermove', handlePointerMove);
+      renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
+      renderer.domElement.removeEventListener('pointerup', handlePointerUp);
+      renderer.domElement.removeEventListener('wheel', handleWheel);
+      controls.dispose();
+      woodTex.map.dispose();
+      woodTex.bumpMap.dispose();
+      woodTex.roughnessMap.dispose();
+      waterTex.dispose();
+      sandstoneTex.dispose();
+      meadowTex.dispose();
+      shadowTex.dispose();
+      if (boardSurfaceTexRef.current) {
+        boardSurfaceTexRef.current.westMap.dispose();
+        boardSurfaceTexRef.current.westBump.dispose();
+        boardSurfaceTexRef.current.westRough.dispose();
+        boardSurfaceTexRef.current.eastMap.dispose();
+        boardSurfaceTexRef.current.eastBump.dispose();
+        boardSurfaceTexRef.current.eastRough.dispose();
+        boardSurfaceTexRef.current = null;
+      }
+      renderer.dispose();
+    };
+  }, [compact, computePresetCamera]);
+
+  // -------------------- 2. BUILD WOOD TABLETOP, DETAILED BOARD DECK, CANAL, BRIDGES & LANDMARKS --------------------
+  useEffect(() => {
+    const group = staticGroupRef.current;
+    const woodTex = woodTexRef.current;
+    const waterTex = waterTexRef.current;
+    const sandstoneTex = sandstoneTexRef.current;
+    const meadowTex = meadowTexRef.current;
+    const shadowTex = shadowTexRef.current;
+    if (!group || !woodTex || !waterTex || !sandstoneTex || !meadowTex || !shadowTex) return;
+
+    group.clear();
+    if (boardSurfaceTexRef.current) {
+      boardSurfaceTexRef.current.westMap.dispose();
+      boardSurfaceTexRef.current.westBump.dispose();
+      boardSurfaceTexRef.current.westRough.dispose();
+      boardSurfaceTexRef.current.eastMap.dispose();
+      boardSurfaceTexRef.current.eastBump.dispose();
+      boardSurfaceTexRef.current.eastRough.dispose();
+      boardSurfaceTexRef.current = null;
+    }
+
+    const riverX = (map.riverAfterCol + 0.5) * CELL - boardW / 2;
+    const riverW = CELL * 0.72;
+    const marginX = 1.45;
+    const marginZ = 1.35;
+    const totalW = boardW + marginX * 2;
+    const totalD = boardD + marginZ * 2;
+
+    const leftEdge = -totalW / 2;
+    const rightEdge = totalW / 2;
+    const westWidth = riverX - riverW / 2 - leftEdge;
+    const eastWidth = rightEdge - (riverX + riverW / 2);
+
+    // 1. Clean Light-Reflecting Satin Wood Tabletop Floor (zero scrolling water overload!)
+    const woodTablePlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(totalW * 4.8, totalD * 4.8),
+      new THREE.MeshStandardMaterial({
+        map: woodTex.map,
+        bumpMap: woodTex.bumpMap,
+        bumpScale: 0.016,
+        roughnessMap: woodTex.roughnessMap,
+        roughness: 0.96,
+        metalness: 0.06,
+        envMapIntensity: 1.25,
+      }),
+    );
+    woodTablePlane.rotation.x = -Math.PI / 2;
+    woodTablePlane.position.y = -0.56;
+    woodTablePlane.receiveShadow = true;
+    group.add(woodTablePlane);
+
+    // Soft grounded contact shadow resting on the polished wood tabletop beneath the board plinth
+    const contactShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(totalW + 1.8, totalD + 1.8),
+      new THREE.MeshBasicMaterial({
+        map: shadowTex,
+        transparent: true,
+        opacity: 0.62,
+        depthWrite: false,
+      }),
+    );
+    contactShadow.rotation.x = -Math.PI / 2;
+    contactShadow.position.y = -0.552;
+    group.add(contactShadow);
+
+    // 2. Handcrafted Walnut & Brushed-Brass Tabletop Diorama Plinth Frame
+    const walnutFrameMat = new THREE.MeshStandardMaterial({
+      color: 0x5c3e26,
+      roughness: 0.36,
+      metalness: 0.08,
+      envMapIntensity: 1.1,
+    });
+    const brassTrimMat = new THREE.MeshStandardMaterial({
+      color: 0xd9a742,
+      roughness: 0.28,
+      metalness: 0.80,
+      envMapIntensity: 1.25,
+    });
+
+    const frameThick = 0.24;
+    const frameH = 0.58;
+    const outerW = totalW + frameThick * 2;
+    const outerD = totalD + frameThick * 2;
+
+    // Solid bottom plinth base tray supporting both land slabs and the recessed canal
+    const baseTray = new THREE.Mesh(new THREE.BoxGeometry(outerW, 0.14, outerD), walnutFrameMat);
+    baseTray.position.set(0, -0.49, 0);
+    baseTray.castShadow = true;
+    baseTray.receiveShadow = true;
+    group.add(baseTray);
+
+    // Four beveled walnut perimeter moldings enclosing the board cleanly on the table
+    const northFrame = new THREE.Mesh(new THREE.BoxGeometry(outerW, frameH, frameThick), walnutFrameMat);
+    northFrame.position.set(0, -0.27, -totalD / 2 - frameThick / 2);
+    northFrame.castShadow = true;
+    northFrame.receiveShadow = true;
+    group.add(northFrame);
+
+    const southFrame = northFrame.clone();
+    southFrame.position.z = totalD / 2 + frameThick / 2;
+    group.add(southFrame);
+
+    const westFrame = new THREE.Mesh(new THREE.BoxGeometry(frameThick, frameH, totalD), walnutFrameMat);
+    westFrame.position.set(-totalW / 2 - frameThick / 2, -0.27, 0);
+    westFrame.castShadow = true;
+    westFrame.receiveShadow = true;
+    group.add(westFrame);
+
+    const eastFrame = westFrame.clone();
+    eastFrame.position.x = totalW / 2 + frameThick / 2;
+    group.add(eastFrame);
+
+    // Subtle brushed-brass inlay strips along top of walnut perimeter frame
+    const brassNS = new THREE.BoxGeometry(outerW - 0.08, 0.025, 0.045);
+    const brassEW = new THREE.BoxGeometry(0.045, 0.025, outerD - 0.08);
+    for (const bz of [-totalD / 2 - frameThick / 2, totalD / 2 + frameThick / 2]) {
+      const trim = new THREE.Mesh(brassNS, brassTrimMat);
+      trim.position.set(0, 0.03, bz);
+      group.add(trim);
+    }
+    for (const bx of [-totalW / 2 - frameThick / 2, totalW / 2 + frameThick / 2]) {
+      const trim = new THREE.Mesh(brassEW, brassTrimMat);
+      trim.position.set(bx, 0.03, 0);
+      group.add(trim);
+    }
+
+    // 3. Calm Glassy Resin River Canal (confined strictly inside the recessed board channel!)
+    const canalWater = new THREE.Mesh(
+      new THREE.PlaneGeometry(riverW + 0.16, totalD - 0.02),
+      new THREE.MeshStandardMaterial({
+        map: waterTex,
+        color: 0x45c4d4,
+        roughness: 0.18,
+        metalness: 0.10,
+        envMapIntensity: 1.25,
+      }),
+    );
+    canalWater.rotation.x = -Math.PI / 2;
+    canalWater.position.set(riverX, -0.18, 0);
+    canalWater.receiveShadow = true;
+    group.add(canalWater);
+
+    // 4. Board-Aligned High-Detail Architectural & Cartographic Surface Slabs
+    const boardSurfaces = createDetailedBoardSurfaceTextures({
+      cols: map.cols,
+      rows: map.rows,
+      riverAfterCol: map.riverAfterCol,
+      cellSize: CELL,
+      marginX,
+      marginZ,
+      westWidth,
+      eastWidth,
+      plazas: map.plazas,
+    });
+    boardSurfaceTexRef.current = boardSurfaces;
+
+    const westTopMat = new THREE.MeshStandardMaterial({
+      map: boardSurfaces.westMap,
+      bumpMap: boardSurfaces.westBump,
+      bumpScale: 0.022,
+      roughnessMap: boardSurfaces.westRough,
+      roughness: 0.94,
+      metalness: 0.03,
+      envMapIntensity: 0.72,
+    });
+    const eastTopMat = new THREE.MeshStandardMaterial({
+      map: boardSurfaces.eastMap,
+      bumpMap: boardSurfaces.eastBump,
+      bumpScale: 0.022,
+      roughnessMap: boardSurfaces.eastRough,
+      roughness: 0.94,
+      metalness: 0.03,
+      envMapIntensity: 0.72,
+    });
+    const cliffSideMat = new THREE.MeshStandardMaterial({
+      map: sandstoneTex,
+      color: 0xe6d6b8,
+      roughness: 0.86,
+    });
+
+    const slabH = 0.44;
+    const westSlab = new THREE.Mesh(
+      new THREE.BoxGeometry(westWidth, slabH, totalD),
+      [cliffSideMat, cliffSideMat, westTopMat, cliffSideMat, cliffSideMat, cliffSideMat],
+    );
+    westSlab.position.set(leftEdge + westWidth / 2, -slabH / 2, 0);
+    westSlab.receiveShadow = true;
+    westSlab.castShadow = true;
+    group.add(westSlab);
+
+    const eastSlab = new THREE.Mesh(
+      new THREE.BoxGeometry(eastWidth, slabH, totalD),
+      [cliffSideMat, cliffSideMat, eastTopMat, cliffSideMat, cliffSideMat, cliffSideMat],
+    );
+    eastSlab.position.set(riverX + riverW / 2 + eastWidth / 2, -slabH / 2, 0);
+    eastSlab.receiveShadow = true;
+    eastSlab.castShadow = true;
+    group.add(eastSlab);
+
+    // Carved Sandstone Embankment Coping Stones along the river shores
+    const copingMat = new THREE.MeshStandardMaterial({ color: 0xeae0cc, roughness: 0.72 });
+    const copingGeom = new THREE.BoxGeometry(0.11, 0.05, totalD);
+    for (const sx of [riverX - riverW / 2 + 0.04, riverX + riverW / 2 - 0.04]) {
+      const coping = new THREE.Mesh(copingGeom, copingMat);
+      coping.position.set(sx, 0.025, 0);
+      coping.receiveShadow = true;
+      group.add(coping);
+    }
+
+    // 5. Raised Layered Botanical Parks + Sculpted Miniature Trees
+    const parkMat = new THREE.MeshStandardMaterial({
+      map: meadowTex,
+      color: 0xc8e4b6,
+      roughness: 0.88,
+      envMapIntensity: 0.55,
+    });
+    const parkCurbMat = new THREE.MeshStandardMaterial({ color: 0xe0d5bf, roughness: 0.78 });
+
+    // Southwest Botanical Park
+    const swParkW = CELL * 2.1;
+    const swParkD = CELL * 1.95;
+    const swPark = new THREE.Mesh(
+      new THREE.BoxGeometry(swParkW, 0.06, swParkD),
+      [parkCurbMat, parkCurbMat, parkMat, parkCurbMat, parkCurbMat, parkCurbMat],
+    );
+    swPark.position.set(-boardW / 2 + CELL * 0.85, 0.03, boardD / 2 - CELL * 0.78);
+    swPark.receiveShadow = true;
+    group.add(swPark);
+
+    // Northwest Meadow Terrace
+    const nwParkW = CELL * 2.15;
+    const nwParkD = CELL * 1.25;
+    const nwPark = new THREE.Mesh(
+      new THREE.BoxGeometry(nwParkW, 0.06, nwParkD),
+      [parkCurbMat, parkCurbMat, parkMat, parkCurbMat, parkCurbMat, parkCurbMat],
+    );
+    nwPark.position.set(-boardW / 2 + CELL * 1.45, 0.03, -boardD / 2 + CELL * 0.35);
+    nwPark.receiveShadow = true;
+    group.add(nwPark);
+
+    // Cluster charming 3D trees in both parks (kept outside rail grid lines!)
+    const treeSpots: Array<[number, number, number, number]> = [
+      [-boardW / 2 - 0.55, boardD / 2 - 0.45, 1.05, 0],
+      [-boardW / 2 - 0.32, boardD / 2 - 1.25, 0.88, 1],
+      [-boardW / 2 + 0.45, boardD / 2 - 1.45, 0.92, 0],
+      [-boardW / 2 + 1.45, boardD / 2 - 0.55, 1.0, 2],
+      [-boardW / 2 + 0.52, -boardD / 2 - 0.52, 0.95, 1],
+      [-boardW / 2 + 2.52, -boardD / 2 - 0.45, 0.86, 0],
+      [boardW / 2 + 0.58, -boardD / 2 + 0.82, 0.9, 2],
+      [boardW / 2 + 0.55, boardD / 2 - 1.15, 0.85, 1],
+    ];
+    for (const [tx, tz, sc, variant] of treeSpots) {
+      const tree = buildTree3D(sc, variant);
+      tree.position.set(tx, 0.05, tz);
+      group.add(tree);
+    }
+
+    // 6. Sculpted Miniature Townhouses inside non-plaza blocks
+    for (let r = 0; r < map.rows - 1; r += 1) {
+      for (let c = 0; c < map.cols - 1; c += 1) {
+        if (c === map.riverAfterCol) continue;
+        if (map.plazas.some((p) => p.row === r && p.col === c)) continue;
+        if ((r * 3 + c) % 2 !== 0) continue;
+
+        const cx = (c + 0.5) * CELL - boardW / 2;
+        const cz = (r + 0.5) * CELL - boardD / 2;
+        const h1 = buildMiniatureTownhouse3D(r * 7 + c * 3);
+        h1.position.set(cx - 0.24, 0, cz - 0.16);
+        h1.rotation.y = ((r + c) % 4) * (Math.PI / 2);
+        group.add(h1);
+
+        const h2 = buildMiniatureTownhouse3D(r * 11 + c * 5 + 1);
+        h2.position.set(cx + 0.24, 0, cz + 0.18);
+        h2.rotation.y = ((r * 2 + c) % 4) * (Math.PI / 2);
+        group.add(h2);
+
+        if ((r + c) % 3 === 0) {
+          const miniTree = buildTree3D(0.62, r + c);
+          miniTree.position.set(cx + 0.26, 0, cz - 0.24);
+          group.add(miniTree);
+        }
+      }
+    }
+
+    // 7. Waterfront Wooden Pier + Moored Miniature Sailboat in the Calm Canal
+    const pierZ = boardD / 2 - CELL * 1.45;
+    const pierMat = new THREE.MeshStandardMaterial({ color: 0xb98d5c, roughness: 0.82 });
+    const pierDeck = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.06, 0.34), pierMat);
+    pierDeck.position.set(riverX + riverW / 2 - 0.22, -0.04, pierZ);
+    pierDeck.castShadow = true;
+    pierDeck.receiveShadow = true;
+    group.add(pierDeck);
+
+    const sailboat = buildSailboat3D();
+    sailboat.position.set(riverX - 0.05, -0.15, pierZ + 0.36);
+    sailboat.rotation.y = 0.45;
+    group.add(sailboat);
+
+    // 8. 3D Carved Stone Arch Bridges across the river
+    for (const edge of Object.values(map.edges)) {
+      if (!edge.isBridge) continue;
+      const p1 = stationWorld(edge.from, 0);
+      const p2 = stationWorld(edge.to, 0);
+      const mid = p1.clone().add(p2).multiplyScalar(0.5);
+      const bridge = buildStoneArchBridge3D(CELL, sandstoneTex);
+      bridge.position.set(mid.x, 0, mid.z);
+      group.add(bridge);
+    }
+
+    // 9. Bespoke 3D Architectural Landmarks beside Named Stations
+    for (const st of Object.values(map.stations)) {
+      if (!st.name) continue;
+      const p = worldOf(st.col, st.row, 0);
+      const landmark = buildLandmark3D(st.name);
+      // Offset cleanly onto an open corner beside the station intersection so tracks stay clear
+      const ox = st.col >= map.cols - 1 ? 0.68 : st.col === 0 ? -0.68 : 0.56;
+      const oz = st.row === 0 ? -0.64 : st.row >= map.rows - 1 ? 0.64 : -0.54;
+      landmark.position.set(p.x + ox, 0.02, p.z + oz);
+      group.add(landmark);
+    }
+
+    if (rendererRef.current) {
+      rendererRef.current.shadowMap.needsUpdate = true;
+    }
+    requestRenderRef.current();
+  }, [staticLayoutKey, compact]);
+
+  // -------------------- 3. UPDATE DYNAMIC RAILS, PLAZAS, STATIONS & 3D LOCOMOTIVES --------------------
+  useEffect(() => {
+    const group = dynamicGroupRef.current;
+    const waterTex = waterTexRef.current;
+    if (!group || !waterTex) return;
+
+    group.clear();
+    edgeHitMeshesRef.current = [];
+
+    // 1. Fountain Plazas (updates golden glow & ring when surrounded!)
+    for (const plaza of map.plazas) {
+      const cx = (plaza.col + 0.5) * CELL - boardW / 2;
+      const cz = (plaza.row + 0.5) * CELL - boardD / 2;
+      const builtCount = plaza.edgeIds.filter((eid) => map.edges[eid]?.kind !== 'candidate').length;
+      const isSurrounded = plaza.surroundedRound !== null;
+      const { group: pGroup } = buildFountainPlaza3D(
+        CELL,
+        isSurrounded,
+        builtCount / 4,
+        waterTex,
+      );
+      pGroup.position.set(cx, 0, cz);
+      group.add(pGroup);
+    }
+
+    // 2. 3D Ceramic Station Platform Tiles (shared geometries & materials)
+    const destStationId = highlightTrainId ? trainById.get(highlightTrainId)?.currentDestinationId : null;
+    const stationTileGeom = new THREE.CylinderGeometry(0.28, 0.32, 0.09, 8);
+    const stationRimGeom = new THREE.CylinderGeometry(0.32, 0.35, 0.06, 8);
+    const stationMatNormal = new THREE.MeshStandardMaterial({ color: 0xfffdf8, roughness: 0.45 });
+    const stationMatDest = new THREE.MeshStandardMaterial({
+      color: 0xfef0b3,
+      emissive: 0xd99014,
+      emissiveIntensity: 0.55,
+      roughness: 0.3,
+    });
+    const rimMatNormal = new THREE.MeshStandardMaterial({ color: 0x334558, roughness: 0.55 });
+    const rimMatDest = new THREE.MeshStandardMaterial({ color: 0xd4961a, roughness: 0.3, metalness: 0.7 });
+
+    for (const st of Object.values(map.stations)) {
+      const p = worldOf(st.col, st.row, 0);
+      const isDest = st.id === destStationId;
+
+      const rim = new THREE.Mesh(stationRimGeom, isDest ? rimMatDest : rimMatNormal);
+      rim.position.set(p.x, 0.03, p.z);
+      rim.receiveShadow = true;
+      group.add(rim);
+
+      const tile = new THREE.Mesh(stationTileGeom, isDest ? stationMatDest : stationMatNormal);
+      tile.position.set(p.x, 0.055, p.z);
+      tile.castShadow = true;
+      tile.receiveShadow = true;
+      group.add(tile);
+
+      if (isDest) {
+        const beacon = new THREE.Mesh(
+          new THREE.TorusGeometry(0.42, 0.038, 8, 24),
+          new THREE.MeshStandardMaterial({
+            color: 0xffc63a,
+            emissive: 0xe89c14,
+            emissiveIntensity: 0.9,
+          }),
+        );
+        beacon.rotation.x = Math.PI / 2;
+        beacon.position.set(p.x, 0.11, p.z);
+        group.add(beacon);
+      }
+    }
+
+    // 3. 3D Railway Tracks (Candidate / Public Double Steel / Enamel Private + Hit Meshes)
+    const sleeperMat = new THREE.MeshStandardMaterial({ color: 0x4f3c2c, roughness: 0.85 });
+    const steelRailMat = new THREE.MeshStandardMaterial({
+      color: 0xd5dfe8,
+      roughness: 0.30,
+      metalness: 0.78,
+      envMapIntensity: 1.2,
+    });
+    const publicBedMat = new THREE.MeshStandardMaterial({ color: 0x3b4d61, roughness: 0.62 });
+    const ceramicBedMat = new THREE.MeshStandardMaterial({ color: 0xfffdf8, roughness: 0.45 });
+    const candidateMat = new THREE.MeshStandardMaterial({ color: 0xc2b69f, roughness: 0.88 });
+    const buildableMat = new THREE.MeshStandardMaterial({
+      color: 0x09825f,
+      emissive: 0x066e50,
+      emissiveIntensity: 0.45,
+      roughness: 0.45,
+    });
+    const draftMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.85,
+    });
+    const hotspotMat = new THREE.MeshStandardMaterial({
+      color: 0xf7b932,
+      emissive: 0xe6950e,
+      emissiveIntensity: 0.85,
+      transparent: true,
+      opacity: 0.5,
+    });
+    const selectedHaloMat = new THREE.MeshStandardMaterial({
+      color: 0x1b2632,
+      transparent: true,
+      opacity: 0.28,
+    });
+    const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+
+    // Shared unit & standard geometries to eliminate hundreds of per-edge allocations
+    const unitBox = new THREE.BoxGeometry(1, 1, 1);
+    const tieGeom = new THREE.BoxGeometry(0.06, 0.025, 0.25);
+    const dashNormalGeom = new THREE.BoxGeometry(0.16, 0.025, 0.10);
+    const dashSelectedGeom = new THREE.BoxGeometry(0.16, 0.025, 0.20);
+    const pinGeom = new THREE.CylinderGeometry(0.15, 0.15, 0.14, 12);
+    const enamelMatCache = new Map<string, THREE.MeshStandardMaterial>();
+
+    const getEnamelMat = (hex: string) => {
+      let mat = enamelMatCache.get(hex);
+      if (!mat) {
+        mat = new THREE.MeshStandardMaterial({
+          color: new THREE.Color(hex),
+          roughness: 0.24,
+          metalness: 0.12,
+          envMapIntensity: 1.25,
+        });
+        enamelMatCache.set(hex, mat);
+      }
+      return mat;
+    };
+
+    for (const edge of Object.values(map.edges)) {
+      const p1 = stationWorld(edge.from, 0);
+      const p2 = stationWorld(edge.to, 0);
+      const mid = p1.clone().add(p2).multiplyScalar(0.5);
+      const dx = p2.x - p1.x;
+      const dz = p2.z - p1.z;
+      const len = Math.hypot(dx, dz);
+      const angleY = -Math.atan2(dz, dx);
+
+      const railGroup = new THREE.Group();
+      railGroup.position.set(mid.x, edge.isBridge ? 0.05 : 0.01, mid.z);
+      railGroup.rotation.y = angleY;
+
+      const isSelected = selectedEdgeId === edge.id;
+      const isDraft = draftRouteSet.has(edge.id);
+      const isBuildable = buildableEdgeIds?.has(edge.id) ?? false;
+      const isSelectedBuild = selectedBuildEdgeId === edge.id;
+      const isHotspot = hotspotActive && hotspotSet.has(edge.id);
+
+      // Invisible clickable hitbox for 3D raycasting
+      const hitBox = new THREE.Mesh(unitBox, hitMat);
+      hitBox.scale.set(len * 0.86, 0.28, 0.56);
+      hitBox.position.set(mid.x, 0.14, mid.z);
+      hitBox.rotation.y = angleY;
+      hitBox.userData = { edge, edgeLen: len * 0.84 };
+      group.add(hitBox);
+      edgeHitMeshesRef.current.push(hitBox);
+
+      if (isHotspot) {
+        const glow = new THREE.Mesh(unitBox, hotspotMat);
+        glow.scale.set(len * 0.88, 0.04, 0.46);
+        glow.position.y = 0.03;
+        railGroup.add(glow);
+      }
+
+      if (edge.kind === 'candidate') {
+        const segs = 5;
+        const dashGeom = isSelectedBuild ? dashSelectedGeom : dashNormalGeom;
+        const dashMat = isSelectedBuild || isBuildable ? buildableMat : candidateMat;
+        for (let s = 0; s < segs; s += 1) {
+          const sx = -len * 0.34 + (s / (segs - 1)) * (len * 0.68);
+          const dash = new THREE.Mesh(dashGeom, dashMat);
+          dash.position.set(sx, 0.015, 0);
+          railGroup.add(dash);
+        }
+        if (isSelectedBuild) {
+          const pin = new THREE.Mesh(pinGeom, buildableMat);
+          pin.position.y = 0.12;
+          railGroup.add(pin);
+        }
+      } else if (edge.kind === 'public') {
+        // Raised Dark Slate Ballast Bed + Wooden Sleepers + Twin Brushed Steel Rails
+        const bed = new THREE.Mesh(unitBox, publicBedMat);
+        bed.scale.set(len * 0.88, 0.045, 0.28);
+        bed.position.y = 0.025;
+        bed.receiveShadow = true;
+        railGroup.add(bed);
+
+        const tieCount = 8;
+        for (let t = 0; t < tieCount; t += 1) {
+          const tx = -len * 0.39 + (t / (tieCount - 1)) * (len * 0.78);
+          const tie = new THREE.Mesh(tieGeom, sleeperMat);
+          tie.position.set(tx, 0.055, 0);
+          railGroup.add(tie);
+        }
+
+        for (const rz of [-0.075, 0.075]) {
+          const rail = new THREE.Mesh(unitBox, steelRailMat);
+          rail.scale.set(len * 0.88, 0.036, 0.034);
+          rail.position.set(0, 0.075, rz);
+          rail.castShadow = true;
+          railGroup.add(rail);
+        }
+      } else if (edge.kind === 'private' && edge.ownerTrainId) {
+        const owner = trainById.get(edge.ownerTrainId);
+        const ownerColor = owner?.color ?? '#2154B3';
+        const enamelRailMat = getEnamelMat(ownerColor);
+
+        const bed = new THREE.Mesh(unitBox, ceramicBedMat);
+        bed.scale.set(len * 0.88, 0.05, 0.31);
+        bed.position.y = 0.028;
+        bed.receiveShadow = true;
+        railGroup.add(bed);
+
+        const enamelDeck = new THREE.Mesh(unitBox, enamelRailMat);
+        enamelDeck.scale.set(len * 0.88, 0.055, 0.21);
+        enamelDeck.position.y = 0.058;
+        enamelDeck.castShadow = true;
+        railGroup.add(enamelDeck);
+
+        for (const rz of [-0.065, 0.065]) {
+          const rail = new THREE.Mesh(unitBox, steelRailMat);
+          rail.scale.set(len * 0.88, 0.022, 0.024);
+          rail.position.set(0, 0.092, rz);
+          railGroup.add(rail);
+        }
+      }
+
+      if (isDraft) {
+        const draftBar = new THREE.Mesh(unitBox, draftMat);
+        draftBar.scale.set(len * 0.84, 0.04, 0.12);
+        draftBar.position.y = 0.13;
+        railGroup.add(draftBar);
+      }
+
+      if (isSelected) {
+        const selHalo = new THREE.Mesh(unitBox, selectedHaloMat);
+        selHalo.scale.set(len * 0.9, 0.035, 0.42);
+        selHalo.position.y = 0.02;
+        railGroup.add(selHalo);
+      }
+
+      group.add(railGroup);
+    }
+
+    // 4. RESOLVE Phase: Luminous 3D Route Arches & Red Crossing Gates on Blocked Moves
+    if (phase === 'RESOLVE' && lastResolution) {
+      const gateMat = new THREE.MeshStandardMaterial({
+        color: 0xc52840,
+        emissive: 0x891629,
+        emissiveIntensity: 0.4,
+      });
+      const gateGeom = new THREE.CylinderGeometry(0.04, 0.04, 0.42, 8);
+      for (const mov of lastResolution.movements) {
+        const tr = trainById.get(mov.trainId);
+        if (!tr) continue;
+        const trailMat = new THREE.MeshStandardMaterial({
+          color: new THREE.Color(tr.color),
+          emissive: new THREE.Color(tr.color),
+          emissiveIntensity: 0.55,
+          transparent: true,
+          opacity: 0.82,
+        });
+
+        for (const step of mov.steps) {
+          const p1 = stationWorld(step.fromStationId, 0.15);
+          const p2 = stationWorld(step.toStationId, 0.15);
+          if (step.outcome === 'blocked') {
+            const bPos = p1.clone().lerp(p2, 0.28);
+            const gate = new THREE.Mesh(gateGeom, gateMat);
+            gate.position.set(bPos.x, 0.22, bPos.z);
+            gate.rotation.z = Math.PI / 4;
+            group.add(gate);
+            const gate2 = gate.clone();
+            gate2.rotation.z = -Math.PI / 4;
+            group.add(gate2);
+          } else {
+            const mid = p1.clone().add(p2).multiplyScalar(0.5);
+            mid.y = 0.34;
+            const curve = new THREE.QuadraticBezierCurve3(p1, mid, p2);
+            const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 12, 0.042, 8, false), trailMat);
+            group.add(tube);
+          }
+        }
+      }
+    }
+
+    // 5. Handcrafted 3D Lacquered Steam Locomotives
+    const byStation = new Map<string, typeof trains>();
+    for (const t of trains) {
+      const arr = byStation.get(t.stationId) ?? [];
+      arr.push(t);
+      byStation.set(t.stationId, arr);
+    }
+
+    let tIndex = 0;
+    for (const [stId, stationTrains] of byStation.entries()) {
+      const base = stationWorld(stId, 0);
+      stationTrains.forEach((train, i) => {
+        const loco = buildLocomotive3D(train.color, train.darkColor, tIndex * 1.17);
+        tIndex += 1;
+
+        const angle = (i * 2 * Math.PI) / Math.max(1, stationTrains.length);
+        const spread = stationTrains.length === 1 ? 0 : 0.42;
+        const tx = base.x + Math.cos(angle) * spread;
+        const tz = base.z + Math.sin(angle) * spread;
+
+        loco.group.position.set(tx, loco.baseY, tz);
+
+        // Aim locomotive nose toward its current destination station!
+        const dest = stationWorld(train.currentDestinationId, 0);
+        const aimAngle = Math.atan2(dest.x - tx, dest.z - tz);
+        loco.group.rotation.y = aimAngle;
+
+        // Subtle golden owner aura ring under highlighted player's locomotive
+        if (highlightTrainId === train.id) {
+          const halo = new THREE.Mesh(
+            new THREE.RingGeometry(0.45, 0.56, 28),
+            new THREE.MeshBasicMaterial({
+              color: new THREE.Color(train.color),
+              side: THREE.DoubleSide,
+              transparent: true,
+              opacity: 0.85,
+            }),
+          );
+          halo.rotation.x = -Math.PI / 2;
+          halo.position.y = 0.04;
+          loco.group.add(halo);
+        }
+
+        group.add(loco.group);
+      });
+    }
+
+    if (rendererRef.current) {
+      rendererRef.current.shadowMap.needsUpdate = true;
+    }
+    requestRenderRef.current();
+  }, [dynamicSceneKey, staticLayoutKey, compact]);
+
+  return (
+    <div
+      ref={containerRef}
+      className={`board-3d-stage ${compact ? 'is-compact' : ''}`}
+      data-phase={phase}
+    >
+      {/* Hardware-Accelerated WebGL Three.js Canvas */}
+      <div ref={canvasHostRef} className="board-3d-canvas-host" />
+
+      {/* Screen-Space Projected Sharp Korean Labels */}
+      <div className="board-3d-labels" aria-hidden={false}>
+        {labelAnchors.map((a) => {
+          const bindRef = (el: HTMLElement | null) => {
+            if (el) labelRefs.current.set(a.id, el);
+            else labelRefs.current.delete(a.id);
+          };
+
+          if (a.kind === 'posting' && a.posting) {
+            return (
+              <button
+                key={a.id}
+                ref={bindRef}
+                type="button"
+                className="b3d-tag b3d-posting"
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  onPostingClick?.(a.posting!);
+                }}
+              >
+                {a.text}
+              </button>
+            );
+          }
+
+          if (a.kind === 'train') {
+            return (
+              <div
+                key={a.id}
+                ref={bindRef}
+                className={`b3d-tag b3d-train ${a.accent ? 'is-mine' : ''}`}
+                style={{ background: a.color, color: a.textColor }}
+              >
+                {a.text}
+              </div>
+            );
+          }
+
+          if (a.kind === 'bridge') {
+            return (
+              <div key={a.id} ref={bindRef} className="b3d-tag b3d-bridge">
+                {a.text}
+              </div>
+            );
+          }
+
+          if (a.kind === 'ownerBridge') {
+            return (
+              <div
+                key={a.id}
+                ref={bindRef}
+                className="b3d-tag b3d-owner-bridge"
+                style={{ borderColor: a.borderColor }}
+              >
+                {a.text}
+              </div>
+            );
+          }
+
+          if (a.kind === 'ownerRail') {
+            return (
+              <div
+                key={a.id}
+                ref={bindRef}
+                className="b3d-tag b3d-owner-rail"
+                style={{ background: a.color, color: a.textColor }}
+              >
+                {a.text}
+              </div>
+            );
+          }
+
+          if (a.kind === 'plaza') {
+            return (
+              <div
+                key={a.id}
+                ref={bindRef}
+                className={`b3d-tag b3d-plaza ${a.accent ? 'is-lit' : ''}`}
+              >
+                {a.text}
+              </div>
+            );
+          }
+
+          if (a.kind === 'resolveStep') {
+            return (
+              <div
+                key={a.id}
+                ref={bindRef}
+                className="b3d-tag b3d-resolve-step"
+                style={{ background: a.color, color: a.textColor }}
+              >
+                {a.text}
+              </div>
+            );
+          }
+
+          if (a.kind === 'resolveDelivery') {
+            return (
+              <div key={a.id} ref={bindRef} className="b3d-tag b3d-delivery">
+                {a.text}
+              </div>
+            );
+          }
+
+          if (a.kind === 'stationCode') {
+            return (
+              <div key={a.id} ref={bindRef} className="b3d-tag b3d-coord">
+                {a.text}
+              </div>
+            );
+          }
+
+          return (
+            <div
+              key={a.id}
+              ref={bindRef}
+              className={`b3d-tag b3d-landmark ${a.accent ? 'is-dest' : ''}`}
+            >
+              {a.text}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Minimal Floating 3D Camera Controls (Color Atlas Calm Bar) */}
+      <div className="board-3d-toolbar">
+        <div className="board-3d-presets" role="group" aria-label="3D 카메라 시점">
+          {(
+            [
+              { id: 'diorama', label: '3D 디오라마' },
+              { id: 'aerial', label: '항공 뷰' },
+              { id: 'bridge', label: '다리 확대' },
+            ] as Array<{ id: CameraPreset; label: string }>
+          ).map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className={`b3d-ctrl-btn ${cameraPreset === p.id ? 'is-active' : ''}`}
+              onClick={() => selectCameraPreset(p.id)}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="board-3d-meta">
+          {!compact && (
+            <span className="b3d-hint">
+              {hoveredEdgeLabel ? `선택 가능: ${hoveredEdgeLabel}` : '드래그 회전 · 휠 확대/축소'}
+            </span>
+          )}
+          <button
+            type="button"
+            className={`b3d-ctrl-btn ${showCoords ? 'is-active' : ''}`}
+            onClick={() => setShowCoords((v) => !v)}
+          >
+            좌표 {showCoords ? 'ON' : 'OFF'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

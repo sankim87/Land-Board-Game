@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { PLATFORM_GAME_MODES } from '../platform/plugin.js';
 import {
+  buildAppUrl,
   buildDisplayUrl,
   buildTeacherUrl,
   getAppBaseUrl,
@@ -26,20 +26,16 @@ import {
   peekRoom,
   reconnectRoom,
 } from '../platform/transport/roomClient.js';
+import { ColorAtlasStage } from './components/color-atlas/ColorAtlasStage.js';
 import { ClassroomDisplay } from './components/display/ClassroomDisplay.js';
-import {
-  ArrowRightIcon,
-  BoltIcon,
-  BookIcon,
-  CompassIcon,
-  TrainIcon,
-} from './components/icons/GameIcons.js';
+import { ArrowRightIcon, BookIcon } from './components/icons/GameIcons.js';
 import { StudentMobile } from './components/student/StudentMobile.js';
 import { TeacherConsole } from './components/teacher/TeacherConsole.js';
 import { GuidedTutorial } from './components/tutorial/GuidedTutorial.js';
 
 type ActiveView =
   | { kind: 'portal' }
+  | { kind: 'color-atlas' }
   | { kind: 'teacher'; roomCode: string; hostToken: string }
   | { kind: 'display'; roomCode: string }
   | { kind: 'student'; roomCode: string; playerId: string; pin: string };
@@ -50,29 +46,6 @@ interface DemoSwitchContext {
   playerId: string;
   pin: string;
 }
-
-const JUNCTION_HIGHLIGHTS = [
-  {
-    color: '#0A6E52',
-    title: '유료 다리 3칸 vs 공용 5칸',
-    desc: '1턴 먼저 도착하기 위한 통행권 협상 딜레마',
-  },
-  {
-    color: '#1B2632',
-    title: '비밀 거래액 완전 비노출',
-    desc: '전광판엔 통과·대기만, 정산은 당사자 영수증에',
-  },
-  {
-    color: '#2154B3',
-    title: '16~30명 기관사↔역장 페어',
-    desc: '라운드마다 역할을 교대해 모두가 능동 참여',
-  },
-  {
-    color: '#C98316',
-    title: '광장 포위 공동 무료 개방',
-    desc: '4변 완공 시 참여자 전원 통행표 없이 직행',
-  },
-];
 
 function replaceBrowserUrl(url: string): void {
   try {
@@ -87,8 +60,9 @@ export const App: React.FC = () => {
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [demoCtx, setDemoCtx] = useState<DemoSwitchContext | null>(null);
   const [transportMode, setTransportMode] = useState<TransportMode | null>(null);
+  const [joinTab, setJoinTab] = useState<'student' | 'display' | 'pair'>('student');
+  const [showPinField, setShowPinField] = useState(false);
 
-  // Student join form state
   const [joinCode, setJoinCode] = useState('');
   const [joinName, setJoinName] = useState('');
   const [joinPin, setJoinPin] = useState('');
@@ -97,7 +71,7 @@ export const App: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Detect active transport mode on startup
+  // Detect active transport mode on startup (FIREBASE -> SERVER -> LOCAL)
   useEffect(() => {
     let alive = true;
     void detectTransportMode().then((mode) => {
@@ -108,7 +82,7 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Peek room metadata when student enters 6 digits
+  // Live room peek when student enters a 6-digit code
   useEffect(() => {
     const clean = joinCode.replace(/\D/g, '');
     if (clean.length !== 6) {
@@ -124,12 +98,17 @@ export const App: React.FC = () => {
     };
   }, [joinCode]);
 
-  // Read URL query params for QR scan / projector window launch / teacher refresh recovery
+  // Read URL query params for direct game selection / QR scan / projector / teacher reload recovery
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const g = params.get('game');
     const v = params.get('view');
     const r = (params.get('room') ?? '').trim();
 
+    if (g === 'color-atlas') {
+      setActive({ kind: 'color-atlas' });
+      return;
+    }
     if (v === 'display' && r) {
       setActive({ kind: 'display', roomCode: r });
       return;
@@ -162,7 +141,10 @@ export const App: React.FC = () => {
   }, []);
 
   const exitToPortal = async (opts?: { clearHost?: boolean; clearStudent?: boolean }) => {
-    const prevRoomCode = active.kind !== 'portal' ? active.roomCode : null;
+    const prevRoomCode =
+      active.kind === 'teacher' || active.kind === 'display' || active.kind === 'student'
+        ? active.roomCode
+        : null;
     if (opts?.clearHost) {
       clearHostSession();
       setDemoCtx(null);
@@ -182,6 +164,11 @@ export const App: React.FC = () => {
     setActive({ kind: 'portal' });
   };
 
+  const openColorAtlas = () => {
+    replaceBrowserUrl(buildAppUrl({ game: 'color-atlas' }));
+    setActive({ kind: 'color-atlas' });
+  };
+
   const createTeacherRoom = async () => {
     setBusy(true);
     setFormError(null);
@@ -198,7 +185,11 @@ export const App: React.FC = () => {
     }
   };
 
-  const launchInstantDemo = async (botCount = 5, pairingMode: 'auto' | 'pair' = 'auto') => {
+  const launchInstantDemo = async (
+    botCount = 5,
+    pairingMode: 'auto' | 'pair' = 'auto',
+    initialRole: 'display' | 'student' | 'teacher' = 'display',
+  ) => {
     setBusy(true);
     setFormError(null);
     try {
@@ -207,6 +198,7 @@ export const App: React.FC = () => {
         botCount,
         pairingMode,
         autoStart: true,
+        startNegotiate: initialRole === 'display',
       });
       const ctx: DemoSwitchContext = {
         roomCode: data.roomCode,
@@ -223,12 +215,18 @@ export const App: React.FC = () => {
         pin: ctx.pin,
         savedAt: Date.now(),
       });
-      setActive({
-        kind: 'student',
-        roomCode: ctx.roomCode,
-        playerId: ctx.playerId,
-        pin: ctx.pin,
-      });
+      if (initialRole === 'display') {
+        setActive({ kind: 'display', roomCode: ctx.roomCode });
+      } else if (initialRole === 'teacher') {
+        setActive({ kind: 'teacher', roomCode: ctx.roomCode, hostToken: ctx.hostToken });
+      } else {
+        setActive({
+          kind: 'student',
+          roomCode: ctx.roomCode,
+          playerId: ctx.playerId,
+          pin: ctx.pin,
+        });
+      }
     } catch (err) {
       setFormError(`체험 방 생성 실패 (${err instanceof Error ? err.message : '서버 연결 오류'})`);
     } finally {
@@ -274,7 +272,7 @@ export const App: React.FC = () => {
   };
 
   // Floating 3-Screen Demo Switcher
-  const demoBar = demoCtx && active.kind !== 'portal' && (
+  const demoBar = demoCtx && active.kind !== 'portal' && active.kind !== 'color-atlas' && (
     <div
       className="demo-switcher-dock"
       style={active.kind === 'display' ? { right: 18 } : { left: 18 }}
@@ -282,17 +280,22 @@ export const App: React.FC = () => {
       <span
         style={{
           fontSize: 12,
-          fontWeight: 800,
-          color: '#F2C96B',
+          fontWeight: 700,
+          color: '#64748B',
           paddingLeft: 8,
           paddingRight: 4,
-          letterSpacing: '-0.01em',
         }}
       >
-        체험 전환
+        화면 전환
       </span>
       <button
-        className={`btn btn-sm ${active.kind === 'teacher' ? 'btn-amber' : 'btn-ghost-dark'}`}
+        className={`btn btn-sm ${active.kind === 'display' ? 'btn-agree' : 'btn-ghost'}`}
+        onClick={() => setActive({ kind: 'display', roomCode: demoCtx.roomCode })}
+      >
+        3D 전광판
+      </button>
+      <button
+        className={`btn btn-sm ${active.kind === 'teacher' ? 'btn-agree' : 'btn-ghost'}`}
         onClick={() =>
           setActive({ kind: 'teacher', roomCode: demoCtx.roomCode, hostToken: demoCtx.hostToken })
         }
@@ -300,13 +303,7 @@ export const App: React.FC = () => {
         교사 콘솔
       </button>
       <button
-        className={`btn btn-sm ${active.kind === 'display' ? 'btn-amber' : 'btn-ghost-dark'}`}
-        onClick={() => setActive({ kind: 'display', roomCode: demoCtx.roomCode })}
-      >
-        전광판
-      </button>
-      <button
-        className={`btn btn-sm ${active.kind === 'student' ? 'btn-amber' : 'btn-ghost-dark'}`}
+        className={`btn btn-sm ${active.kind === 'student' ? 'btn-agree' : 'btn-ghost'}`}
         onClick={() =>
           setActive({
             kind: 'student',
@@ -320,6 +317,10 @@ export const App: React.FC = () => {
       </button>
     </div>
   );
+
+  if (active.kind === 'color-atlas') {
+    return <ColorAtlasStage onExit={() => void exitToPortal()} />;
+  }
 
   if (active.kind === 'display') {
     return (
@@ -368,359 +369,316 @@ export const App: React.FC = () => {
     );
   }
 
-  const junctionMeta = PLATFORM_GAME_MODES[0];
-  const atlasMeta = PLATFORM_GAME_MODES[1];
   const savedHost = loadHostSession();
 
   return (
     <div className="lbg-stage">
-      <div className="portal-wrap">
-        <header className="portal-topbar">
-          <div className="brand-lockup">
-            <div className="brand-mark">
-              <TrainIcon size={27} color="#FAF6EE" />
-            </div>
-            <div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-                <h1 className="brand-title">Land Board Game</h1>
-                {transportMode && (
-                  <span
-                    className={`badge ${
-                      transportMode === 'FIREBASE'
-                        ? 'badge-green'
-                        : transportMode === 'SERVER'
-                          ? 'badge-dark'
-                          : 'badge-amber'
-                    }`}
-                    style={{ fontSize: 12 }}
-                  >
-                    연결 방식: {transportModeLabel(transportMode)}
-                  </span>
-                )}
-              </div>
-              <p className="brand-sub">교사 CSV 퀴즈 × 학급 실시간 2.5D 전략·협상 보드게임 플랫폼</p>
-            </div>
+      {/* Ultra-Minimal Editorial Header */}
+      <header className="atelier-topbar">
+        <div className="atelier-brand">
+          <img
+            src={`${import.meta.env.BASE_URL}assets/png/locomotive-icon.png`}
+            alt=""
+            className="atelier-brand-img"
+          />
+          <span className="atelier-brand-name">Land Board Game</span>
+          {transportMode && (
+            <span
+              className={`badge ${
+                transportMode === 'FIREBASE'
+                  ? 'badge-green'
+                  : transportMode === 'SERVER'
+                    ? 'badge-dark'
+                    : 'badge-amber'
+              }`}
+              style={{ fontSize: 11.5 }}
+            >
+              {transportModeLabel(transportMode)}
+            </span>
+          )}
+        </div>
+
+        <button className="btn btn-sm btn-ghost" onClick={() => setTutorialOpen(true)}>
+          <BookIcon size={16} /> 1분 규칙
+        </button>
+      </header>
+
+      {/* Calm Focused Centerpiece — Primary Game #1: 분기점 (PR #6 3D Diorama + Firebase Realtime) */}
+      <main className="portal-minimal">
+        <div className="portal-hero-box">
+          {/* Transparent-PNG 3D Sculpted Miniature Showcase */}
+          <div className="portal-sculpture-stage" aria-hidden="true">
+            <div className="portal-sculpture-glow" />
+            <img
+              src={`${import.meta.env.BASE_URL}assets/png/stone-bridge.png`}
+              alt=""
+              className="portal-png-side is-left"
+            />
+            <img
+              src={`${import.meta.env.BASE_URL}assets/png/fountain-plaza.png`}
+              alt=""
+              className="portal-png-side is-right"
+            />
+            <img
+              src={`${import.meta.env.BASE_URL}assets/png/locomotive-hero.png`}
+              alt="분기점 에메랄드 브라스 증기 기관차 미니어처"
+              className="portal-png-main"
+            />
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-            <button className="btn btn-outline" onClick={() => setTutorialOpen(true)}>
-              <BookIcon size={17} /> 1분 규칙 가이드
+          <div>
+            <h1 className="portal-h1">분기점</h1>
+            <p className="portal-lead">
+              통행권과 크레딧으로 노선을 여는 3D 철도 협상 보드게임
+            </p>
+          </div>
+
+          {/* Strictly 2 Primary Actions */}
+          <div className="portal-primary-actions">
+            <button
+              className="btn btn-lg btn-agree"
+              disabled={busy}
+              onClick={() => void launchInstantDemo(5, 'auto', 'display')}
+            >
+              3D 보드 바로 체험하기
+              <ArrowRightIcon size={17} />
             </button>
             <button
-              className="btn btn-amber"
+              className="btn btn-lg btn-outline"
               disabled={busy}
-              onClick={() => void launchInstantDemo(5, 'auto')}
+              onClick={() => void createTeacherRoom()}
             >
-              <BoltIcon size={16} color="#18222D" /> 3화면 즉시 체험 (봇 5명)
+              교사 방 만들기
             </button>
           </div>
-        </header>
 
-        <div className="portal-grid">
-          {/* LEFT: Featured Game #2 분기점 (Active) + #1 컬러 아틀라스 (Platform Slot) */}
-          <div style={{ display: 'grid', gap: 22 }}>
-            <section className="hero-card">
-              <div className="hero-art-wrap">
-                <img src={junctionMeta.bannerImage} alt="분기점 2.5D 철도 협상 보드게임 디오라마" />
-                <div className="hero-art-scrim">
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-                    <span
-                      className="badge"
-                      style={{
-                        background: 'rgba(6, 110, 80, 0.92)',
-                        color: '#FFFFFF',
-                        border: '1px solid rgba(255,255,255,0.22)',
-                      }}
-                    >
-                      플레이 가능 · v1.4
-                    </span>
-                    <span
-                      className="badge"
-                      style={{
-                        background: 'rgba(24, 34, 45, 0.86)',
-                        color: '#F2C96B',
-                        border: '1px solid rgba(242, 201, 107, 0.35)',
-                      }}
-                    >
-                      6~30명 · 45분 수업
-                    </span>
-                  </div>
-                  <h2>{junctionMeta.title}</h2>
-                  <p>{junctionMeta.subtitle}</p>
-                </div>
-              </div>
-
-              <div className="hero-body">
-                <div className="feature-spec-grid">
-                  {JUNCTION_HIGHLIGHTS.map((item) => (
-                    <div key={item.title} className="feature-spec-item">
-                      <span className="feature-spec-dot" style={{ background: item.color }} />
-                      <div>
-                        <div className="feature-spec-title">{item.title}</div>
-                        <div className="feature-spec-desc">{item.desc}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="cta-row">
-                  <button
-                    className="btn btn-lg btn-agree"
-                    disabled={busy}
-                    onClick={() => void createTeacherRoom()}
-                  >
-                    교사 방 개설하기 (호스트)
-                    <ArrowRightIcon size={17} />
-                  </button>
-                  <button
-                    className="btn btn-lg btn-outline"
-                    disabled={busy}
-                    onClick={() => void launchInstantDemo(15, 'pair')}
-                  >
-                    16명 페어 모드 시뮬 체험
-                  </button>
-                </div>
-
-                {savedHost && transportMode === 'FIREBASE' && (
-                  <div
-                    style={{
-                      marginTop: 12,
-                      padding: '10px 14px',
-                      borderRadius: 12,
-                      background: 'var(--surface-ticket)',
-                      border: '1px dashed var(--border-strong)',
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 10,
-                      fontSize: 13.5,
-                    }}
-                  >
-                    <span>
-                      이전에 연 방 <strong className="mono">#{savedHost.roomCode}</strong>을 이어서 복구할 수 있어요.
-                    </span>
-                    <button
-                      className="btn btn-sm btn-outline"
-                      onClick={() => {
-                        replaceBrowserUrl(buildTeacherUrl(savedHost.roomCode));
-                        setActive({
-                          kind: 'teacher',
-                          roomCode: savedHost.roomCode,
-                          hostToken: savedHost.hostToken,
-                        });
-                      }}
-                    >
-                      교사 방 복구하기
-                    </button>
-                  </div>
-                )}
-              </div>
-            </section>
-
-            {/* Shared Platform Roadmap Card: Color Atlas */}
-            <section
-              className="card"
+          {savedHost && transportMode === 'FIREBASE' && (
+            <div
               style={{
-                overflow: 'hidden',
-                display: 'grid',
-                gridTemplateColumns: '210px 1fr',
-                alignItems: 'stretch',
+                width: '100%',
+                maxWidth: 480,
+                padding: '9px 14px',
+                borderRadius: 12,
+                background: '#fffdf9',
+                border: '1px dashed #d6cbb5',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                fontSize: 13,
               }}
             >
-              <img
-                src={atlasMeta.bannerImage}
-                alt="컬러 아틀라스 2.5D 페이퍼크래프트 보드게임 배너"
-                style={{
-                  width: '100%',
-                  height: '100%',
-                  objectFit: 'cover',
-                  minHeight: 132,
-                  display: 'block',
-                }}
-              />
-              <div
-                style={{
-                  padding: '18px 22px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'center',
-                  gap: 6,
+              <span style={{ color: 'var(--ink-secondary)' }}>
+                이전 교사 방 <strong className="mono">#{savedHost.roomCode}</strong> 복구 가능
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline"
+                onClick={() => {
+                  replaceBrowserUrl(buildTeacherUrl(savedHost.roomCode));
+                  setActive({
+                    kind: 'teacher',
+                    roomCode: savedHost.roomCode,
+                    hostToken: savedHost.hostToken,
+                  });
                 }}
               >
-                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-                  <strong style={{ fontSize: 18, fontWeight: 900, letterSpacing: '-0.02em' }}>
-                    {atlasMeta.title}
-                  </strong>
-                  <span className="badge badge-slate">2차 플러그인 탑재 예정</span>
+                이어서 열기
+              </button>
+            </div>
+          )}
+
+          {/* Single Compact Join Tray (1 active flow at a time) */}
+          <div className="portal-join-tray">
+            <div className="portal-join-tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={joinTab === 'student'}
+                className={`portal-join-tab ${joinTab === 'student' ? 'is-active' : ''}`}
+                onClick={() => {
+                  setJoinTab('student');
+                  setFormError(null);
+                }}
+              >
+                학생 입장
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={joinTab === 'display'}
+                className={`portal-join-tab ${joinTab === 'display' ? 'is-active' : ''}`}
+                onClick={() => {
+                  setJoinTab('display');
+                  setFormError(null);
+                }}
+              >
+                전광판 연결
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={joinTab === 'pair'}
+                className={`portal-join-tab ${joinTab === 'pair' ? 'is-active' : ''}`}
+                onClick={() => {
+                  setJoinTab('pair');
+                  setFormError(null);
+                }}
+              >
+                16명 페어 체험
+              </button>
+            </div>
+
+            {joinTab === 'student' && (
+              <form onSubmit={handleStudentJoin} style={{ display: 'grid', gap: 10 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <input
+                    className={`input-field ${joinCode ? 'mono' : ''}`}
+                    placeholder="방 코드 6자리"
+                    value={joinCode}
+                    onChange={(e) => setJoinCode(e.target.value)}
+                    required
+                  />
+                  <input
+                    className="input-field"
+                    placeholder="내 이름"
+                    value={joinName}
+                    onChange={(e) => setJoinName(e.target.value)}
+                    required
+                  />
                 </div>
-                <p style={{ margin: 0, fontSize: 14, color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
-                  동일한 교사 CSV·QR 접속·전광판 뼈대 위에 2호 게임으로 바로 탑재될 2.5D 육각 대륙 팀 영토전이에요.
-                </p>
-              </div>
-            </section>
-          </div>
 
-          {/* RIGHT: Student Mobile Join Ticket & Classroom Display Launcher */}
-          <div style={{ display: 'grid', gap: 20 }}>
-            <form
-              className="ticket-card"
-              onSubmit={handleStudentJoin}
-              style={{ padding: '24px 26px', display: 'grid', gap: 16 }}
-            >
-              <div>
-                <span className="badge badge-green">학생 모바일 입장</span>
-                <h3
-                  style={{
-                    margin: '10px 0 4px',
-                    fontSize: 22,
-                    fontWeight: 900,
-                    letterSpacing: '-0.025em',
-                  }}
-                >
-                  방 코드로 바로 참가하기
-                </h3>
-                <p style={{ margin: 0, fontSize: 14, color: 'var(--ink-secondary)', lineHeight: 1.5 }}>
-                  교실 전광판의 6자리 코드를 입력하거나 QR을 스캔하세요.
-                </p>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="portal-room-code"
-                  style={{
-                    display: 'block',
-                    fontSize: 13.5,
-                    fontWeight: 800,
-                    marginBottom: 6,
-                    color: 'var(--ink-primary)',
-                  }}
-                >
-                  방 코드 (6자리)
-                </label>
-                <input
-                  id="portal-room-code"
-                  className="input-field mono"
-                  style={{ fontSize: 19, letterSpacing: '0.12em', fontWeight: 800 }}
-                  placeholder="123456"
-                  value={joinCode}
-                  onChange={(e) => setJoinCode(e.target.value)}
-                  required
-                />
                 {roomPeek === 'NOT_FOUND' && (
-                  <div style={{ marginTop: 6, fontSize: 12.5, color: 'var(--accent-crimson)', fontWeight: 700 }}>
+                  <div style={{ fontSize: 12.5, color: 'var(--accent-crimson)', fontWeight: 700 }}>
                     해당 6자리 방을 찾을 수 없어요.
                   </div>
                 )}
                 {roomPeek && roomPeek !== 'NOT_FOUND' && (
-                  <div style={{ marginTop: 6, fontSize: 12.5, color: '#066E50', fontWeight: 700 }}>
+                  <div style={{ fontSize: 12.5, color: '#066E50', fontWeight: 700 }}>
                     방 확인됨 · 현재 {roomPeek.participantsCount}/30명 ·{' '}
                     {roomPeek.phase === 'LOBBY' ? '입장 대기 중' : '진행 중 (PIN 재입장)'}
                   </div>
                 )}
-              </div>
 
-              <div>
-                <label
-                  htmlFor="portal-student-name"
-                  style={{
-                    display: 'block',
-                    fontSize: 13.5,
-                    fontWeight: 800,
-                    marginBottom: 6,
-                    color: 'var(--ink-primary)',
-                  }}
-                >
-                  내 이름 (닉네임)
-                </label>
-                <input
-                  id="portal-student-name"
-                  className="input-field"
-                  placeholder="예: 김지우"
-                  value={joinName}
-                  onChange={(e) => setJoinName(e.target.value)}
-                  required
-                />
-              </div>
+                {showPinField ? (
+                  <input
+                    className={`input-field ${joinPin ? 'mono' : ''}`}
+                    placeholder="재입장 PIN 4자리 (선택)"
+                    value={joinPin}
+                    onChange={(e) => setJoinPin(e.target.value)}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    style={{ justifySelf: 'start', padding: '2px 4px', minHeight: 24, fontSize: 12.5 }}
+                    onClick={() => setShowPinField(true)}
+                  >
+                    끊긴 방 재입장 PIN 입력
+                  </button>
+                )}
 
-              <div>
-                <label
-                  htmlFor="portal-student-pin"
-                  style={{
-                    display: 'block',
-                    fontSize: 13.5,
-                    fontWeight: 800,
-                    marginBottom: 6,
-                    color: 'var(--ink-primary)',
-                  }}
-                >
-                  재입장 PIN{' '}
-                  <span style={{ color: 'var(--ink-muted)', fontWeight: 500, fontSize: 13 }}>
-                    (중간에 끊겼을 때만 입력)
-                  </span>
-                </label>
-                <input
-                  id="portal-student-pin"
-                  className="input-field mono"
-                  placeholder="4자리 PIN (선택)"
-                  value={joinPin}
-                  onChange={(e) => setJoinPin(e.target.value)}
-                />
-              </div>
+                {formError && (
+                  <div
+                    style={{
+                      padding: '9px 12px',
+                      borderRadius: 9,
+                      background: 'var(--accent-crimson-soft)',
+                      color: 'var(--accent-crimson-ink)',
+                      fontSize: 13,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {formError}
+                  </div>
+                )}
 
-              {formError && (
-                <div
-                  style={{
-                    padding: '11px 14px',
-                    borderRadius: 11,
-                    background: 'var(--accent-crimson-soft)',
-                    border: '1px solid var(--accent-crimson-border)',
-                    color: 'var(--accent-crimson-ink)',
-                    fontSize: 13.5,
-                    fontWeight: 700,
-                  }}
-                >
-                  {formError}
-                </div>
-              )}
+                <button type="submit" className="btn btn-dark" disabled={busy}>
+                  입장하기
+                </button>
+              </form>
+            )}
 
-              <button type="submit" className="btn btn-lg btn-dark" disabled={busy}>
-                학생 화면으로 입장
-                <ArrowRightIcon size={17} />
-              </button>
-            </form>
-
-            {/* Projector / Classroom Display Quick Connect */}
-            <div className="card card-pad" style={{ display: 'grid', gap: 12 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <CompassIcon size={20} color="#066E50" />
-                <div style={{ fontWeight: 900, fontSize: 17, letterSpacing: '-0.02em' }}>
-                  교실 대형 전광판 연결
-                </div>
-              </div>
-              <div style={{ fontSize: 13.5, color: 'var(--ink-secondary)', lineHeight: 1.5 }}>
-                전자칠판·프로젝터 브라우저에서 방 코드를 입력하면 비공개 거래액이 완전히 분리된 공개 보드 화면이 열려요.
-              </div>
-              <div style={{ display: 'flex', gap: 10 }}>
+            {joinTab === 'display' && (
+              <div style={{ display: 'flex', gap: 8 }}>
                 <input
                   className={`input-field ${displayCode ? 'mono' : ''}`}
-                  placeholder="6자리 방 코드"
+                  placeholder="교실 방 코드 6자리"
                   value={displayCode}
                   onChange={(e) => setDisplayCode(e.target.value)}
                 />
                 <button
-                  className="btn btn-outline"
+                  className="btn btn-dark"
                   style={{ flexShrink: 0 }}
                   disabled={!displayCode.trim()}
                   onClick={() => setActive({ kind: 'display', roomCode: displayCode.trim() })}
                 >
-                  전광판 열기
+                  열기
                 </button>
               </div>
-            </div>
+            )}
+
+            {joinTab === 'pair' && (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                <span style={{ fontSize: 13.5, color: 'var(--ink-secondary)', fontWeight: 600 }}>
+                  기관사↔역장 2인 1조 교대 모드로 8×8 대형 맵 체험
+                </span>
+                <button
+                  className="btn btn-sm btn-dark"
+                  style={{ flexShrink: 0 }}
+                  disabled={busy}
+                  onClick={() => void launchInstantDemo(15, 'pair', 'display')}
+                >
+                  시작
+                </button>
+              </div>
+            )}
           </div>
         </div>
-      </div>
+
+        {/* Lower Game Selection Section — Game #2: 컬러 아틀라스 (PR #5) */}
+        <section className="portal-secondary-games" aria-label="다른 게임 선택">
+          <div className="portal-secondary-label">함께 즐길 수 있는 다른 보드게임</div>
+          <div className="atlas-game-card">
+            <div className="atlas-game-thumb" aria-hidden="true">
+              <img
+                src={`${import.meta.env.BASE_URL}color-atlas/assets/images/hero-key-art.webp`}
+                alt=""
+                className="atlas-game-thumb-bg"
+              />
+              <img
+                src={`${import.meta.env.BASE_URL}color-atlas/assets/pieces/capital.webp`}
+                alt=""
+                className="atlas-game-thumb-piece"
+              />
+            </div>
+
+            <div style={{ display: 'grid', gap: 4 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                <strong style={{ fontSize: 18, fontWeight: 900, letterSpacing: '-0.025em', color: 'var(--ink-primary)' }}>
+                  컬러 아틀라스 (Color Atlas)
+                </strong>
+                <span className="badge badge-amber" style={{ fontSize: 11.5 }}>
+                  플레이 가능 · A2 v1.4
+                </span>
+              </div>
+              <p style={{ margin: 0, fontSize: 13.5, color: 'var(--ink-secondary)', lineHeight: 1.5 }}>
+                육각 대륙 팀 영토전 · 포위 반전 · 랜드마크 노선 · 입체 보드 스튜디오 (교사/학생 화면 전환 지원)
+              </p>
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-dark atlas-game-action"
+              onClick={openColorAtlas}
+            >
+              게임 선택
+              <ArrowRightIcon size={16} />
+            </button>
+          </div>
+        </section>
+      </main>
 
       <GuidedTutorial open={tutorialOpen} onClose={() => setTutorialOpen(false)} />
     </div>

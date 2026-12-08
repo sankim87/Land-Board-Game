@@ -71,7 +71,7 @@ export interface GameModePluginMeta {
 }
 
 const ASSET_BASE =
-  ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/').replace(
+  ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './').replace(
     /\/?$/,
     '/',
   );
@@ -80,23 +80,23 @@ export const PLATFORM_GAME_MODES: GameModePluginMeta[] = [
   {
     id: 'junction',
     title: '분기점',
-    subtitle: '통행권과 크레딧으로 동맹이 바뀌는 철도 협상 보드게임',
+    subtitle: '통행권과 크레딧으로 노선을 여는 3D 철도 협상 보드게임',
     status: 'active',
     minPlayers: 4,
     maxPlayers: 30,
     recommendedMinutes: 45,
-    accentColor: '#047857',
+    accentColor: '#066E50',
     bannerImage: `${ASSET_BASE}assets/junction-banner.jpg`,
   },
   {
     id: 'color-atlas',
     title: '컬러 아틀라스',
-    subtitle: '육각 대륙 팀 영토전 · 포위 반전 · 랜드마크 노선 (2차 탑재 예정)',
-    status: 'coming-soon',
+    subtitle: '육각 대륙 팀 영토전 · 포위 반전 · 랜드마크 노선 A2 보드 스튜디오',
+    status: 'active',
     minPlayers: 6,
     maxPlayers: 30,
     recommendedMinutes: 40,
-    accentColor: '#2563EB',
+    accentColor: '#2154B3',
     bannerImage: `${ASSET_BASE}assets/atlas-banner.jpg`,
   },
 ];

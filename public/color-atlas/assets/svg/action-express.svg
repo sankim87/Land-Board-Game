@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="급행 점프">
+  <ellipse cx="32" cy="55" rx="18" ry="3" fill="#293444" opacity=".12"/>
+  <g stroke="#34476E" fill="#8CB0E8" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><path d="m12 23 13-3 7-9 15-2 3 15-8 13-8 3-6 10-5-14Z"/><circle cx="38" cy="21" r="5" fill="#f9f5dd"/><path d="m22 39-9 9m6-3-4 8" fill="none"/></g>
+</svg>

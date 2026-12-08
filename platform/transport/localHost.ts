@@ -3,7 +3,7 @@
 // 브라우저 메모리에서 RoomManager를 돌리고, 같은 브라우저의 다른 탭(전광판/학생 폰)과는
 // BroadcastChannel로 실시간 동기화한다.
 // ============================================================================
-import { spawnBots } from '../../games/junction/engine/bots.js';
+import { runBotActionsForPhase, spawnBots } from '../../games/junction/engine/bots.js';
 import type {
   PairingMode,
   PublicBoardView,
@@ -142,6 +142,7 @@ export function localCreateDemoRoom(options: {
   botCount?: number;
   pairingMode?: PairingMode;
   autoStart?: boolean;
+  startNegotiate?: boolean;
 }): {
   roomCode: string;
   hostToken: string;
@@ -157,6 +158,11 @@ export function localCreateDemoRoom(options: {
   spawnBots(room.engine, Math.max(3, Math.min(23, Number(options.botCount ?? 5))));
   if (options.autoStart !== false) {
     room.engine.startGame({ practice: false, totalRounds: 5 });
+    if (options.startNegotiate) {
+      runBotActionsForPhase(room.engine);
+      room.engine.advancePhase();
+      runBotActionsForPhase(room.engine);
+    }
   }
   ensureHostChannel(roomCode);
   return {

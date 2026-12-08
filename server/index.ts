@@ -4,7 +4,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import QRCode from 'qrcode';
 import { WebSocketServer } from 'ws';
-import { spawnBots } from '../games/junction/engine/bots.js';
+import { runBotActionsForPhase, spawnBots } from '../games/junction/engine/bots.js';
 import { CSV_TEMPLATE_TEXT, SAMPLE_CSV_PACKS } from '../platform/csv/samples.js';
 import { RoomManager, type ClientSession } from './roomManager.js';
 
@@ -56,6 +56,11 @@ app.post('/api/rooms/demo', (req, res) => {
   spawnBots(room.engine, botCount);
   if (req.body?.autoStart !== false) {
     room.engine.startGame({ practice: false, totalRounds: 5 });
+    if (req.body?.startNegotiate) {
+      runBotActionsForPhase(room.engine);
+      room.engine.advancePhase();
+      runBotActionsForPhase(room.engine);
+    }
   }
 
   res.status(201).json({

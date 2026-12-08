@@ -54,6 +54,7 @@ export async function createDemoRoom(options: {
   botCount?: number;
   pairingMode?: PairingMode;
   autoStart?: boolean;
+  startNegotiate?: boolean;
 }): Promise<CreatedDemoRoomResult> {
   const mode = await detectTransportMode();
   if (mode === 'FIREBASE') {
@@ -74,6 +75,7 @@ export async function createDemoRoom(options: {
       botCount: options.botCount ?? 5,
       pairingMode: options.pairingMode ?? 'auto',
       autoStart: options.autoStart ?? true,
+      startNegotiate: options.startNegotiate ?? false,
     }),
   });
   if (!res.ok) {

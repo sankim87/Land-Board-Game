@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="표적 지정">
+  <ellipse cx="32" cy="55" rx="18" ry="3" fill="#293444" opacity=".12"/>
+  <g stroke="#843C29" fill="#EB8A60" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><path d="M32 56S13 38 13 24a19 19 0 0 1 38 0c0 14-19 32-19 32Z"/><circle cx="32" cy="25" r="11" fill="#fff3d6"/><circle cx="32" cy="25" r="4"/></g>
+</svg>

@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="먹물 함정">
+  <ellipse cx="32" cy="55" rx="18" ry="3" fill="#293444" opacity=".12"/>
+  <g stroke="#362A56" fill="#8C71AF" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><path d="m17 39 5-9-1-8h23l-1 8 6 8v10l-6 5H22l-5-4Z"/><path d="M19 21h26v7H19Z" fill="#d5c4e7"/><path d="M23 36h20v12H23Z" fill="#f9edd7"/><path d="m32 37 4 5-4 4-4-4Z" fill="#493159" stroke="none"/><path d="M31 16q-5-6 0-10m6 10q-2-4 1-7" fill="none"/></g>
+</svg>

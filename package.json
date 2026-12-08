@@ -9,17 +9,20 @@
     "dev:client": "vite",
     "build": "tsc --noEmit && vite build",
     "start": "NODE_ENV=production tsx server/index.ts",
-    "test": "vitest run",
+    "test": "vitest run --exclude games/color-atlas/tests/** && node --test games/color-atlas/tests/atlasEngine.test.mjs",
+    "test:atlas": "node --test games/color-atlas/tests/atlasEngine.test.mjs",
     "test:firebase": "npx -y firebase-tools@15 emulators:exec --only database,auth --project demo-landboardgame \"tsx server/tests/firebase.e2e.ts\"",
     "simulate": "tsx games/junction/tests/simulate.ts"
   },
   "dependencies": {
+    "@types/three": "^0.187.0",
     "express": "^5.1.0",
     "fflate": "^0.8.4",
     "firebase": "^12.19.0",
     "qrcode": "^1.5.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
+    "three": "^0.187.0",
     "ws": "^8.18.1"
   },
   "devDependencies": {

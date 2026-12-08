@@ -13,7 +13,7 @@ import type {
 } from '../../../games/junction/shared/types.js';
 import { soundEngine } from '../../../platform/audio/soundEngine.js';
 import { useRoomConnection } from '../../hooks/useRoomConnection.js';
-import { TransitBoardCanvas } from '../board/TransitBoardCanvas.js';
+import { TransitBoard3D } from '../board/TransitBoard3D.js';
 import {
   AlertIcon,
   AnchorIcon,
@@ -275,16 +275,14 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
           {pub.phase === 'LOBBY' && (
             <div className="ticket-card" style={{ textAlign: 'center', padding: '26px 22px', display: 'grid', gap: 14 }}>
               <img
-                src={`${import.meta.env.BASE_URL}assets/junction-trophy.jpg`}
+                src="./assets/png/locomotive-hero.png"
                 alt="분기점 브라스 기관차"
                 style={{
-                  width: 96,
-                  height: 96,
-                  borderRadius: 18,
-                  objectFit: 'cover',
+                  width: 112,
+                  height: 'auto',
+                  objectFit: 'contain',
                   margin: '0 auto',
-                  border: '2px solid #DFD4BE',
-                  boxShadow: '0 8px 20px rgba(24,34,45,0.12)',
+                  filter: 'drop-shadow(0 12px 16px rgba(24,34,45,0.20))',
                 }}
               />
               <div>
@@ -552,10 +550,10 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                 </button>
               </div>
 
-              {/* Interactive Mini 2.5D Transit Map */}
+              {/* Interactive Compact 3D Transit Map */}
               {tab !== 'deals' && (
                 <div className="card" style={{ padding: 6 }}>
-                  <TransitBoardCanvas
+                  <TransitBoard3D
                     board={pub}
                     compact
                     highlightTrainId={myTrain.id}
@@ -1238,9 +1236,9 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
 
               <div className="card" style={{ padding: 10 }}>
                 <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--ink-secondary)', padding: '2px 6px 8px' }}>
-                  이번 라운드 전체 운행 결과 지도
+                  이번 라운드 3D 운행 결과 지도
                 </div>
-                <TransitBoardCanvas board={pub} compact highlightTrainId={myTrain.id} />
+                <TransitBoard3D board={pub} compact highlightTrainId={myTrain.id} />
               </div>
             </div>
           )}
@@ -1249,15 +1247,14 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
           {pub.phase === 'DEBRIEF' && myTrain && (
             <div className="ticket-card" style={{ textAlign: 'center', padding: 26, display: 'grid', gap: 12 }}>
               <img
-                src={`${import.meta.env.BASE_URL}assets/junction-trophy.jpg`}
+                src="./assets/png/trophy-train.png"
                 alt="분기점 우승 트로피"
                 style={{
-                  width: 96,
-                  height: 96,
-                  borderRadius: 18,
-                  objectFit: 'cover',
+                  width: 110,
+                  height: 'auto',
+                  objectFit: 'contain',
                   margin: '0 auto',
-                  border: '2px solid #E0A42E',
+                  filter: 'drop-shadow(0 14px 18px rgba(24,34,45,0.22))',
                 }}
               />
               <h2 style={{ margin: 0, fontSize: 24, fontWeight: 900 }}>게임 종료!</h2>

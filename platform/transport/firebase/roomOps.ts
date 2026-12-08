@@ -146,6 +146,7 @@ export interface DemoRoomOptions {
   botCount?: number;
   pairingMode?: PairingMode;
   autoStart?: boolean;
+  startNegotiate?: boolean;
 }
 
 /**
@@ -162,7 +163,7 @@ export async function fbCreateDemoRoomWith(
   demoStudent: { id: string; name: string; pin: string };
 }> {
   void sweepOldRooms(db);
-  const [{ RoomManager }, { spawnBots }] = await Promise.all([
+  const [{ RoomManager }, { runBotActionsForPhase, spawnBots }] = await Promise.all([
     import('../../../server/roomManager.js'),
     import('../../../games/junction/engine/bots.js'),
   ]);
@@ -183,6 +184,11 @@ export async function fbCreateDemoRoomWith(
     spawnBots(room.engine, botCount);
     if (options.autoStart !== false) {
       room.engine.startGame({ practice: false, totalRounds: 5 });
+      if (options.startNegotiate) {
+        runBotActionsForPhase(room.engine);
+        room.engine.advancePhase();
+        runBotActionsForPhase(room.engine);
+      }
     }
     const engineSnap = room.engine.exportSnapshot();
     const initialPub = room.engine.projectPublicBoard();
