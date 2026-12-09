@@ -35,6 +35,7 @@ interface TransitBoard3DProps {
   buildableEdgeIds?: Set<string>;
   selectedBuildEdgeId?: string | null;
   compact?: boolean;
+  animateResolve?: boolean;
   onEdgeClick?: (edge: RailEdge) => void;
   onPostingClick?: (posting: PublicPosting) => void;
 }
@@ -59,6 +60,57 @@ interface LabelAnchor {
   borderColor?: string;
   accent?: boolean;
   posting?: PublicPosting;
+}
+
+interface SteamPuff3D {
+  mesh: THREE.Mesh;
+  age: number;
+  maxAge: number;
+  vx: number;
+  vy: number;
+  vz: number;
+}
+
+interface ResolveBurst3D {
+  group: THREE.Group;
+  age: number;
+  maxAge: number;
+  kind: 'pass' | 'delivery' | 'blocked';
+}
+
+interface TrainMotionTrack {
+  trainId: string;
+  anchorId: string;
+  color: string;
+  locoGroup: THREE.Group;
+  baseY: number;
+  startPos: THREE.Vector3;
+  finalPos: THREE.Vector3;
+  finalAim: number;
+  steps: Array<{
+    fromPos: THREE.Vector3;
+    toPos: THREE.Vector3;
+    outcome: string;
+    triggeredFx: boolean;
+  }>;
+  delivered: boolean;
+  deliveredPos: THREE.Vector3 | null;
+  deliveredFxTriggered: boolean;
+  steamCooldown: number;
+}
+
+interface ResolveAnimationState {
+  active: boolean;
+  elapsed: number;
+  leadIn: number;
+  stepDuration: number;
+  totalDuration: number;
+  tracks: TrainMotionTrack[];
+  puffs: SteamPuff3D[];
+  bursts: ResolveBurst3D[];
+  fxGroup: THREE.Group;
+  steamGeom: THREE.SphereGeometry;
+  steamMat: THREE.MeshStandardMaterial;
 }
 
 type CameraPreset = 'diorama' | 'aerial' | 'bridge';
@@ -97,6 +149,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
   buildableEdgeIds,
   selectedBuildEdgeId,
   compact = false,
+  animateResolve = false,
   onEdgeClick,
   onPostingClick,
   onContextLost,
@@ -110,6 +163,8 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
 
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('diorama');
   const [showCoords, setShowCoords] = useState(false);
+  const [showOwnerTags, setShowOwnerTags] = useState(false);
+  const [resolveReplayNonce, setResolveReplayNonce] = useState(0);
   const [hoveredEdgeLabel, setHoveredEdgeLabel] = useState<string | null>(null);
 
   // Refs for persistent Three.js objects across state updates
@@ -121,6 +176,8 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
   const staticGroupRef = useRef<THREE.Group | null>(null);
   const edgeHitMeshesRef = useRef<THREE.Mesh[]>([]);
   const hoverHighlightRef = useRef<THREE.Mesh | null>(null);
+  const resolveAnimRef = useRef<ResolveAnimationState | null>(null);
+  const liveTrainPosRef = useRef<Map<string, THREE.Vector3>>(new Map());
 
   const waterTexRef = useRef<THREE.CanvasTexture | null>(null);
   const sandstoneTexRef = useRef<THREE.CanvasTexture | null>(null);
@@ -375,7 +432,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
         });
       }
 
-      if (edge.kind === 'private' && owner) {
+      if (showOwnerTags && edge.kind === 'private' && owner) {
         if (edge.isBridge) {
           list.push({
             id: `own_${edge.id}`,
@@ -472,7 +529,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
     }
 
     return list;
-  }, [staticLayoutKey, dynamicSceneKey, postingsSig, showCoords, compact]);
+  }, [staticLayoutKey, dynamicSceneKey, postingsSig, showCoords, showOwnerTags, compact]);
 
   const labelAnchorsRef = useRef<LabelAnchor[]>(labelAnchors);
   labelAnchorsRef.current = labelAnchors;
@@ -686,7 +743,8 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
       for (const anchor of labelAnchorsRef.current) {
         const el = labelRefs.current.get(anchor.id);
         if (!el) continue;
-        projVec.copy(anchor.worldPos).project(camera);
+        const livePos = anchor.kind === 'train' ? liveTrainPosRef.current.get(anchor.id) : undefined;
+        projVec.copy(livePos ?? anchor.worldPos).project(camera);
         if (projVec.z > 1) {
           el.style.opacity = '0';
           continue;
@@ -767,6 +825,276 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
       }
     };
 
+    const spawnBurst3D = (
+      anim: ResolveAnimationState,
+      pos: THREE.Vector3,
+      kind: 'pass' | 'delivery' | 'blocked',
+      hexColor: string,
+    ) => {
+      const grp = new THREE.Group();
+      grp.position.set(pos.x, 0.24, pos.z);
+      if (kind === 'pass') {
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(0.32, 0.045, 8, 24),
+          new THREE.MeshBasicMaterial({
+            color: 0xf4c44e,
+            transparent: true,
+            opacity: 0.95,
+          }),
+        );
+        ring.rotation.x = Math.PI / 2;
+        grp.add(ring);
+      } else if (kind === 'blocked') {
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(0.28, 0.055, 8, 18),
+          new THREE.MeshBasicMaterial({
+            color: 0xd9304c,
+            transparent: true,
+            opacity: 0.95,
+          }),
+        );
+        ring.rotation.x = Math.PI / 2;
+        grp.add(ring);
+      } else {
+        // Delivery golden starburst + celebratory rising confetti prisms
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(0.45, 0.06, 8, 28),
+          new THREE.MeshBasicMaterial({
+            color: 0xf4c44e,
+            transparent: true,
+            opacity: 0.95,
+          }),
+        );
+        ring.rotation.x = Math.PI / 2;
+        grp.add(ring);
+        const confettiColors = [0xf4c44e, 0x10b981, 0x38bdf8, new THREE.Color(hexColor).getHex()];
+        const pieceGeom = new THREE.BoxGeometry(0.11, 0.11, 0.05);
+        for (let i = 0; i < 12; i += 1) {
+          const ang = (i / 12) * Math.PI * 2;
+          const spd = 0.7 + (i % 3) * 0.35;
+          const piece = new THREE.Mesh(
+            pieceGeom,
+            new THREE.MeshBasicMaterial({
+              color: confettiColors[i % confettiColors.length],
+              transparent: true,
+              opacity: 1,
+            }),
+          );
+          piece.userData = {
+            vx: Math.cos(ang) * spd,
+            vy: 1.55 + (i % 4) * 0.32,
+            vz: Math.sin(ang) * spd,
+          };
+          grp.add(piece);
+        }
+      }
+      anim.fxGroup.add(grp);
+      anim.bursts.push({
+        group: grp,
+        age: 0,
+        maxAge: kind === 'delivery' ? 1.35 : 0.72,
+        kind,
+      });
+    };
+
+    const stepResolveAnim = (dt: number): boolean => {
+      const anim = resolveAnimRef.current;
+      if (!anim || !anim.active) return false;
+
+      anim.elapsed += dt;
+      const tAnim = anim.elapsed - anim.leadIn;
+
+      for (const track of anim.tracks) {
+        if (track.steps.length === 0) {
+          track.locoGroup.position.set(track.finalPos.x, track.baseY, track.finalPos.z);
+          track.locoGroup.rotation.y = track.finalAim;
+          track.locoGroup.rotation.z = 0;
+          liveTrainPosRef.current.set(
+            track.anchorId,
+            new THREE.Vector3(track.finalPos.x, 1.08, track.finalPos.z),
+          );
+          continue;
+        }
+
+        const trackTotal = track.steps.length * anim.stepDuration;
+        if (tAnim < 0) {
+          // Anticipation gentle steam idle at start station
+          const idleBob = Math.abs(Math.sin(anim.elapsed * 9)) * 0.025;
+          track.locoGroup.position.set(track.startPos.x, track.baseY + idleBob, track.startPos.z);
+          const first = track.steps[0];
+          track.locoGroup.rotation.y = Math.atan2(
+            first.toPos.x - first.fromPos.x,
+            first.toPos.z - first.fromPos.z,
+          );
+          liveTrainPosRef.current.set(
+            track.anchorId,
+            new THREE.Vector3(track.startPos.x, 1.08 + idleBob, track.startPos.z),
+          );
+          continue;
+        }
+
+        if (tAnim >= trackTotal) {
+          // Settled at final position (with brief celebratory bounce if delivered)
+          const sinceDone = tAnim - trackTotal;
+          if (track.delivered && !track.deliveredFxTriggered && track.deliveredPos) {
+            track.deliveredFxTriggered = true;
+            spawnBurst3D(anim, track.deliveredPos, 'delivery', track.color);
+          }
+          const hop =
+            track.delivered && sinceDone < 0.75
+              ? Math.abs(Math.sin((sinceDone / 0.75) * Math.PI * 2)) * 0.22 * (1 - sinceDone / 0.75)
+              : 0;
+          track.locoGroup.position.set(track.finalPos.x, track.baseY + hop, track.finalPos.z);
+          track.locoGroup.rotation.y = track.finalAim;
+          track.locoGroup.rotation.z = 0;
+          liveTrainPosRef.current.set(
+            track.anchorId,
+            new THREE.Vector3(track.finalPos.x, 1.08 + hop, track.finalPos.z),
+          );
+          continue;
+        }
+
+        const stepIdx = Math.min(track.steps.length - 1, Math.floor(tAnim / anim.stepDuration));
+        const step = track.steps[stepIdx];
+        const rawU = (tAnim - stepIdx * anim.stepDuration) / anim.stepDuration;
+        const heading = Math.atan2(step.toPos.x - step.fromPos.x, step.toPos.z - step.fromPos.z);
+
+        let px = step.fromPos.x;
+        let pz = step.fromPos.z;
+        let py = track.baseY;
+        let roll = 0;
+
+        if (step.outcome === 'blocked') {
+          // Charge toward red crossing gate, hit, jolt & recoil back to fromPos
+          if (rawU < 0.42) {
+            const p = rawU / 0.42;
+            const ease = p * p * (3 - 2 * p);
+            px = step.fromPos.x + (step.toPos.x - step.fromPos.x) * (0.34 * ease);
+            pz = step.fromPos.z + (step.toPos.z - step.fromPos.z) * (0.34 * ease);
+            py = track.baseY + Math.abs(Math.sin(p * Math.PI * 3)) * 0.03;
+          } else {
+            if (!step.triggeredFx) {
+              step.triggeredFx = true;
+              const hitPos = step.fromPos.clone().lerp(step.toPos, 0.34);
+              spawnBurst3D(anim, hitPos, 'blocked', '#C52840');
+            }
+            const back = (rawU - 0.42) / 0.58;
+            const recoil = 1 - Math.min(1, back * 1.45);
+            const easeBack = Math.max(0, recoil * recoil);
+            px = step.fromPos.x + (step.toPos.x - step.fromPos.x) * (0.34 * easeBack);
+            pz = step.fromPos.z + (step.toPos.z - step.fromPos.z) * (0.34 * easeBack);
+            roll = Math.sin(back * Math.PI * 6) * 0.14 * (1 - back);
+          }
+        } else {
+          // Smooth driving along track with rhythmic steam-locomotive chug!
+          const smooth = rawU * rawU * (3 - 2 * rawU);
+          px = step.fromPos.x + (step.toPos.x - step.fromPos.x) * smooth;
+          pz = step.fromPos.z + (step.toPos.z - step.fromPos.z) * smooth;
+          py = track.baseY + Math.abs(Math.sin(rawU * Math.PI * 5)) * 0.045;
+          roll = Math.sin(rawU * Math.PI * 5) * 0.045;
+
+          if (
+            !step.triggeredFx &&
+            rawU >= 0.48 &&
+            (step.outcome === 'pass_ok' || step.outcome === 'plaza_free_ok')
+          ) {
+            step.triggeredFx = true;
+            const midPos = step.fromPos.clone().lerp(step.toPos, 0.5);
+            spawnBurst3D(anim, midPos, 'pass', track.color);
+          }
+
+          // Emit crisp miniature white steam puffs from locomotive funnel while moving
+          track.steamCooldown -= dt;
+          if (track.steamCooldown <= 0 && anim.puffs.length < 48) {
+            track.steamCooldown = 0.13;
+            const puff = new THREE.Mesh(anim.steamGeom, anim.steamMat.clone());
+            puff.position.set(
+              px + Math.sin(heading) * 0.22,
+              py + 0.62,
+              pz + Math.cos(heading) * 0.22,
+            );
+            puff.scale.setScalar(0.55);
+            anim.fxGroup.add(puff);
+            anim.puffs.push({
+              mesh: puff,
+              age: 0,
+              maxAge: 0.72,
+              vx: -Math.sin(heading) * 0.22 + (Math.random() - 0.5) * 0.12,
+              vy: 0.75 + Math.random() * 0.25,
+              vz: -Math.cos(heading) * 0.22 + (Math.random() - 0.5) * 0.12,
+            });
+          }
+        }
+
+        track.locoGroup.position.set(px, py, pz);
+        track.locoGroup.rotation.y = heading;
+        track.locoGroup.rotation.z = roll;
+        liveTrainPosRef.current.set(track.anchorId, new THREE.Vector3(px, 1.08 + (py - track.baseY), pz));
+      }
+
+      // Advance steam puffs
+      for (let i = anim.puffs.length - 1; i >= 0; i -= 1) {
+        const p = anim.puffs[i];
+        p.age += dt;
+        const frac = p.age / p.maxAge;
+        if (frac >= 1) {
+          anim.fxGroup.remove(p.mesh);
+          (p.mesh.material as THREE.Material).dispose();
+          anim.puffs.splice(i, 1);
+          continue;
+        }
+        p.mesh.position.x += p.vx * dt;
+        p.mesh.position.y += p.vy * dt;
+        p.mesh.position.z += p.vz * dt;
+        const sc = 0.55 + frac * 1.45;
+        p.mesh.scale.setScalar(sc);
+        (p.mesh.material as THREE.MeshStandardMaterial).opacity = (1 - frac) * 0.68;
+      }
+
+      // Advance pass / blocked / delivery bursts
+      for (let i = anim.bursts.length - 1; i >= 0; i -= 1) {
+        const b = anim.bursts[i];
+        b.age += dt;
+        const frac = b.age / b.maxAge;
+        if (frac >= 1) {
+          b.group.traverse((child) => {
+            if ((child as THREE.Mesh).isMesh) {
+              const m = child as THREE.Mesh;
+              m.geometry.dispose();
+              if (Array.isArray(m.material)) m.material.forEach((mm) => mm.dispose());
+              else m.material.dispose();
+            }
+          });
+          anim.fxGroup.remove(b.group);
+          anim.bursts.splice(i, 1);
+          continue;
+        }
+        b.group.children.forEach((child, cIdx) => {
+          const mesh = child as THREE.Mesh;
+          if (cIdx === 0) {
+            const sc = 0.65 + frac * (b.kind === 'delivery' ? 2.5 : 1.7);
+            mesh.scale.setScalar(sc);
+            (mesh.material as THREE.MeshBasicMaterial).opacity = (1 - frac) * 0.92;
+          } else if (mesh.userData.vx !== undefined) {
+            mesh.position.x += (mesh.userData.vx as number) * dt;
+            mesh.position.y += (mesh.userData.vy as number) * dt;
+            mesh.position.z += (mesh.userData.vz as number) * dt;
+            mesh.userData.vy = (mesh.userData.vy as number) - 3.6 * dt;
+            mesh.rotation.x += dt * 7;
+            mesh.rotation.y += dt * 9;
+            (mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - frac * 1.05);
+          }
+        });
+      }
+
+      if (anim.elapsed >= anim.totalDuration && anim.puffs.length === 0 && anim.bursts.length === 0) {
+        anim.active = false;
+        liveTrainPosRef.current.clear();
+        return false;
+      }
+      return true;
+    };
+
     const renderStep = (now: number) => {
       rafId = 0;
       if (disposed) return;
@@ -795,6 +1123,8 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
         }
       }
 
+      const resolveAnimating = stepResolveAnim(dt);
+
       prevCamPos.copy(camera.position);
       prevTarget.copy(controls.target);
       inControlsUpdate = true;
@@ -808,7 +1138,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
       renderer.render(scene, camera);
       projectLabels();
 
-      if (cameraGoalRef.current !== null || cameraStillMoving || needsRender) {
+      if (cameraGoalRef.current !== null || cameraStillMoving || resolveAnimating || needsRender) {
         rafId = window.requestAnimationFrame(renderStep);
       }
     };
@@ -1402,18 +1732,39 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
     const dashNormalGeom = new THREE.BoxGeometry(0.16, 0.025, 0.10);
     const dashSelectedGeom = new THREE.BoxGeometry(0.16, 0.025, 0.20);
     const pinGeom = new THREE.CylinderGeometry(0.15, 0.15, 0.14, 12);
+    const collarGeom = new THREE.CylinderGeometry(0.18, 0.21, 0.055, 14);
     const enamelMatCache = new Map<string, THREE.MeshStandardMaterial>();
+    const territoryGlowMatCache = new Map<string, THREE.MeshBasicMaterial>();
 
-    const getEnamelMat = (hex: string) => {
-      let mat = enamelMatCache.get(hex);
+    const getEnamelMat = (hex: string, emphasized: boolean) => {
+      const key = `${hex}_${emphasized ? '1' : '0'}`;
+      let mat = enamelMatCache.get(key);
       if (!mat) {
+        const col = new THREE.Color(hex);
         mat = new THREE.MeshStandardMaterial({
-          color: new THREE.Color(hex),
-          roughness: 0.24,
-          metalness: 0.12,
+          color: col,
+          emissive: col,
+          emissiveIntensity: emphasized ? 0.42 : 0.28,
+          roughness: 0.20,
+          metalness: 0.08,
           envMapIntensity: 1.25,
         });
-        enamelMatCache.set(hex, mat);
+        enamelMatCache.set(key, mat);
+      }
+      return mat;
+    };
+
+    const getTerritoryGlowMat = (hex: string, emphasized: boolean) => {
+      const key = `${hex}_${emphasized ? '1' : '0'}`;
+      let mat = territoryGlowMatCache.get(key);
+      if (!mat) {
+        mat = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(hex),
+          transparent: true,
+          opacity: emphasized ? 0.52 : 0.34,
+          depthWrite: false,
+        });
+        territoryGlowMatCache.set(key, mat);
       }
       return mat;
     };
@@ -1494,24 +1845,39 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
       } else if (edge.kind === 'private' && edge.ownerTrainId) {
         const owner = trainById.get(edge.ownerTrainId);
         const ownerColor = owner?.color ?? '#2154B3';
-        const enamelRailMat = getEnamelMat(ownerColor);
+        const isMine = highlightTrainId === edge.ownerTrainId;
+        const enamelRailMat = getEnamelMat(ownerColor, isMine);
+        const territoryGlowMat = getTerritoryGlowMat(ownerColor, isMine);
+
+        // Ground-hugging team color ribbon glow so territory ownership jumps out without needing text tags
+        const territoryRibbon = new THREE.Mesh(unitBox, territoryGlowMat);
+        territoryRibbon.scale.set(len * 0.90, 0.018, isMine ? 0.50 : 0.44);
+        territoryRibbon.position.y = 0.014;
+        railGroup.add(territoryRibbon);
 
         const bed = new THREE.Mesh(unitBox, ceramicBedMat);
-        bed.scale.set(len * 0.88, 0.05, 0.31);
-        bed.position.y = 0.028;
+        bed.scale.set(len * 0.88, 0.052, 0.37);
+        bed.position.y = 0.032;
         bed.receiveShadow = true;
         railGroup.add(bed);
 
         const enamelDeck = new THREE.Mesh(unitBox, enamelRailMat);
-        enamelDeck.scale.set(len * 0.88, 0.055, 0.21);
-        enamelDeck.position.y = 0.058;
+        enamelDeck.scale.set(len * 0.88, 0.068, isMine ? 0.31 : 0.28);
+        enamelDeck.position.y = 0.066;
         enamelDeck.castShadow = true;
         railGroup.add(enamelDeck);
 
-        for (const rz of [-0.065, 0.065]) {
+        // Colored station-entry junction collars anchor team ownership visually at both ends
+        for (const cx of [-len * 0.36, len * 0.36]) {
+          const collar = new THREE.Mesh(collarGeom, enamelRailMat);
+          collar.position.set(cx, 0.062, 0);
+          railGroup.add(collar);
+        }
+
+        for (const rz of [-0.082, 0.082]) {
           const rail = new THREE.Mesh(unitBox, steelRailMat);
-          rail.scale.set(len * 0.88, 0.022, 0.024);
-          rail.position.set(0, 0.092, rz);
+          rail.scale.set(len * 0.88, 0.022, 0.022);
+          rail.position.set(0, 0.106, rz);
           railGroup.add(rail);
         }
       }
@@ -1575,13 +1941,31 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
       }
     }
 
-    // 5. Handcrafted 3D Lacquered Steam Locomotives
+    // 5. Handcrafted 3D Lacquered Steam Locomotives + Classroom Display RESOLVE Motion Choreography
+    if (resolveAnimRef.current) {
+      resolveAnimRef.current.steamGeom.dispose();
+      resolveAnimRef.current.steamMat.dispose();
+      resolveAnimRef.current = null;
+    }
+    liveTrainPosRef.current.clear();
+
     const byStation = new Map<string, typeof trains>();
     for (const t of trains) {
       const arr = byStation.get(t.stationId) ?? [];
       arr.push(t);
       byStation.set(t.stationId, arr);
     }
+
+    const locoRecords = new Map<
+      string,
+      {
+        train: (typeof trains)[number];
+        locoGroup: THREE.Group;
+        baseY: number;
+        finalPos: THREE.Vector3;
+        finalAim: number;
+      }
+    >();
 
     let tIndex = 0;
     for (const [stId, stationTrains] of byStation.entries()) {
@@ -1619,14 +2003,126 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
         }
 
         group.add(loco.group);
+        locoRecords.set(train.id, {
+          train,
+          locoGroup: loco.group,
+          baseY: loco.baseY,
+          finalPos: new THREE.Vector3(tx, loco.baseY, tz),
+          finalAim: aimAngle,
+        });
       });
+    }
+
+    // Build real 3D moving locomotive choreography on Classroom Display during RESOLVE
+    if (animateResolve && phase === 'RESOLVE' && lastResolution && !prefersReducedMotion()) {
+      const movementsWithSteps = lastResolution.movements.filter((m) => m.steps.length > 0);
+      if (movementsWithSteps.length > 0) {
+        const startCountByStation = new Map<string, number>();
+        const startSlotByTrain = new Map<string, { idx: number; total: number }>();
+        for (const m of lastResolution.movements) {
+          startCountByStation.set(
+            m.startStationId,
+            (startCountByStation.get(m.startStationId) ?? 0) + 1,
+          );
+        }
+        const seenAtStart = new Map<string, number>();
+        for (const m of lastResolution.movements) {
+          const idx = seenAtStart.get(m.startStationId) ?? 0;
+          seenAtStart.set(m.startStationId, idx + 1);
+          startSlotByTrain.set(m.trainId, {
+            idx,
+            total: startCountByStation.get(m.startStationId) ?? 1,
+          });
+        }
+
+        const fxGroup = new THREE.Group();
+        group.add(fxGroup);
+
+        const stepDuration = 0.92;
+        const leadIn = 0.24;
+        let maxSteps = 0;
+        const tracks: TrainMotionTrack[] = [];
+
+        for (const mov of lastResolution.movements) {
+          const rec = locoRecords.get(mov.trainId);
+          if (!rec) continue;
+
+          const startBase = stationWorld(mov.startStationId, 0);
+          const slot = startSlotByTrain.get(mov.trainId) ?? { idx: 0, total: 1 };
+          const sAng = (slot.idx * 2 * Math.PI) / Math.max(1, slot.total);
+          const sSpread = slot.total === 1 ? 0 : 0.36;
+          const startPos = new THREE.Vector3(
+            startBase.x + Math.cos(sAng) * sSpread,
+            rec.baseY,
+            startBase.z + Math.sin(sAng) * sSpread,
+          );
+
+          const steps = mov.steps.map((s) => ({
+            fromPos: stationWorld(s.fromStationId, rec.baseY),
+            toPos: stationWorld(s.toStationId, rec.baseY),
+            outcome: s.outcome,
+            triggeredFx: false,
+          }));
+          if (steps.length > maxSteps) maxSteps = steps.length;
+
+          // Place locomotive at start station for frame 0 of animation
+          if (steps.length > 0) {
+            rec.locoGroup.position.copy(startPos);
+            rec.locoGroup.rotation.y = Math.atan2(
+              steps[0].toPos.x - steps[0].fromPos.x,
+              steps[0].toPos.z - steps[0].fromPos.z,
+            );
+            liveTrainPosRef.current.set(
+              `tr_${mov.trainId}`,
+              new THREE.Vector3(startPos.x, 1.08, startPos.z),
+            );
+          }
+
+          tracks.push({
+            trainId: mov.trainId,
+            anchorId: `tr_${mov.trainId}`,
+            color: rec.train.color,
+            locoGroup: rec.locoGroup,
+            baseY: rec.baseY,
+            startPos,
+            finalPos: rec.finalPos,
+            finalAim: rec.finalAim,
+            steps,
+            delivered: mov.delivered,
+            deliveredPos: mov.deliveredStationId
+              ? stationWorld(mov.deliveredStationId, 0)
+              : null,
+            deliveredFxTriggered: false,
+            steamCooldown: 0.05,
+          });
+        }
+
+        resolveAnimRef.current = {
+          active: true,
+          elapsed: 0,
+          leadIn,
+          stepDuration,
+          totalDuration: leadIn + maxSteps * stepDuration + 0.9,
+          tracks,
+          puffs: [],
+          bursts: [],
+          fxGroup,
+          steamGeom: new THREE.SphereGeometry(0.11, 8, 8),
+          steamMat: new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            roughness: 0.95,
+            transparent: true,
+            opacity: 0.72,
+          }),
+        };
+      }
     }
 
     if (rendererRef.current) {
       rendererRef.current.shadowMap.needsUpdate = true;
     }
     requestRenderRef.current();
-  }, [dynamicSceneKey, staticLayoutKey, compact]);
+  }, [dynamicSceneKey, staticLayoutKey, compact, animateResolve, resolveReplayNonce]);
 
   const accessibleSummary = useMemo(() => {
     const trainSummary = trains
@@ -1805,10 +2301,30 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
               {hoveredEdgeLabel ? `선택 가능: ${hoveredEdgeLabel}` : '드래그 회전 · 휠 확대/축소'}
             </span>
           )}
+          {animateResolve && phase === 'RESOLVE' && lastResolution && (
+            <button
+              type="button"
+              className="b3d-ctrl-btn is-replay"
+              onClick={() => setResolveReplayNonce((n) => n + 1)}
+              title="이번 라운드 열차 이동 연출을 다시 재생합니다"
+            >
+              ▶ 운행 다시 재생
+            </button>
+          )}
+          <button
+            type="button"
+            className={`b3d-ctrl-btn ${showOwnerTags ? 'is-active' : ''}`}
+            onClick={() => setShowOwnerTags((v) => !v)}
+            aria-pressed={showOwnerTags}
+            title="선로 위 팀 번호(#1, #5) 표시를 켜거나 끕니다"
+          >
+            선로 번호 {showOwnerTags ? 'ON' : 'OFF'}
+          </button>
           <button
             type="button"
             className={`b3d-ctrl-btn ${showCoords ? 'is-active' : ''}`}
             onClick={() => setShowCoords((v) => !v)}
+            aria-pressed={showCoords}
           >
             좌표 {showCoords ? 'ON' : 'OFF'}
           </button>

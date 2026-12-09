@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   evaluateDeliveryOption,
   getAdjacentEdges,
@@ -64,9 +64,43 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
   const [partnerNoteInput, setPartnerNoteInput] = useState('');
   // U-5: Student phone defaults to lightweight 2D canvas; 3D Three.js is opt-in and lazy-loaded
   const [use3DBoard, setUse3DBoard] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
+  const [hudPop, setHudPop] = useState<{ id: number; text: string; tone: 'gold' | 'emerald' } | null>(null);
+  const prevMetricsRef = useRef<{ score: number; wallet: number } | null>(null);
 
   const myTrain = view?.myTrain ?? null;
   const pub = view?.publicBoard ?? null;
+
+  // Scroll-reactive sticky header elevation on mobile phones
+  useEffect(() => {
+    const onScroll = () => {
+      setIsScrolled(window.scrollY > 14);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  // Floating +N micro-pop feedback when student's score or credit wallet increases
+  useEffect(() => {
+    if (!myTrain) return;
+    const prev = prevMetricsRef.current;
+    prevMetricsRef.current = { score: myTrain.score, wallet: myTrain.walletTotal };
+    if (!prev) return;
+
+    const dScore = myTrain.score - prev.score;
+    const dWallet = myTrain.walletTotal - prev.wallet;
+    if (dScore > 0) {
+      setHudPop({ id: Date.now(), text: `+${dScore}점!`, tone: 'gold' });
+    } else if (dWallet > 0) {
+      setHudPop({ id: Date.now(), text: `+${dWallet}C`, tone: 'emerald' });
+    }
+  }, [myTrain?.score, myTrain?.walletTotal]);
+
+  useEffect(() => {
+    if (!hudPop) return;
+    const timer = window.setTimeout(() => setHudPop(null), 1300);
+    return () => window.clearTimeout(timer);
+  }, [hudPop]);
 
   const buildableEdges = useMemo(() => {
     if (!pub || !myTrain) return new Set<string>();
@@ -251,8 +285,17 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
           </div>
         )}
 
-        {/* TOP B2-v1.4 MIDNIGHT SLATE HEADER */}
-        <header className="mobile-header">
+        {/* TOP B2-v1.4 MIDNIGHT SLATE HEADER (Scroll-Reactive Sticky Elevation) */}
+        <header className={`mobile-header ${isScrolled ? 'is-scrolled' : ''}`}>
+          {hudPop && (
+            <div
+              key={hudPop.id}
+              className={`mobile-hud-float ${hudPop.tone === 'gold' ? 'is-gold' : 'is-emerald'}`}
+              aria-live="polite"
+            >
+              {hudPop.text}
+            </div>
+          )}
           <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
             {myTrain ? (
               <span
@@ -279,7 +322,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             {myTrain && (
               <div style={{ textAlign: 'right' }}>
                 <div style={{ fontSize: 12.5, color: '#9FB0C2', fontWeight: 700 }}>목적지</div>
@@ -290,12 +333,14 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
               </div>
             )}
             <button
+              type="button"
               className="btn btn-sm btn-ghost-dark"
-              style={{ padding: '6px 10px', minHeight: 36 }}
+              style={{ padding: '6px 10px', minHeight: 36, fontSize: 12.5, gap: 4 }}
               onClick={onOpenTutorial}
-              aria-label="규칙 도움말"
+              aria-label="규칙 모션 가이드 및 자주 묻는 질문 열기"
             >
-              <BookIcon size={16} />
+              <BookIcon size={14} />
+              <span>규칙·Q&A</span>
             </button>
           </div>
         </header>

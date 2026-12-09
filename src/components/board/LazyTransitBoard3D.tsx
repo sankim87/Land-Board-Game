@@ -14,6 +14,7 @@ export interface LazyTransitBoardProps {
   buildableEdgeIds?: Set<string>;
   selectedBuildEdgeId?: string | null;
   compact?: boolean;
+  animateResolve?: boolean;
   onEdgeClick?: (edge: RailEdge) => void;
   onPostingClick?: (posting: PublicPosting) => void;
 }

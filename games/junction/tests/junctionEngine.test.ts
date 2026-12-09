@@ -1,6 +1,8 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { decodeCsvBytes, gradeAnswer, parseCsvText } from '../../../platform/csv/parser.js';
-import { SAMPLE_CSV_PACKS } from '../../../platform/csv/samples.js';
+import { CSV_TEMPLATE_TEXT, SAMPLE_CSV_PACKS } from '../../../platform/csv/samples.js';
 import { JunctionEngine } from '../engine/junctionEngine.js';
 import { edgeIdOf, evaluateDeliveryOption, stationIdOf } from '../shared/maps.js';
 
@@ -689,5 +691,58 @@ describe('Junction v1.4 Core Rules & Edge Cases', () => {
     expect(late.ok).toBe(true);
     expect(late.participant?.isSpectator).toBe(true);
   });
+
+  it('13) Synced classroom briefing (tutorialSync) clamps bounds, closes on startGame, and downloadable CSV templates parse with 0 errors', () => {
+    const engine = new JunctionEngine('654321', 'host-key');
+    expect(engine.projectPublicBoard().tutorialSync).toEqual({
+      active: false,
+      stepIdx: 0,
+      beatIdx: 0,
+    });
+
+    engine.setTutorialSync({ active: true, stepIdx: 3, beatIdx: 2 });
+    expect(engine.projectPublicBoard().tutorialSync).toEqual({
+      active: true,
+      stepIdx: 3,
+      beatIdx: 2,
+    });
+
+    // Out-of-bounds indices are safely clamped
+    engine.setTutorialSync({ active: true, stepIdx: 99, beatIdx: -5 });
+    expect(engine.projectPublicBoard().tutorialSync).toEqual({
+      active: true,
+      stepIdx: 7,
+      beatIdx: 0,
+    });
+
+    // Auto-closes synced briefing when teacher starts the match
+    engine.joinParticipant('학생1');
+    engine.joinParticipant('학생2');
+    expect(engine.startGame({ practice: false, totalRounds: 5 }).ok).toBe(true);
+    expect(engine.projectPublicBoard().tutorialSync?.active).toBe(false);
+
+    // Downloadable CSV template & static files in public/templates/ parse cleanly with 0 issues
+    const templateParsed = parseCsvText(CSV_TEMPLATE_TEXT, 'UTF-8');
+    expect(templateParsed.issues).toHaveLength(0);
+    expect(templateParsed.questions.length).toBeGreaterThanOrEqual(6);
+
+    const templateDir = path.resolve(process.cwd(), 'public/templates');
+    const expectedFiles = [
+      'junction-quiz-template.csv',
+      'junction-sample-science-eco.csv',
+      'junction-sample-history-social.csv',
+      'junction-sample-logic-general.csv',
+    ];
+    for (const fname of expectedFiles) {
+      const buf = new Uint8Array(fs.readFileSync(path.join(templateDir, fname)));
+      const { text, encoding } = decodeCsvBytes(buf);
+      const parsed = parseCsvText(text, encoding);
+      expect(parsed.issues).toHaveLength(0);
+      expect(parsed.questions.length).toBeGreaterThanOrEqual(
+        fname.includes('sample') ? 30 : 6,
+      );
+    }
+  });
 });
+
 
