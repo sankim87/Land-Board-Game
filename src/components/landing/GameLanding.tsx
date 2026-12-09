@@ -106,6 +106,14 @@ export const GameLanding: React.FC<{
   const [joinOpen, setJoinOpen] = useState(false);
   const [code, setCode] = useState('');
   const codeRef = useRef<HTMLInputElement | null>(null);
+  const chooseTimer = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (chooseTimer.current !== null) window.clearTimeout(chooseTimer.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (joinOpen) window.setTimeout(() => codeRef.current?.focus(), 40);
@@ -114,7 +122,7 @@ export const GameLanding: React.FC<{
   const choose = (g: GameId) => {
     if (chosen) return;
     setChosen(g);
-    window.setTimeout(() => onSelect(g), prefersReducedMotion() ? 0 : EXPAND_MS);
+    chooseTimer.current = window.setTimeout(() => onSelect(g), prefersReducedMotion() ? 0 : EXPAND_MS);
   };
 
   const cleanCode = code.replace(/\D/g, '').slice(0, 6);

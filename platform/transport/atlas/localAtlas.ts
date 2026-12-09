@@ -20,7 +20,9 @@ type Msg =
   | { t: 'toast'; uid: string; ok: boolean; message: string }
   | { t: 'pub'; pub: AtlasPublicView }
   | { t: 'priv'; uid: string; priv: AtlasPrivateView | null }
-  | { t: 'bye'; uid: string };
+  | { t: 'bye'; uid: string }
+  | { t: 'ping'; reqId: string }
+  | { t: 'pong'; reqId: string };
 
 const channelName = (code: string) => `lbg-atlas-${code}`;
 const SNAP_KEY = (code: string) => `lbg_atlas_snap_${code}`;
@@ -36,6 +38,27 @@ function tabUid(): string {
   } catch {
     return `t_${Math.random().toString(36).slice(2, 10)}`;
   }
+}
+
+/** 같은 브라우저에 이 코드의 컬러 아틀라스 방이 열려 있는지 확인한다. */
+export function probeLocalAtlasRoom(code: string, timeoutMs = 700): Promise<boolean> {
+  if (typeof BroadcastChannel === 'undefined') return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const ch = new BroadcastChannel(channelName(code));
+    const reqId = `p_${Math.random().toString(36).slice(2, 10)}`;
+    const timer = setTimeout(() => {
+      ch.close();
+      resolve(false);
+    }, timeoutMs);
+    ch.onmessage = (ev: MessageEvent<Msg>) => {
+      if (ev.data?.t === 'pong' && ev.data.reqId === reqId) {
+        clearTimeout(timer);
+        ch.close();
+        resolve(true);
+      }
+    };
+    ch.postMessage({ t: 'ping', reqId } satisfies Msg);
+  });
 }
 
 export function loadLocalAtlasSnapshot(code: string): string | null {
@@ -71,6 +94,8 @@ export async function createLocalAtlasHost(h: HostHandlers, opts: { roomCode?: s
       if (message) ch.postMessage({ t: 'toast', uid: m.uid, ok: res.ok, message } satisfies Msg);
     } else if (m.t === 'bye') {
       h.onPresence?.(m.uid, false);
+    } else if (m.t === 'ping') {
+      ch.postMessage({ t: 'pong', reqId: m.reqId } satisfies Msg);
     }
   };
 

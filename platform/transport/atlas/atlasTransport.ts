@@ -64,6 +64,16 @@ export async function createAtlasHost(handlers: HostHandlers, opts: { roomCode?:
   return m.createLocalAtlasHost(handlers, opts);
 }
 
+/**
+ * 방 코드가 컬러 아틀라스 방인지 확인한다.
+ * FIREBASE는 meta.game으로 알 수 있으니(peekRoom) 여기서는 같은 브라우저 LOCAL 방만 확인한다.
+ */
+export async function probeAtlasRoom(roomCode: string): Promise<boolean> {
+  if (!/^\d{6}$/.test(roomCode) || detectAtlasMode() === 'FIREBASE') return false;
+  const m = await import('./localAtlas.js');
+  return m.probeLocalAtlasRoom(roomCode);
+}
+
 /** 교사 새로고침 복구용 스냅숏 (FIREBASE만, LOCAL은 localStorage) */
 export async function loadAtlasSnapshot(roomCode: string): Promise<string | null> {
   if (detectAtlasMode() === 'FIREBASE') {

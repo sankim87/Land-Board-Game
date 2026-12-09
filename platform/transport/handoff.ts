@@ -148,7 +148,11 @@ export function watchHandoff(room: string, onNext: (next: GameHandoff) => void):
   };
 }
 
-/** 학생 이름: 두 게임이 저장해 둔 이름 중 하나를 고른다. */
+/**
+ * 학생 이름: 두 게임이 저장해 둔 이름 중 하나를 고른다.
+ * prefer에는 학생이 "지금 하고 있는" 게임을 넘긴다. 공용 기기에서 예전 학생 이름이 남아 있어도
+ * 지금 접속한 학생의 이름이 먼저 쓰인다.
+ */
 export function rememberedStudentName(prefer: HandoffGame): string {
   let atlas = '';
   let junction = '';

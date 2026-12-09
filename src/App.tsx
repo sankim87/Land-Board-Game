@@ -49,6 +49,7 @@ import {
   watchHandoff,
   type GameHandoff,
 } from '../platform/transport/handoff.js';
+import { probeAtlasRoom } from '../platform/transport/atlas/atlasTransport.js';
 
 type ActiveView =
   | { kind: 'landing' }
@@ -99,7 +100,10 @@ export const App: React.FC = () => {
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [switchCount, setSwitchCount] = useState<number | null>(null);
   const [scene, setScene] = useState<SwitchSceneState | null>(null);
-  const atlasRoomRef = useRef<string | null>(null);
+  // 지금 열린 컬러 아틀라스 교사 방 코드 (방이 정해지기 전에는 null → 전환 독을 숨긴다)
+  const [atlasRoom, setAtlasRoom] = useState<string | null>(null);
+  /** 전환이 화면을 바꾼 뒤에 생긴 오류 (확인 창 대신 떠 있는 안내로 보여 준다) */
+  const [switchNotice, setSwitchNotice] = useState<string | null>(null);
   const atlasRoomWaiters = useRef<Array<(code: string) => void>>([]);
   const followingRef = useRef(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
@@ -258,7 +262,7 @@ export const App: React.FC = () => {
     const onRoom = (ev: Event) => {
       const code = (ev as CustomEvent<string>).detail;
       if (typeof code !== 'string') return;
-      atlasRoomRef.current = code;
+      setAtlasRoom(code);
       const waiters = atlasRoomWaiters.current;
       atlasRoomWaiters.current = [];
       for (const w of waiters) w(code);
@@ -270,8 +274,13 @@ export const App: React.FC = () => {
   const hostGame: GameId | null =
     active.kind === 'teacher' ? 'junction' : active.kind === 'color-atlas' ? 'color-atlas' : null;
 
+  // 컬러 아틀라스 화면을 떠나면 예전 방 코드를 지운다 (다시 들어왔을 때 예전 방에 표지를 쓰지 않도록).
+  useEffect(() => {
+    if (active.kind !== 'color-atlas') setAtlasRoom(null);
+  }, [active.kind]);
+
   const hostRoom = (): string | null =>
-    active.kind === 'teacher' ? active.roomCode : active.kind === 'color-atlas' ? atlasRoomRef.current : null;
+    active.kind === 'teacher' ? active.roomCode : active.kind === 'color-atlas' ? atlasRoom : null;
 
   const openSwitch = () => {
     setSwitchError(null);
@@ -300,8 +309,14 @@ export const App: React.FC = () => {
     if (!hostGame) return;
     const target = otherGame(hostGame);
     const fromRoom = hostRoom();
+    if (!fromRoom) return;
     setSwitchBusy(true);
     setSwitchError(null);
+    setSwitchNotice(null);
+    // 화면을 새 게임으로 바꾼 뒤에는 확인 창을 다시 열지 않는다 (제목이 반대로 바뀌기 때문).
+    let screenSwitched = false;
+    let readyTimer: number | null = null;
+    let readyResolve: ((code: string) => void) | null = null;
     const startedAt = Date.now();
     setSwitchOpen(false);
     setScene({
@@ -317,27 +332,40 @@ export const App: React.FC = () => {
         } catch {
           // ignore
         }
-        atlasRoomRef.current = null;
+        setAtlasRoom(null);
         const roomReady = new Promise<string>((resolve, reject) => {
+          readyResolve = resolve;
           atlasRoomWaiters.current.push(resolve);
-          window.setTimeout(() => reject(new Error('컬러 아틀라스 방을 여는 데 시간이 너무 걸려요.')), 20_000);
+          readyTimer = window.setTimeout(
+            () => reject(new Error('컬러 아틀라스 방을 여는 데 20초가 넘게 걸려 학생 기기에 이동을 알리지 못했어요.')),
+            20_000,
+          );
         });
         replaceBrowserUrl(buildAppUrl({ game: 'color-atlas' }));
         setActive({ kind: 'color-atlas', resumeRoom: null });
+        screenSwitched = true;
         const code = await roomReady;
-        if (fromRoom) await announceHandoff(fromRoom, { game: 'color-atlas', room: code });
+        await announceHandoff(fromRoom, { game: 'color-atlas', room: code });
       } else {
         const data = await createRoom();
         saveHostSession({ roomCode: data.roomCode, hostToken: data.hostToken, savedAt: Date.now() });
         setDemoCtx(null);
         replaceBrowserUrl(buildTeacherUrl(data.roomCode));
         setActive({ kind: 'teacher', roomCode: data.roomCode, hostToken: data.hostToken });
-        if (fromRoom) await announceHandoff(fromRoom, { game: 'junction', room: data.roomCode });
+        screenSwitched = true;
+        await announceHandoff(fromRoom, { game: 'junction', room: data.roomCode });
       }
     } catch (err) {
-      setSwitchError(err instanceof Error ? err.message : String(err));
-      setSwitchOpen(true);
+      const message = err instanceof Error ? err.message : String(err);
+      if (screenSwitched) {
+        setSwitchNotice(message);
+      } else {
+        setSwitchError(message);
+        setSwitchOpen(true);
+      }
     } finally {
+      if (readyTimer !== null) window.clearTimeout(readyTimer);
+      if (readyResolve) atlasRoomWaiters.current = atlasRoomWaiters.current.filter((w) => w !== readyResolve);
       setSwitchBusy(false);
       void endScene(startedAt);
     }
@@ -348,7 +376,8 @@ export const App: React.FC = () => {
     if (followingRef.current) return;
     followingRef.current = true;
     const startedAt = Date.now();
-    const name = rememberedStudentName(next.game) || joinName.trim();
+    // 지금 하고 있는 게임(= 이동할 게임의 반대편)에 저장된 이름을 먼저 쓴다.
+    const name = rememberedStudentName(otherGame(next.game)) || joinName.trim();
     setScene({
       target: next.game,
       kicker: '선생님이 게임을 바꿨어요',
@@ -493,7 +522,12 @@ export const App: React.FC = () => {
     try {
       const code = joinCode.trim();
       // 컬러 아틀라스 방이면 아틀라스 학생 화면으로 보낸다.
-      if (roomPeek && roomPeek !== 'NOT_FOUND' && roomPeek.game === 'color-atlas') {
+      const isAtlasRoom =
+        (roomPeek && roomPeek !== 'NOT_FOUND' && roomPeek.game === 'color-atlas') ||
+        (transportMode !== 'FIREBASE' && (await probeAtlasRoom(code)));
+      if (isAtlasRoom) {
+        // 방금 입력한 이름을 아틀라스 학생 화면이 바로 쓰게 한다 (두 번 입력·예전 이름 사용 방지).
+        if (joinName.trim()) rememberAtlasStudentName(joinName);
         replaceBrowserUrl(buildAppUrl({ game: 'color-atlas', view: 'student', room: code }));
         setActive({ kind: 'atlas-student', roomCode: code });
         return;
@@ -535,7 +569,15 @@ export const App: React.FC = () => {
 
   const overlays = (
     <>
-      {hostGame && !scene && <GameSwitchDock current={hostGame} onClick={openSwitch} />}
+      {hostGame && hostRoom() && !scene && <GameSwitchDock current={hostGame} onClick={openSwitch} />}
+      {switchNotice && !scene && (
+        <div className="gs-error gs-error-float" role="alert">
+          <span>{switchNotice}</span>
+          <button type="button" onClick={() => setSwitchNotice(null)} aria-label="닫기">
+            ✕
+          </button>
+        </div>
+      )}
       {hostGame && switchOpen && (
         <GameSwitchConfirm
           current={hostGame}
@@ -602,7 +644,12 @@ export const App: React.FC = () => {
       <>
         <GameLanding
           onSelect={(g) => (g === 'junction' ? openJunctionPortal() : openColorAtlas())}
-          onStudentCode={(code) => {
+          onStudentCode={async (code) => {
+            if (transportMode !== 'FIREBASE' && (await probeAtlasRoom(code))) {
+              replaceBrowserUrl(buildAppUrl({ game: 'color-atlas', view: 'student', room: code }));
+              setActive({ kind: 'atlas-student', roomCode: code });
+              return;
+            }
             setJoinCode(code);
             setDirectStudentRoom(code);
             replaceBrowserUrl(buildAppUrl({ view: 'student', room: code }));
