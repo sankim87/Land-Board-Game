@@ -27,7 +27,8 @@ import {
   peekRoom,
   reconnectRoom,
 } from '../platform/transport/roomClient.js';
-import { ColorAtlasStage } from './components/color-atlas/ColorAtlasStage.js';
+import { AtlasHost } from './components/color-atlas/AtlasHost.js';
+import { AtlasStudent } from './components/color-atlas/AtlasStudent.js';
 import { ClassroomDisplay } from './components/display/ClassroomDisplay.js';
 import { ArrowRightIcon, BookIcon } from './components/icons/GameIcons.js';
 import { StudentMobile } from './components/student/StudentMobile.js';
@@ -36,7 +37,8 @@ import { GuidedTutorial } from './components/tutorial/GuidedTutorial.js';
 
 type ActiveView =
   | { kind: 'portal' }
-  | { kind: 'color-atlas' }
+  | { kind: 'color-atlas'; resumeRoom?: string | null }
+  | { kind: 'atlas-student'; roomCode: string }
   | { kind: 'teacher'; roomCode: string; hostToken: string }
   | { kind: 'display'; roomCode: string }
   | { kind: 'student'; roomCode: string; playerId: string; pin: string };
@@ -133,7 +135,11 @@ export const App: React.FC = () => {
     const r = (params.get('room') ?? '').trim();
 
     if (g === 'color-atlas') {
-      setActive({ kind: 'color-atlas' });
+      if (v === 'student') {
+        setActive({ kind: 'atlas-student', roomCode: r });
+        return;
+      }
+      setActive({ kind: 'color-atlas', resumeRoom: r || null });
       return;
     }
     if (v === 'display' && r) {
@@ -269,6 +275,12 @@ export const App: React.FC = () => {
     setFormError(null);
     try {
       const code = joinCode.trim();
+      // 컬러 아틀라스 방이면 아틀라스 학생 화면으로 보낸다.
+      if (roomPeek && roomPeek !== 'NOT_FOUND' && roomPeek.game === 'color-atlas') {
+        replaceBrowserUrl(buildAppUrl({ game: 'color-atlas', view: 'student', room: code }));
+        setActive({ kind: 'atlas-student', roomCode: code });
+        return;
+      }
       const shouldLateJoin =
         allowLateJoin || (Boolean(roomPeek && roomPeek !== 'NOT_FOUND' && roomPeek.phase !== 'LOBBY') && !joinPin.trim());
       const data = await joinRoom(code, joinName, joinPin || undefined, {
@@ -352,7 +364,11 @@ export const App: React.FC = () => {
   );
 
   if (active.kind === 'color-atlas') {
-    return <ColorAtlasStage onExit={() => void exitToPortal()} />;
+    return <AtlasHost resumeRoom={active.resumeRoom} onExit={() => void exitToPortal()} />;
+  }
+
+  if (active.kind === 'atlas-student') {
+    return <AtlasStudent roomCode={active.roomCode} onExit={() => void exitToPortal()} />;
   }
 
   if (active.kind === 'display') {

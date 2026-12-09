@@ -296,6 +296,7 @@ export interface RoomPeekResult {
   round: number;
   participantsCount: number;
   pairingMode: string;
+  game?: 'junction' | 'color-atlas';
 }
 
 export async function fbPeekRoomWith(
@@ -312,6 +313,7 @@ export async function fbPeekRoomWith(
     round: meta.round ?? 0,
     participantsCount: meta.participantsCount ?? 0,
     pairingMode: meta.pairingMode ?? 'auto',
+    game: meta.game ?? 'junction',
   };
 }
 

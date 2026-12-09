@@ -94,7 +94,7 @@ export const PLATFORM_GAME_MODES: GameModePluginMeta[] = [
   {
     id: 'color-atlas',
     title: '컬러 아틀라스',
-    subtitle: '육각 대륙 팀 영토전 · 포위 반전 · 랜드마크 노선 A2 보드 스튜디오',
+    subtitle: '퀴즈로 물감을 모아 육각 대륙을 칠하는 팀 영토전 · 진행자 화면 + 학생 휴대폰',
     status: 'active',
     minPlayers: 6,
     maxPlayers: 30,
