@@ -125,8 +125,8 @@ test('v1.4 Capital first-capture gate & tie-breakers', () => {
   const tieRes = resolvePhase3Round({
     tiles,
     deployments: [
-      { tileKey: '0,0', teamId: 'coral', investedPaint: 20, memberCount: 1, lightningQuizCorrect: false, gateQuizCorrect: true },
-      { tileKey: '0,0', teamId: 'cobalt', investedPaint: 20, memberCount: 1, lightningQuizCorrect: false, gateQuizCorrect: true },
+      { tileKey: '0,0', teamId: 'coral', investedPaint: 25, memberCount: 1, lightningQuizCorrect: false, gateQuizCorrect: true },
+      { tileKey: '0,0', teamId: 'cobalt', investedPaint: 25, memberCount: 1, lightningQuizCorrect: false, gateQuizCorrect: true },
     ],
     prevRoundRanks: new Map([['coral', 1], ['cobalt', 3]]),
     currentRound: 2,
