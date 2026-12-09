@@ -73,7 +73,7 @@ const MiniHexes: React.FC<{ tiles: MiniTile[]; size?: number; label: string }> =
 // ---------------------------------------------------------------------------
 const TERRAIN_ORDER = ['CAPITAL', 'CRYSTAL', 'LANDMARK', 'HARBOR', 'FOG_RUINS', 'MEADOW'] as const;
 const TERRAIN_NOTE: Record<string, string> = {
-  CAPITAL: `처음 차지할 때 관문 퀴즈를 맞혀야 해요. 마지막 라운드에는 ${TERRAIN_META.CAPITAL.feverPoints}점이에요.`,
+  CAPITAL: '섬 한가운데 땅이에요. 처음 차지할 때 관문 퀴즈를 맞혀야 해요.',
   CRYSTAL: '처음 차지할 때 관문 퀴즈를 맞혀야 해요. 1곳마다 다음 라운드에 팀 물감 +30을 나눠 받아요.',
   LANDMARK: '이어진 우리 땅에 2곳 이상 모이면 노선 보너스를 받아요.',
   HARBOR: '바닷가에 있는 땅이에요.',
@@ -355,14 +355,21 @@ const PAGES: Array<{ title: string; render: () => React.ReactNode }> = [
 export const AtlasGuide: React.FC<{ open: boolean; onClose: () => void; startPage?: number }> = ({ open, onClose, startPage = 0 }) => {
   const [page, setPage] = useState(startPage);
   const closeRef = useRef<HTMLButtonElement | null>(null);
+  // onClose가 렌더마다 새 함수여도 효과를 다시 돌리지 않도록 ref에 보관한다
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // 열릴 때(false → true)만 첫 장으로 맞춘다
+  useEffect(() => {
+    if (open) setPage(startPage);
+  }, [open, startPage]);
 
   useEffect(() => {
     if (!open) return undefined;
-    setPage(startPage);
     const prev = document.activeElement as HTMLElement | null;
     closeRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
       else if (e.key === 'ArrowRight') setPage((p) => Math.min(PAGES.length - 1, p + 1));
       else if (e.key === 'ArrowLeft') setPage((p) => Math.max(0, p - 1));
       else return;
@@ -373,7 +380,7 @@ export const AtlasGuide: React.FC<{ open: boolean; onClose: () => void; startPag
       window.removeEventListener('keydown', onKey);
       prev?.focus?.();
     };
-  }, [open, startPage, onClose]);
+  }, [open]);
 
   if (!open) return null;
   const cur = PAGES[page];

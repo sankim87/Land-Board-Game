@@ -3,7 +3,7 @@
 // 이슈 #8 U-1: 교사 전환 버튼 없이 내 팀 정보와 내 할 일만 보인다.
 // 이슈 #8 U-2: 출격은 "타일 → 행동 → 물감 → 확정" 4단계를 하단 시트 한 곳에 둔다.
 // ============================================================================
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AskedQuestion,
   AtlasAction,
@@ -83,6 +83,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const [toast, setToast] = useState<{ ok: boolean; msg: string; id: number } | null>(null);
   const [online, setOnline] = useState(true);
   const [guideOpen, setGuideOpen] = useState(false);
+  const closeGuide = useCallback(() => setGuideOpen(false), []);
   const clientRef = useRef<AtlasStudentClient | null>(null);
 
   // 출격 초안 (확정 전 로컬 상태)
@@ -227,7 +228,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
           </div>
         </div>
       </header>
-      <AtlasGuide open={guideOpen} onClose={() => setGuideOpen(false)} />
+      <AtlasGuide open={guideOpen} onClose={closeGuide} />
 
       {pub.phase !== 'LOBBY' && pub.phase !== 'RESULT' && (
         <div className="st-status">

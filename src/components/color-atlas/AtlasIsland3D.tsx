@@ -435,11 +435,16 @@ function buildIsland(R: number): IslandBuild {
     fallTex,
     radiusWorld,
     dispose: () => {
+      // 나무 모형(buildTree3D)처럼 호출마다 새로 만든 재질까지 모두 해제한다
+      const mats = new Set<THREE.Material>();
       group.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh) {
-          (o as THREE.Mesh).geometry?.dispose?.();
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh || (o as THREE.Sprite).isSprite) {
+          if (mesh.isMesh) mesh.geometry?.dispose?.();
+          (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach((m) => m && mats.add(m));
         }
       });
+      mats.forEach((m) => m.dispose());
       disposables.forEach((d) => d.dispose());
     },
   };
@@ -533,6 +538,11 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     textures: Map<string, THREE.Texture>;
     loader: THREE.TextureLoader;
     shadowDirty: boolean;
+    dirty: boolean;
+    labelsDirty: boolean;
+    labelEls: Map<string, HTMLElement>;
+    pulseMats: THREE.MeshBasicMaterial[];
+    wake?: () => void;
     onTileClick?: (key: string) => void;
   }>({
     tiles: new Map(),
@@ -543,6 +553,10 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     textures: new Map(),
     loader: new THREE.TextureLoader(),
     shadowDirty: true,
+    dirty: true,
+    labelsDirty: true,
+    labelEls: new Map(),
+    pulseMats: [],
   });
   rt.current.onTileClick = onTileClick;
 
@@ -605,6 +619,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     for (let i = 0; i < 7; i++) {
       const g = buildCloud(i + 1, cloudTex);
       const c = { g, a: (i / 7) * Math.PI * 2 + hash01(i, 2), r: island.radiusWorld + 2 + hash01(i, 3) * 6, y: -5 + hash01(i, 4) * 7, speed: 0.012 + hash01(i, 5) * 0.012 };
+      g.position.set(Math.cos(c.a) * c.r, c.y, Math.sin(c.a) * c.r);
       scene.add(g);
       clouds.push(c);
     }
@@ -654,7 +669,8 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     const ray = new THREE.Raycaster();
     let down: { x: number; y: number; t: number } | null = null;
     const onDown = (e: PointerEvent) => {
-      down = { x: e.clientX, y: e.clientY, t: performance.now() };
+      // 왼쪽 버튼(또는 터치·펜)만 타일 선택에 쓴다. 오른쪽 버튼은 이동 전용
+      down = e.button === 0 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
     };
     const onUp = (e: PointerEvent) => {
       if (!down || !R.onTileClick) return;
@@ -682,29 +698,48 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       const off = camera.position.clone().sub(controls.target);
       off.setLength(off.length() * (R.fitDistance / prev));
       camera.position.copy(controls.target).add(off);
+      R.dirty = true;
     });
     ro.observe(host);
 
     // 렌더 루프
+    // - 물·폭포·구름이 움직이는 동안만 매 프레임 그린다. 움직임 줄이기 설정이면 바뀔 때만 그린다.
+    // - 탭이 숨겨지면 멈춘다. 라벨은 카메라나 타일이 바뀐 프레임에만 옮긴다.
     const reduced = prefersReducedMotion();
     let raf = 0;
-    const clock = new THREE.Clock();
+    let elapsed = 0;
+    let lastT = performance.now();
     const v = new THREE.Vector3();
+    const p0 = new THREE.Vector3();
+    const p1 = new THREE.Vector3();
     const right = new THREE.Vector3();
+    const tmpSph = new THREE.Spherical();
+    const lastCam = new THREE.Matrix4();
+    let lastW = 0;
+    let lastH = 0;
     let lastZoom = 100;
+    const onControlsChange = () => {
+      R.dirty = true;
+    };
+    controls.addEventListener('change', onControlsChange);
+    R.dirty = true;
+
     const loop = () => {
+      raf = 0;
+      if (document.hidden) return; // visibilitychange에서 다시 시작
       raf = requestAnimationFrame(loop);
-      const t = clock.getElapsedTime();
       const now = performance.now();
+      const dt = Math.min(0.1, (now - lastT) / 1000); // 화면 주사율과 무관한 속도
+      lastT = now;
+      elapsed += dt;
+      const t = elapsed;
       if (!reduced) {
         island.lagoonTex.offset.set(t * 0.012, t * 0.008);
         island.fallTex.offset.y = t * 0.9;
         for (const c of clouds) {
-          c.a += c.speed * 0.016;
+          c.a += c.speed * dt;
           c.g.position.set(Math.cos(c.a) * c.r, c.y + Math.sin(t * 0.3 + c.a) * 0.15, Math.sin(c.a) * c.r);
         }
-      } else {
-        for (const c of clouds) c.g.position.set(Math.cos(c.a) * c.r, c.y, Math.sin(c.a) * c.r);
       }
 
       // 카메라 버튼 이동 (부드럽게)
@@ -712,14 +747,15 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       if (tw) {
         const k = reduced ? 1 : Math.min(1, (now - tw.t0) / tw.dur);
         const e = 1 - Math.pow(1 - k, 3);
-        const s = new THREE.Spherical(
+        tmpSph.set(
           THREE.MathUtils.lerp(tw.from.radius, tw.to.radius, e),
           THREE.MathUtils.lerp(tw.from.phi, tw.to.phi, e),
           THREE.MathUtils.lerp(tw.from.theta, tw.to.theta, e),
         );
-        camera.position.setFromSpherical(s).add(controls.target);
+        camera.position.setFromSpherical(tmpSph).add(controls.target);
         camera.lookAt(controls.target);
         if (k >= 1) R.camTween = undefined;
+        R.dirty = true;
       }
       controls.update();
 
@@ -729,7 +765,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         if (!tr.anim) continue;
         const start = tr.group.userData.animStart as number;
         const dur = tr.anim === 'captured' ? 900 : 1000;
-        const k = reduced ? 1 : Math.min(1, (now - start) / dur);
+        const k = reduced ? 1 : Math.max(0, Math.min(1, (now - start) / dur));
         if (tr.anim === 'captured') {
           // 떨어진 뒤 두 번 튕김
           const drop = k < 0.45 ? 1 - Math.pow(k / 0.45, 2) : Math.abs(Math.sin(((k - 0.45) / 0.55) * Math.PI * 2)) * 0.18 * (1 - k);
@@ -747,32 +783,37 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       if (animating) R.shadowDirty = true;
 
       // 선택·합법 칸 고리 반짝임
-      tileLayer.traverse((o) => {
-        if (o.userData.pulse) {
-          const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial;
-          m.opacity = 0.55 + Math.sin(t * 4) * 0.3;
-        }
-      });
+      if (!reduced) {
+        for (const m of R.pulseMats) m.opacity = 0.55 + Math.sin(t * 4) * 0.3;
+      }
 
-      if (R.shadowDirty) {
+      const shadow = R.shadowDirty;
+      const needRender = !reduced || R.dirty || shadow || animating;
+      if (!needRender) return;
+      if (shadow) {
         renderer.shadowMap.needsUpdate = true;
         R.shadowDirty = animating;
       }
       renderer.render(scene, camera);
+      R.dirty = false;
 
-      // HTML 라벨 위치
-      const layer = labelLayerRef.current;
-      if (layer) {
-        const w = renderer.domElement.clientWidth;
-        const h = renderer.domElement.clientHeight;
+      // HTML 라벨 위치: 카메라·크기·타일이 바뀐 프레임에만
+      const w = renderer.domElement.clientWidth;
+      const h = renderer.domElement.clientHeight;
+      const camMoved = !lastCam.equals(camera.matrixWorld) || w !== lastW || h !== lastH;
+      if (camMoved || animating || R.labelsDirty) {
+        lastCam.copy(camera.matrixWorld);
+        lastW = w;
+        lastH = h;
+        R.labelsDirty = false;
         right.setFromMatrixColumn(camera.matrixWorld, 0);
         for (const tr of R.tiles.values()) {
-          const el = layer.querySelector<HTMLElement>(`[data-k="${tr.key}"]`);
+          const el = R.labelEls.get(tr.key);
           if (!el) continue;
           tr.group.getWorldPosition(v);
           v.y += tr.top;
-          const p0 = v.clone().project(camera);
-          const p1 = v.clone().add(right).project(camera);
+          p0.copy(v).project(camera);
+          p1.copy(v).add(right).project(camera);
           const pxPerUnit = Math.abs(p1.x - p0.x) * (w / 2);
           const x = (p0.x * 0.5 + 0.5) * w;
           const y = (-p0.y * 0.5 + 0.5) * h + pxPerUnit * 0.42;
@@ -781,17 +822,41 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
           el.style.fontSize = `${fs.toFixed(1)}px`;
           el.style.visibility = p0.z < 1 ? 'visible' : 'hidden';
         }
-      }
-      const zp = Math.round((R.fitDistance / camera.position.distanceTo(controls.target)) * 100);
-      if (zp !== lastZoom) {
-        lastZoom = zp;
-        setZoomPct(zp);
+        const zp = Math.round((R.fitDistance / camera.position.distanceTo(controls.target)) * 100);
+        if (zp !== lastZoom) {
+          lastZoom = zp;
+          setZoomPct(zp);
+        }
       }
     };
+    const onVisibility = () => {
+      if (!document.hidden && !raf) {
+        lastT = performance.now();
+        R.dirty = true;
+        loop();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    R.wake = () => {
+      R.dirty = true;
+    };
+
+    // 실행 중 WebGL 컨텍스트를 잃으면 평면 보드로 돌아간다
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      cancelAnimationFrame(raf);
+      raf = 0;
+      onWebGLError?.();
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
     loop();
 
     return () => {
       cancelAnimationFrame(raf);
+      raf = -1;
+      document.removeEventListener('visibilitychange', onVisibility);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      controls.removeEventListener('change', onControlsChange);
       ro.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onDown);
       renderer.domElement.removeEventListener('pointerup', onUp);
@@ -834,6 +899,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     disposeGroup(layer, false);
     R.tiles.clear();
     R.pickables = [];
+    R.pulseMats = [];
 
     const tex = (url: string) => {
       let t = R.textures.get(url);
@@ -916,7 +982,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
         m.position.y = y;
         m.renderOrder = 2;
-        m.userData.pulse = pulse;
+        if (pulse) R.pulseMats.push(m.material as THREE.MeshBasicMaterial);
         g.add(m);
       };
       if (anchors.has(t.key)) addRing(ringAnchor, '#1E293B', height + 0.012);
@@ -965,6 +1031,8 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     }
     prevOwner.current = new Map(tiles.map((t) => [t.key, t.owner]));
     R.shadowDirty = true;
+    R.labelsDirty = true;
+    R.dirty = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stateKey]);
 
@@ -1018,7 +1086,13 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
           tiles.map((t) => {
             const owner = t.owner ? teamById.get(t.owner) : null;
             return (
-              <span key={t.key} data-k={t.key} className={`atlas-island-label ${selectedKey === t.key ? 'is-selected' : ''}`} style={owner ? { borderColor: owner.border } : undefined}>
+              <span
+                key={t.key}
+                ref={(el) => {
+                  if (el) rt.current.labelEls.set(t.key, el);
+                  else rt.current.labelEls.delete(t.key);
+                }}
+                className={`atlas-island-label ${selectedKey === t.key ? 'is-selected' : ''}`} style={owner ? { borderColor: owner.border } : undefined}>
                 {t.label}
               </span>
             );

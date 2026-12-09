@@ -24,7 +24,10 @@ function readView(fallback: View): View {
 function hasWebGL() {
   try {
     const c = document.createElement('canvas');
-    return !!(c.getContext('webgl2') || c.getContext('webgl'));
+    const gl = (c.getContext('webgl2') || c.getContext('webgl')) as WebGLRenderingContext | null;
+    // 검사용 컨텍스트는 바로 돌려준다 (브라우저의 컨텍스트 수 한도를 아끼기 위해)
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    return !!gl;
   } catch {
     return false;
   }
