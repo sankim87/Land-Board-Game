@@ -2,15 +2,16 @@
 // 컬러 아틀라스 진행자(교사) 화면 = 교실 전광판.
 // 로비(QR 입장) → 라운드 진행(보드 + 점수판 + 리빌 요약) → 결산.
 // ============================================================================
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import { decodeCsvBytes, parseCsvText } from '../../../platform/csv/parser.js';
 import { SAMPLE_CSV_PACKS, getSamplePackQuestions } from '../../../platform/csv/samples.js';
 import { buildAppUrl } from '../../../platform/shell/joinUrl.js';
 import { teamCountFor, type AtlasPhase, type AtlasPublicView } from '../../../games/color-atlas/engine/atlasGame.js';
-import { AtlasBoard } from './AtlasBoard.js';
+import { AtlasBoardView } from './AtlasBoardView.js';
 import { atlasAsset, emblemAsset, svgFallback } from './atlasAssets.js';
 import { useAtlasHost } from './useAtlasHost.js';
+import { AtlasGuide } from './AtlasGuide.js';
 import './atlas.css';
 
 const PHASE_STEPS: Array<{ id: AtlasPhase; label: string; hint: string }> = [
@@ -62,6 +63,15 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
   const joinUrl = host.roomCode ? atlasStudentUrl(host.roomCode) : null;
   const qr = useQr(joinUrl);
   const [csvNote, setCsvNote] = useState<string | null>(null);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const closeGuide = useCallback(() => setGuideOpen(false), []);
+  const guideBtn = (
+    <button type="button" className="atlas-btn is-ghost atlas-guide-btn" onClick={() => setGuideOpen(true)}>
+      <img src={atlasAsset('ui-trophy')} alt="" />
+      게임 설명
+    </button>
+  );
+  const guide = <AtlasGuide open={guideOpen} onClose={closeGuide} />;
 
   if (host.status === 'error') {
     return (
@@ -111,8 +121,12 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               <span>육각 대륙 팀 영토전 · {host.mode === 'FIREBASE' ? '여러 기기 실시간 연결' : '같은 브라우저 체험 모드'}</span>
             </div>
           </div>
-          <button type="button" className="atlas-btn is-ghost" onClick={onExit}>← 게임 선택</button>
+          <div className="atlas-row">
+            {guideBtn}
+            <button type="button" className="atlas-btn is-ghost" onClick={onExit}>← 게임 선택</button>
+          </div>
         </header>
+        {guide}
 
         <main className="atlas-lobby-grid">
           <section className="atlas-card atlas-join">
@@ -173,6 +187,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               <li><b>번개 퀴즈 10초</b> — 충돌한 칸의 학생만 풀고, 맞히면 전투력 +20</li>
               <li><b>리빌</b> — 모든 출격을 동시에 판정하고, 둘러싼 1~4칸은 뒤집혀요</li>
             </ol>
+            <button type="button" className="atlas-btn is-ghost" onClick={() => setGuideOpen(true)}>그림으로 규칙 보기 (6장)</button>
             <button type="button" className="atlas-btn is-primary is-xl" disabled={n === 0} onClick={host.next}>
               게임 시작 ▶
             </button>
@@ -261,6 +276,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
           ))}
         </ol>
         <div className="atlas-controls">
+          {guideBtn}
           <Timer pub={pub} big />
           <button type="button" className="atlas-btn is-ghost" onClick={host.pause}>{pub.paused ? '계속' : '멈춤'}</button>
           <button type="button" className="atlas-btn is-ghost" onClick={() => host.addTime(15)}>+15초</button>
@@ -269,6 +285,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
           </button>
         </div>
       </header>
+      {guide}
 
       <main className="atlas-play-grid">
         <section className="atlas-board-panel">
@@ -277,7 +294,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
             <span>{PHASE_STEPS[stepIdx]?.hint}</span>
             {(pub.phase === 'DEPLOY' || pub.phase === 'LIGHTNING') && <em>{ready} / {totalPlayers}명 제출</em>}
           </div>
-          <AtlasBoard
+          <AtlasBoardView
             tiles={pub.tiles}
             teams={teamsForBoard}
             capturedKeys={reveal?.capturedKeys}

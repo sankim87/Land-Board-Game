@@ -3,7 +3,7 @@
 // 이슈 #8 U-1: 교사 전환 버튼 없이 내 팀 정보와 내 할 일만 보인다.
 // 이슈 #8 U-2: 출격은 "타일 → 행동 → 물감 → 확정" 4단계를 하단 시트 한 곳에 둔다.
 // ============================================================================
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { WRONG_COOLDOWN_MS } from '../../../games/color-atlas/engine/atlasGame.js';
 import type {
   AskedQuestion,
@@ -15,6 +15,7 @@ import type {
 import { joinAtlasRoom, type AtlasStudentClient } from '../../../platform/transport/atlas/atlasTransport.js';
 import { AtlasBoard, type BoardMarker } from './AtlasBoard.js';
 import { atlasAsset, emblemAsset, svgFallback } from './atlasAssets.js';
+import { AtlasGuide } from './AtlasGuide.js';
 import { Timer } from './AtlasHost.js';
 import './atlas.css';
 
@@ -82,6 +83,8 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const [priv, setPriv] = useState<AtlasPrivateView | null>(null);
   const [toast, setToast] = useState<{ ok: boolean; msg: string; id: number } | null>(null);
   const [online, setOnline] = useState(true);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const closeGuide = useCallback(() => setGuideOpen(false), []);
   const clientRef = useRef<AtlasStudentClient | null>(null);
   const privRef = useRef<AtlasPrivateView | null>(null);
   privRef.current = priv;
@@ -239,11 +242,15 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
             <span>{priv.me.name}{online ? '' : ' · 연결 끊김'}</span>
           </div>
         </div>
-        <div className="st-paint" aria-label={`보유 물감 ${priv.me.paint}`}>
-          <img onError={svgFallback} src={atlasAsset('ui-paint')} alt="" />
-          <strong>{priv.me.paint}</strong>
+        <div className="st-head-right">
+          <button type="button" className="st-help" onClick={() => setGuideOpen(true)} aria-label="게임 설명 보기">?</button>
+          <div className="st-paint" aria-label={`보유 물감 ${priv.me.paint}`}>
+            <img onError={svgFallback} src={atlasAsset('ui-paint')} alt="" />
+            <strong>{priv.me.paint}</strong>
+          </div>
         </div>
       </header>
+      <AtlasGuide open={guideOpen} onClose={closeGuide} />
 
       {pub.phase !== 'LOBBY' && pub.phase !== 'RESULT' && (
         <div className="st-status">
