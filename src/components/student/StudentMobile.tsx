@@ -16,6 +16,7 @@ import { resetTransportModeCache } from '../../../platform/transport/backendMode
 import { useRoomConnection } from '../../hooks/useRoomConnection.js';
 import { LazyTransitBoard3D } from '../board/LazyTransitBoard3D.js';
 import { TransitBoardCanvas } from '../board/TransitBoardCanvas.js';
+import { StudentMoments } from './StudentMoments.js';
 import {
   AlertIcon,
   AnchorIcon,
@@ -31,6 +32,10 @@ import {
   TrophyIcon,
   WrenchIcon,
 } from '../icons/GameIcons.js';
+import '../junction/junction-polish.css';
+
+/** 퀴즈 보기 번호 색 (파랑·빨강·초록·황동) — 글을 읽기 전에 색으로 먼저 구분된다 */
+const QUIZ_KEY_COLORS = ['#1c5d8f', '#c52840', '#066e50', '#c48417'];
 
 interface StudentMobileProps {
   roomCode: string;
@@ -167,24 +172,37 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
         : '1인 열차 운영';
 
   const nowActionGuide = (() => {
-    if (me.isSpectator) return '현재 진행 중인 라운드를 실시간 관전하고 있어요.';
-    if (pub.phase === 'LOBBY') return '교사가 게임을 시작할 때까지 대기해요. 규칙 가이드를 미리 볼 수 있어요.';
-    if (pub.phase === 'QUIZ') return '1단계 · 퀴즈 최대 3문항에 도전해 미리보기·크레딧·우선권 부스트를 챙기세요.';
+    if (me.isSpectator) return '지금 라운드를 구경하고 있어요.';
+    if (pub.phase === 'LOBBY') return '선생님이 시작할 때까지 기다려요.';
+    if (pub.phase === 'QUIZ') return '3문제를 풀어 크레딧을 모아요.';
     if (pub.phase === 'NEGOTIATE') {
-      if (me.partnerTakeoverAllowed) return '2단계 [대리 입력] 짝 대신 선로 건설·협상 모두 입력할 수 있어요.';
-      if (me.role === 'driver') return '2단계 [기관사] 지도에서 건설할 점선 선로 1개를 예약하거나 정비를 고르세요.';
-      if (me.role === 'stationmaster') return '2단계 [역장] 남의 선로를 눌러 공개 요청을 걸거나 1:1 조건에 동의하세요.';
-      return '2단계 · 지도의 선로를 눌러 협상하거나 선로 1개 건설(또는 정비 +1C)을 고르세요.';
+      if (me.partnerTakeoverAllowed) return '짝 대신 건설·협상 모두 할 수 있어요.';
+      if (me.role === 'driver') return '지도에서 지을 선로 1개를 골라요.';
+      if (me.role === 'stationmaster') return '남의 선로를 눌러 통행을 협상해요.';
+      return '선로 1개를 짓거나, 남의 선로를 협상해요.';
     }
     if (pub.phase === 'FINALIZE') {
-      if (me.partnerTakeoverAllowed) return '3단계 [대리 입력] [경로·통행표] 탭에서 경로와 통행표 1장을 모두 확정하세요.';
-      if (me.role === 'driver') return '3단계 [기관사] [경로·통행표] 탭에서 최대 3구간 경로를 확정하세요.';
-      if (me.role === 'stationmaster') return '3단계 [역장] [경로·통행표] 탭에서 단 1장의 통행표 대상을 확정하세요.';
-      return '3단계 마감 전 · [경로·통행표] 탭에서 3구간 경로와 단 1장의 통행표를 확정하세요.';
+      if (me.partnerTakeoverAllowed) return '[경로] 탭에서 경로와 통행표를 확정해요.';
+      if (me.role === 'driver') return '[경로] 탭에서 3칸 경로를 확정해요.';
+      if (me.role === 'stationmaster') return '[경로] 탭에서 통행표 1장을 골라요.';
+      return '[경로] 탭에서 경로와 통행표를 확정해요.';
     }
-    if (pub.phase === 'RESOLVE') return '4단계 · 운행 완료! 아래 내 비공개 영수증에서 통행료와 점수를 확인하세요.';
-    return '게임 종료! 최종 순위와 오답 복기를 전광판에서 확인하세요.';
+    if (pub.phase === 'RESOLVE') return '모든 열차가 출발했어요! 결과를 확인해요.';
+    return '게임 끝! 전광판에서 순위를 봐요.';
   })();
+
+  const phaseMeta: Record<string, { step: string; label: string; icon: string }> = {
+    LOBBY: { step: '대기', label: '입장 완료', icon: '🎫' },
+    PRACTICE_INTRO: { step: '연습', label: '연습 안내', icon: '🎫' },
+    QUIZ: { step: '1단계', label: '퀴즈', icon: '💡' },
+    NEGOTIATE: { step: '2단계', label: '협상·건설', icon: '🤝' },
+    FINALIZE: { step: '3단계', label: '경로 확정', icon: '🧭' },
+    RESOLVE: { step: '4단계', label: '동시 출발', icon: '🚂' },
+    DEBRIEF: { step: '종료', label: '최종 결과', icon: '🏆' },
+  };
+  const phaseInfo = phaseMeta[pub.phase] ?? phaseMeta.LOBBY;
+  const showClock = pub.phase !== 'LOBBY' && pub.phase !== 'DEBRIEF';
+  const clockUrgent = showClock && !pub.paused && pub.timerRemainingSec <= 10;
 
   const handleEdgeTap = (edge: RailEdge) => {
     soundEngine.playClick();
@@ -285,8 +303,14 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
           </div>
         )}
 
-        {/* TOP B2-v1.4 MIDNIGHT SLATE HEADER (Scroll-Reactive Sticky Elevation) */}
-        <header className={`mobile-header ${isScrolled ? 'is-scrolled' : ''}`}>
+        {/* 열차 색 헤더 — 컬러 아틀라스 학생 화면처럼 내 열차 색을 크게 깔고 숫자 세 개만 보여 준다 */}
+        <header
+          className={`jx-m-head mobile-header ${isScrolled ? 'is-scrolled' : ''}`}
+          style={{
+            ['--train' as string]: myTrain?.color ?? '#1b2632',
+            ['--on-train' as string]: myTrain?.textOnColor ?? '#ffffff',
+          }}
+        >
           {hudPop && (
             <div
               key={hudPop.id}
@@ -296,74 +320,74 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
               {hudPop.text}
             </div>
           )}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
-            {myTrain ? (
-              <span
-                className="train-number-pill"
-                style={{
-                  background: myTrain.color,
-                  color: myTrain.textOnColor,
-                }}
-              >
-                {myTrain.numberLabel}호
+          <div className="jx-m-head-row">
+            <span className="jx-m-num mono">{myTrain ? `${myTrain.numberLabel}호` : <TrainIcon size={22} color="#ffffff" />}</span>
+            <div className="jx-m-who">
+              <strong>{me.playerName}</strong>
+              <span>
+                <DriverCapIcon size={13} color="currentColor" /> {roleLabel}
+                {me.partnerName ? ` · 짝 ${me.partnerName}` : ''}
               </span>
-            ) : (
-              <TrainIcon size={24} color="#FAF6EE" />
-            )}
-            <div>
-              <div style={{ fontSize: 15, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6, color: '#FFFFFF' }}>
-                <DriverCapIcon size={15} color="#F2C96B" />
-                <span>{roleLabel}</span>
-              </div>
-              <div style={{ fontSize: 14, color: '#CBD5E1', marginTop: 1 }}>
-                {me.playerName} · PIN <span className="mono" style={{ color: '#F8FAFC', fontWeight: 700 }}>{me.pin}</span>
-                {me.partnerName ? ` · 짝: ${me.partnerName}` : ''}
-              </div>
             </div>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {myTrain && (
-              <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: 12.5, color: '#9FB0C2', fontWeight: 700 }}>목적지</div>
-                <div style={{ fontSize: 14.5, fontWeight: 800, color: '#FCE49C', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <AnchorIcon size={13} color="#FCE49C" />
-                  {myTrain.currentDestinationLabel.split(' ')[0]}
-                </div>
-              </div>
-            )}
             <button
               type="button"
-              className="btn btn-sm btn-ghost-dark"
-              style={{ padding: '6px 10px', minHeight: 36, fontSize: 12.5, gap: 4 }}
+              className="jx-m-help"
               onClick={onOpenTutorial}
-              aria-label="규칙 모션 가이드 및 자주 묻는 질문 열기"
+              aria-label="규칙 설명과 자주 묻는 질문 열기"
             >
-              <BookIcon size={14} />
-              <span>규칙·Q&A</span>
+              <BookIcon size={16} />
+              <span>규칙·Q&amp;A</span>
             </button>
           </div>
+          {myTrain && (
+            <div className="jx-m-stats">
+              <div className="jx-m-stat">
+                <span className="jx-m-stat-label">
+                  <CoinIcon size={14} /> 크레딧
+                </span>
+                <strong className="mono">{myTrain.walletAvailable}C</strong>
+                {myTrain.walletReserved > 0 && <em className="mono">예약 {myTrain.walletReserved}C</em>}
+              </div>
+              <div className="jx-m-stat">
+                <span className="jx-m-stat-label">
+                  <TrophyIcon size={14} color="currentColor" /> 점수
+                </span>
+                <strong className="mono">{myTrain.score}</strong>
+                {myTrain.hasPriorityBoost && (
+                  <em>
+                    <BoltIcon size={11} color="currentColor" /> 우선권
+                  </em>
+                )}
+              </div>
+              <div className="jx-m-stat is-dest">
+                <span className="jx-m-stat-label">
+                  <AnchorIcon size={14} color="currentColor" /> 목적지
+                </span>
+                <strong>{myTrain.currentDestinationLabel.split(' ')[0]}</strong>
+              </div>
+            </div>
+          )}
         </header>
 
-        {/* PHASE CLOCK & INTUITIVE ACTION GUIDE */}
-        <div className="mobile-action-banner">
-          <span
-            className="mono"
-            style={{
-              background: '#1B2632',
-              color: '#FCE49C',
-              padding: '4px 9px',
-              borderRadius: 8,
-              fontSize: 14,
-              fontWeight: 800,
-              flexShrink: 0,
-            }}
-          >
-            {pub.phase === 'LOBBY' || pub.phase === 'DEBRIEF'
-              ? `R${pub.round}`
-              : `${Math.floor(pub.timerRemainingSec / 60)}:${String(pub.timerRemainingSec % 60).padStart(2, '0')}`}
-          </span>
-          <span>{nowActionGuide}</span>
+        {/* 단계 + 남은 시간 + 한 줄 안내 */}
+        <div className={`jx-m-phase ${clockUrgent ? 'is-urgent' : ''}`}>
+          <span className="jx-m-phase-icon" aria-hidden="true">{phaseInfo.icon}</span>
+          <div className="jx-m-phase-text">
+            <span className="jx-m-phase-step">
+              {phaseInfo.step} · {phaseInfo.label}
+              {pub.phase !== 'LOBBY' && pub.phase !== 'DEBRIEF' && (
+                <em className="mono"> R{pub.round}/{pub.totalRounds}</em>
+              )}
+            </span>
+            <span className="jx-m-phase-hint">{nowActionGuide}</span>
+          </div>
+          {showClock && (
+            <span className="jx-m-clock mono" aria-label="남은 시간">
+              {pub.paused
+                ? '⏸'
+                : `${Math.floor(pub.timerRemainingSec / 60)}:${String(pub.timerRemainingSec % 60).padStart(2, '0')}`}
+            </span>
+          )}
         </div>
 
         {/* U-7: Partner Takeover / 15-second Disconnect Grace Banner on BOTH phones */}
@@ -386,39 +410,6 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
             {me.partnerTakeoverAllowed
               ? `🤝 대리 입력 활성화됨 · 짝(${me.partnerName})이 오프라인이거나 교사가 허용해 기관사·역장 입력을 모두 할 수 있어요.`
               : `⏳ 짝(${me.partnerName}) 연결 대기 중 · ${me.partnerTakeoverCountdownSec}초 후 자동 대리 입력이 열려요.`}
-          </div>
-        )}
-
-        {/* WALLET & STATUS STRIP */}
-        {myTrain && (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '11px 18px',
-              background: '#FFFDF9',
-              borderBottom: '1.5px solid var(--border-light)',
-              fontSize: 14.5,
-              fontWeight: 800,
-            }}
-          >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-              <CoinIcon size={19} />
-              <span style={{ color: 'var(--ink-secondary)', fontWeight: 700 }}>사용 가능</span>
-              <span className="mono" style={{ color: '#066E50', fontSize: 16 }}>{myTrain.walletAvailable}C</span>
-              <span style={{ color: 'var(--border-strong)' }}>|</span>
-              <span style={{ color: 'var(--ink-secondary)', fontWeight: 700 }}>예약</span>
-              <span className="mono" style={{ color: '#B87810', fontSize: 16 }}>{myTrain.walletReserved}C</span>
-            </span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-              {myTrain.hasPriorityBoost && (
-                <span className="badge badge-amber" style={{ padding: '3px 8px', fontSize: 13 }}>
-                  <BoltIcon size={12} color="#6A4205" /> 우선권
-                </span>
-              )}
-              <span className="mono" style={{ color: 'var(--ink-primary)', fontSize: 16 }}>{myTrain.score}점</span>
-            </span>
           </div>
         )}
 
@@ -576,17 +567,14 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                         문항 {qNum} / {myQuiz.questions.length}
                         {nextQ.category ? ` · 구역 주제 [${nextQ.category}]` : ''}
                       </div>
-                      <h3 style={{ margin: '8px 0 16px', fontSize: 18, fontWeight: 800, lineHeight: 1.5, letterSpacing: '-0.015em' }}>
-                        {nextQ.question}
-                      </h3>
+                      <h3 className="jx-quiz-question">{nextQ.question}</h3>
 
                       {nextQ.choices.length >= 2 ? (
                         <div style={{ display: 'grid', gap: 10 }}>
                           {nextQ.choices.map((ch, idx) => (
                             <button
                               key={`${nextQ.id}_${ch}`}
-                              className="btn btn-outline"
-                              style={{ justifyContent: 'flex-start', padding: '13px 16px', textAlign: 'left', fontSize: 15 }}
+                              className="btn btn-outline jx-quiz-choice"
                               onClick={(e) => {
                                 e.currentTarget.blur();
                                 soundEngine.playClick();
@@ -594,19 +582,8 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                               }}
                             >
                               <span
-                                className="mono"
-                                style={{
-                                  width: 24,
-                                  height: 24,
-                                  borderRadius: 7,
-                                  background: 'var(--surface-subtle)',
-                                  color: 'var(--ink-primary)',
-                                  display: 'inline-grid',
-                                  placeItems: 'center',
-                                  fontSize: 12.5,
-                                  fontWeight: 800,
-                                  flexShrink: 0,
-                                }}
+                                className="jx-quiz-key mono"
+                                style={{ ['--key' as string]: QUIZ_KEY_COLORS[idx % QUIZ_KEY_COLORS.length] }}
                               >
                                 {idx + 1}
                               </span>
@@ -702,33 +679,33 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                 </div>
               )}
 
-              {/* Crisp Segmented 3-Tab Switcher */}
-              <div className="segmented-tabs" role="tablist">
-                <button
-                  role="tab"
-                  aria-selected={tab === 'map'}
-                  className={`segmented-tab ${tab === 'map' ? 'is-active' : ''}`}
-                  onClick={() => setTab('map')}
-                >
-                  지도·건설
-                </button>
-                <button
-                  role="tab"
-                  aria-selected={tab === 'deals'}
-                  className={`segmented-tab ${tab === 'deals' ? 'is-active' : ''}`}
-                  onClick={() => setTab('deals')}
-                >
-                  거래함 ({activeDealCount})
-                </button>
-                <button
-                  role="tab"
-                  aria-selected={tab === 'route'}
-                  className={`segmented-tab ${tab === 'route' ? 'is-active' : ''}`}
-                  onClick={() => setTab('route')}
-                >
-                  경로·통행표
-                </button>
-              </div>
+              {/* 하단 고정 탭 — 엄지로 바로 닿게 화면 아래에 둔다 */}
+              <nav className="jx-m-tabbar" role="tablist" aria-label="할 일 고르기">
+                {(
+                  [
+                    { id: 'map', icon: '🗺️', label: '지도·건설' },
+                    { id: 'deals', icon: '🤝', label: '거래함', count: activeDealCount },
+                    { id: 'route', icon: '🧭', label: '경로·통행표' },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    role="tab"
+                    aria-selected={tab === t.id}
+                    className={`jx-m-tab ${tab === t.id ? 'is-active' : ''}`}
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setTab(t.id);
+                    }}
+                  >
+                    <span className="jx-m-tab-icon" aria-hidden="true">
+                      {t.icon}
+                      {'count' in t && t.count > 0 && <span className="jx-m-tab-badge mono">{t.count}</span>}
+                    </span>
+                    <span>{t.label}</span>
+                  </button>
+                ))}
+              </nav>
 
               {/* Interactive 2D Board (default) or Lazy-loaded 3D Board */}
               {tab !== 'deals' && (
@@ -1483,6 +1460,9 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
               }}
             />
             {connected ? '실시간 연결됨' : '재연결 중...'}
+            <span style={{ color: 'var(--ink-muted)', fontWeight: 700 }}>
+              · 재입장 PIN <strong className="mono" style={{ color: 'var(--ink-primary)' }}>{me.pin}</strong>
+            </span>
           </span>
           <button
             onClick={onExit}
@@ -1494,6 +1474,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
       </div>
 
       {toast && <div className="toast-banner fx-float-in">{toast}</div>}
+      <StudentMoments view={view} />
     </div>
   );
 };

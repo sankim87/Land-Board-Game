@@ -2476,6 +2476,12 @@ export class JunctionEngine {
       trains,
       publicPostings: Array.from(this.publicPostings.values()).map((p) => ({ ...p })),
       lastResolution: this.lastResolution ? structuredClone(this.lastResolution) : null,
+      lobbyRoster:
+        this.phase === 'LOBBY'
+          ? Array.from(this.participants.values())
+              .filter((p) => !p.kicked)
+              .map((p) => ({ id: p.id, name: p.name, connected: p.connected, isBot: Boolean(p.isBot) }))
+          : [],
       topMissedQuestions: this.getTopMissedQuestions(),
       leaderboard: this.getLeaderboard(),
     };

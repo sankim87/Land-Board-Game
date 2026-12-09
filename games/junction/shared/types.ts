@@ -332,6 +332,11 @@ export interface PublicBoardView {
   /** Only voluntarily broadcasted map postings */
   publicPostings: PublicPosting[];
   lastResolution: PublicResolutionSummary | null;
+  /**
+   * 대기실(LOBBY)에서만 채우는 입장 학생 이름 목록. 전광판이 입장 순서대로 이름 칩을 띄운다.
+   * PIN 등 비공개 정보는 담지 않는다. 게임이 시작되면 빈 배열이다.
+   */
+  lobbyRoster?: Array<{ id: string; name: string; connected: boolean; isBot: boolean }>;
   topMissedQuestions: QuizMistakeStat[];
   leaderboard: Array<{
     rank: number;
