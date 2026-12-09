@@ -4,7 +4,16 @@ import { soundEngine } from '../../../platform/audio/soundEngine.js';
 import { useRoomJoinQr } from '../../../platform/shell/joinUrl.js';
 import { useRoomConnection } from '../../hooks/useRoomConnection.js';
 import { LazyTransitBoard3D } from '../board/LazyTransitBoard3D.js';
-import { ClockIcon, EmblemGlyph, SoundIcon } from '../icons/GameIcons.js';
+import {
+  ClockIcon,
+  CrownIcon,
+  EmblemGlyph,
+  FlameIcon,
+  MedalIcon,
+  MonitorIcon,
+  SoundIcon,
+  TrainIcon,
+} from '../icons/GameIcons.js';
 import { GuidedTutorial } from '../tutorial/GuidedTutorial.js';
 import { DisplayLobby } from './DisplayLobby.js';
 import { FinalCountdown, RoundCallouts, useRankFlip, useScoreDeltas } from './DisplayEffects.js';
@@ -320,14 +329,14 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
           <button
             type="button"
             className="btn btn-sm btn-outline"
-            style={{ minHeight: 36, fontSize: 15 }}
+            style={{ minHeight: 38, fontSize: 15 }}
             onClick={() => {
               soundEngine.playClick();
               setLocalBriefingOpen(true);
             }}
             title="학생들과 전광판에서 함께 보는 모션 규칙 브리핑을 엽니다"
           >
-            📺 규칙 브리핑
+            <MonitorIcon size={16} /> 규칙 브리핑
           </button>
           {view.phase !== 'LOBBY' && (
             <span className="badge badge-slate mono" style={{ fontSize: 20, padding: '5px 12px' }}>
@@ -345,7 +354,7 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
           )}
           <button
             className="btn btn-sm btn-outline"
-            style={{ padding: '5px 9px', minHeight: 36 }}
+            style={{ padding: '5px 9px', minHeight: 38 }}
             onClick={() => {
               const next = !muted;
               soundEngine.setMuted(next);
@@ -355,7 +364,7 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
           >
             <SoundIcon size={16} muted={muted} />
           </button>
-          <button className="btn btn-sm btn-ghost" style={{ minHeight: 36, fontSize: 15 }} onClick={onExit}>
+          <button className="btn btn-sm btn-ghost" style={{ minHeight: 38, fontSize: 15 }} onClick={onExit}>
             나가기
           </button>
         </div>
@@ -400,7 +409,9 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
               {podiumSecond && (
                 <div className="podium-col is-second">
                   <div className="podium-card" style={{ borderTopColor: podiumSecond.color }}>
-                    <span className="podium-medal mono">🥈 2위</span>
+                    <span className="podium-medal mono">
+                      <MedalIcon size={16} color="#64748B" /> 2위
+                    </span>
                     <div className="podium-name">
                       {podiumSecond.numberLabel}호 {podiumSecond.displayName}
                     </div>
@@ -432,7 +443,9 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
                     <span className="champion-stamp fx-stamp-pop">우승 기관사!</span>
                   </div>
                   <div className="podium-card is-first-card" style={{ borderTopColor: podiumFirst.color }}>
-                    <span className="podium-medal is-gold mono">👑 1위 CHAMPION</span>
+                    <span className="podium-medal is-gold mono">
+                      <CrownIcon size={17} color="#B45309" /> 1위 CHAMPION
+                    </span>
                     <div className="podium-name is-first-name">
                       {podiumFirst.numberLabel}호 {podiumFirst.displayName}
                     </div>
@@ -449,7 +462,9 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
               {podiumThird && (
                 <div className="podium-col is-third">
                   <div className="podium-card" style={{ borderTopColor: podiumThird.color }}>
-                    <span className="podium-medal mono">🥉 3위</span>
+                    <span className="podium-medal mono">
+                      <MedalIcon size={16} color="#B45309" /> 3위
+                    </span>
                     <div className="podium-name">
                       {podiumThird.numberLabel}호 {podiumThird.displayName}
                     </div>
@@ -519,10 +534,18 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
           {/* CENTERPIECE: FULL INTERACTIVE 3D THREE.JS DIORAMA BOARD WITH REAL MOVING TRAINS */}
           <section className="display-board-frame">
             <div className="display-board-head" style={{ fontSize: 20, padding: '2px 8px 8px' }}>
-              <span>
-                철도 지도 · {view.map.preset} · 열차 {view.trains.length}대
-                {view.hotspotActive ? ' · 🔥 핫스팟' : ''}
-                {view.phase === 'RESOLVE' ? ' · 🚂 열차 운행 중' : ''}
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span>철도 지도 · {view.map.preset} · 열차 {view.trains.length}대</span>
+                {view.hotspotActive && (
+                  <span className="jx-live-pill is-hot">
+                    <FlameIcon size={15} color="#EA580C" /> 핫스팟
+                  </span>
+                )}
+                {view.phase === 'RESOLVE' && (
+                  <span className="jx-live-pill is-run">
+                    <TrainIcon size={15} color="#066E50" /> 열차 운행 중
+                  </span>
+                )}
               </span>
               <span style={{ fontSize: 18, fontWeight: 800, color: connected ? '#066E50' : '#B87810' }}>
                 ● {connected ? '실시간 동기화' : '재연결 중'}
@@ -607,27 +630,45 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
                 </span>
               </div>
 
-              <div style={{ display: 'grid', gap: 5 }}>
-                {topFive.map((row) => (
-                  <div
-                    key={row.trainId}
-                    data-flip-id={row.trainId}
-                    className={`editorial-score-row display-score-row ${scoreDeltas[row.trainId] ? 'jx-row-gain' : ''}`}
-                    style={{ borderLeftColor: row.color, position: 'relative' }}
-                  >
-                    {scoreDeltas[row.trainId] ? (
-                      <span className="jx-score-pop mono">+{scoreDeltas[row.trainId]}</span>
-                    ) : null}
-                    <div className="display-score-name">
-                      <span className="mono" style={{ color: 'var(--ink-muted)', marginRight: 6 }}>{row.rank}.</span>
-                      {row.numberLabel}호 {row.displayName}
-                    </div>
-                    <div className="mono display-score-pts">
-                      {row.score}점
-                    </div>
+              {(() => {
+                const maxScore = Math.max(4, ...rankedRows.map((r) => r.score));
+                return (
+                  <div style={{ display: 'grid', gap: 6 }}>
+                    {topFive.map((row) => (
+                      <div
+                        key={row.trainId}
+                        data-flip-id={row.trainId}
+                        className={`editorial-score-row display-score-row jx-meter-row ${scoreDeltas[row.trainId] ? 'jx-row-gain' : ''}`}
+                        style={{
+                          borderLeftColor: row.color,
+                          position: 'relative',
+                          ['--row-color' as string]: row.color,
+                          ['--row-pct' as string]: `${Math.max(8, Math.round((row.score / maxScore) * 100))}%`,
+                        }}
+                      >
+                        <span className="jx-meter-fill" aria-hidden="true" />
+                        {scoreDeltas[row.trainId] ? (
+                          <span className="jx-score-pop mono">+{scoreDeltas[row.trainId]}</span>
+                        ) : null}
+                        <div className="display-score-name" style={{ position: 'relative', zIndex: 1 }}>
+                          <span className="mono" style={{ color: 'var(--ink-muted)', marginRight: 6 }}>{row.rank}.</span>
+                          {row.numberLabel}호 {row.displayName}
+                          {row.deliveriesCompleted > 0 && (
+                            <span className="jx-deliv-pips" aria-label={`배송 ${row.deliveriesCompleted}회`}>
+                              {Array.from({ length: Math.min(4, row.deliveriesCompleted) }, (_, idx) => (
+                                <i key={idx} />
+                              ))}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mono display-score-pts" style={{ position: 'relative', zIndex: 1 }}>
+                          {row.score}점
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
+                );
+              })()}
 
               {restRows.length > 0 && (
                 <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1.5px dashed #DDD3C0', display: 'grid', gap: 5 }}>
@@ -672,6 +713,12 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
           aria-live="assertive"
         >
           <div className="phase-stinger-card">
+            <img
+              src="./assets/png/locomotive-icon.png"
+              alt=""
+              aria-hidden="true"
+              className="phase-stinger-loco"
+            />
             <span className="phase-stinger-badge mono">{stinger.badge}</span>
             <h2 className="phase-stinger-title">{stinger.title}</h2>
             <p className="phase-stinger-sub">{stinger.subtitle}</p>

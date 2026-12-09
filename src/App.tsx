@@ -30,7 +30,7 @@ import {
 import { AtlasHost } from './components/color-atlas/AtlasHost.js';
 import { AtlasStudent } from './components/color-atlas/AtlasStudent.js';
 import { ClassroomDisplay } from './components/display/ClassroomDisplay.js';
-import { ArrowRightIcon, BookIcon } from './components/icons/GameIcons.js';
+import { AlertIcon, ArrowRightIcon, BookIcon } from './components/icons/GameIcons.js';
 import { StudentMobile } from './components/student/StudentMobile.js';
 import { TeacherConsole } from './components/teacher/TeacherConsole.js';
 import { GuidedTutorial } from './components/tutorial/GuidedTutorial.js';
@@ -786,7 +786,9 @@ export const App: React.FC = () => {
       <div className="lbg-stage">
         {transportMode === 'LOCAL' && (
           <div className="local-mode-banner" role="alert">
-            <span>⚠️ 선생님 화면과 연결되지 않았어요 · 한 기기 체험 모드</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <AlertIcon size={17} /> 선생님 화면과 연결되지 않았어요 · 한 기기 체험 모드
+            </span>
             <button
               type="button"
               className="btn btn-sm btn-dark"
@@ -951,8 +953,8 @@ export const App: React.FC = () => {
       {/* B-7: Prominent LOCAL mode warning banner */}
       {transportMode === 'LOCAL' && (
         <div className="local-mode-banner" role="alert">
-          <span>
-            ⚠️ <strong>선생님 화면과 연결되지 않았어요</strong> · 현재 한 기기 체험 모드(LOCAL)로 동작 중입니다.
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <AlertIcon size={17} /> <strong>선생님 화면과 연결되지 않았어요</strong> · 현재 한 기기 체험 모드(LOCAL)로 동작 중입니다.
           </span>
           <button
             type="button"

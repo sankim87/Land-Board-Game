@@ -18,6 +18,22 @@ import { useCoordToggle } from './AtlasBoardView.js';
 import { atlasAsset, emblemAsset, svgFallback } from './atlasAssets.js';
 import { AtlasGuide } from './AtlasGuide.js';
 import { Timer } from './AtlasHost.js';
+import { AwardIcon } from './AwardIcon.js';
+import {
+  BoltIcon,
+  BombIcon,
+  CoinIcon,
+  DroneIcon,
+  GiftIcon,
+  HandshakeIcon,
+  LockIcon,
+  MapIcon,
+  MegaphoneIcon,
+  PlayIcon,
+  TargetIcon,
+  TrophyIcon,
+  UsersIcon,
+} from '../icons/GameIcons.js';
 import './atlas.css';
 
 const NAME_KEY = 'lbg_atlas_student_name';
@@ -290,7 +306,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const missionCard = priv.mission && (
     <section className={`st-mission ${priv.mission.done ? 'is-done' : ''}`} aria-label="비밀 미션">
       <header>
-        <span>🔒 나의 비밀 미션</span>
+        <span className="st-inline-ic"><LockIcon size={16} /> 나의 비밀 미션</span>
         <em>+{priv.mission.reward} 개인 점수</em>
       </header>
       <button
@@ -323,7 +339,11 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
     <section className={`st-receipt ${priv.receipt.ok ? 'is-ok' : 'is-bad'}`} aria-label="이번 라운드 영수증">
       <header>
         <span>{priv.receipt.round}라운드 영수증</span>
-        {priv.receipt.card && <em>{priv.receipt.card === 'EXPRESS' ? '⚡ 급행 점프' : '🌈 물감 폭탄'}</em>}
+        {priv.receipt.card && (
+          <em className="st-inline-ic">
+            {priv.receipt.card === 'EXPRESS' ? <><BoltIcon size={14} /> 급행 점프</> : <><BombIcon size={14} /> 물감 폭탄</>}
+          </em>
+        )}
       </header>
       <b>{priv.receipt.headline}</b>
       {priv.receipt.detail && <p>{priv.receipt.detail}</p>}
@@ -378,7 +398,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
             {pub.phase === 'CHARGE' && (
               <div className="st-charge">
                 {priv.sos.teamPing && priv.sos.teamPing.name !== priv.me.name && (
-                  <p className="st-sos-ping" role="status">📣 {priv.sos.teamPing.name} 님이 팀 SOS를 썼어요. 같이 힘내요!</p>
+                  <p className="st-sos-ping" role="status"><MegaphoneIcon size={16} /> {priv.sos.teamPing.name} 님이 팀 SOS를 썼어요. 같이 힘내요!</p>
                 )}
                 {priv.question ? (
                   <>
@@ -389,13 +409,13 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                     />
                     {priv.question.choices.length >= 3 && !priv.sos.usedThisRound && (
                       <button type="button" className="st-sos" onClick={() => send({ type: 'quiz:sos' })}>
-                        🆘 팀 SOS · 보기 2개 지우기 <small>라운드 1번</small>
+                        <MegaphoneIcon size={16} /> 팀 SOS · 보기 2개 지우기 <small>라운드 1번</small>
                       </button>
                     )}
                   </>
                 ) : priv.drone.flying ? (
                   <div className="st-drone-fly" role="status">
-                    <span className="st-drone-icon" aria-hidden>🚁</span>
+                    <span className="st-drone-icon" aria-hidden><DroneIcon size={36} color="#0284C7" /></span>
                     <b>보급 드론 비행 중</b>
                     <strong>{droneLeft > 0 ? `${droneLeft}초` : '곧 도착'}</strong>
                     <p>돌아오면 물감 +15</p>
@@ -431,7 +451,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                         send({ type: 'drone:send' });
                       }}
                     >
-                      <span aria-hidden>🚁</span>
+                      <span className="st-drone-ic" aria-hidden><DroneIcon size={24} color="#0284C7" /></span>
                       <div>
                         <b>보급 드론 보내기</b>
                         <small>퀴즈 대신 20초 기다리면 +15 · {priv.drone.max - priv.drone.usedThisRound}번 남음</small>
@@ -491,8 +511,8 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                       {(priv.teamCards > 0 || priv.diplomacy.open) && (
                         <details className="st-extra" open={Boolean(card) || undefined}>
                           <summary>
-                            {priv.teamCards > 0 && <span>🎁 역전 카드 {priv.teamCards}</span>}
-                            {priv.diplomacy.open && <span>🎯 외교 배지</span>}
+                            {priv.teamCards > 0 && <span className="st-inline-ic"><GiftIcon size={16} /> 역전 카드 {priv.teamCards}</span>}
+                            {priv.diplomacy.open && <span className="st-inline-ic"><TargetIcon size={16} /> 외교 배지</span>}
                           </summary>
                           {priv.teamCards > 0 && (
                             <div className="st-cards">
@@ -510,7 +530,9 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                                       disabled={act !== 'CAPTURE'}
                                       onClick={() => setCard(c)}
                                     >
-                                      <b>{c === null ? '안 씀' : c === 'EXPRESS' ? '⚡ 급행 점프' : '🌈 물감 폭탄'}</b>
+                                      <b className="st-inline-ic">
+                                        {c === null ? '안 씀' : c === 'EXPRESS' ? <><BoltIcon size={14} /> 급행 점프</> : <><BombIcon size={14} /> 물감 폭탄</>}
+                                      </b>
                                       <small>{c === null ? '아껴 두기' : c === 'EXPRESS' ? '2칸 떨어진 땅도 출격' : '고른 칸 + 이웃 2칸'}</small>
                                     </button>
                                   ))}
@@ -521,22 +543,24 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                           {priv.diplomacy.open && (
                             <div className="st-diplo">
                               {priv.diplomacy.mine ? (
-                                <p className="st-dim">
+                                <p className="st-dim st-inline-ic">
                                   이번 라운드 우리 팀 배지:{' '}
-                                  {priv.diplomacy.mine.kind === 'TARGET'
-                                    ? `🎯 ${pub.tiles.find((t) => t.key === (priv.diplomacy.mine as { tileKey: string }).tileKey)?.label} 표적`
-                                    : `🤝 ${pub.teams.find((t) => t.id === (priv.diplomacy.mine as { teamId: string }).teamId)?.name} 불가침`}{' '}
+                                  {priv.diplomacy.mine.kind === 'TARGET' ? (
+                                    <><TargetIcon size={14} /> {pub.tiles.find((t) => t.key === (priv.diplomacy.mine as { tileKey: string }).tileKey)?.label} 표적</>
+                                  ) : (
+                                    <><HandshakeIcon size={14} /> {pub.teams.find((t) => t.id === (priv.diplomacy.mine as { teamId: string }).teamId)?.name} 불가침</>
+                                  )}{' '}
                                   ({priv.diplomacy.mine.byName})
                                 </p>
                               ) : (
                                 <>
-                                  <button type="button" className="atlas-btn is-ghost" disabled={!selKey} onClick={() => selKey && send({ type: 'diplo:set', kind: 'TARGET', tileKey: selKey })}>
-                                    🎯 {selTile ? `${selTile.label}을 표적으로` : '칸을 먼저 고르세요'}
+                                  <button type="button" className="atlas-btn is-ghost st-inline-ic" disabled={!selKey} onClick={() => selKey && send({ type: 'diplo:set', kind: 'TARGET', tileKey: selKey })}>
+                                    <TargetIcon size={15} /> {selTile ? `${selTile.label}을 표적으로` : '칸을 먼저 고르세요'}
                                   </button>
                                   <div className="st-peace">
                                     {otherTeams.map((t) => (
-                                      <button key={t.id} type="button" style={{ ['--team' as string]: t.main }} onClick={() => send({ type: 'diplo:set', kind: 'PEACE', teamId: t.id })}>
-                                        🤝 {t.name.split(' ')[0]}
+                                      <button key={t.id} type="button" className="st-inline-ic" style={{ ['--team' as string]: t.main }} onClick={() => send({ type: 'diplo:set', kind: 'PEACE', teamId: t.id })}>
+                                        <HandshakeIcon size={14} /> {t.name.split(' ')[0]}
                                       </button>
                                     ))}
                                   </div>
@@ -570,10 +594,10 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
             {pub.phase === 'LIGHTNING' && (
               <div className="st-lightning">
                 {priv.lightningQuestion ? (
-                  <QuestionCard q={priv.lightningQuestion} tag="⚡ 번개 퀴즈 · 맞히면 전투력 +20" onAnswer={(a) => send({ type: 'lightning:answer', answer: a })} />
+                  <QuestionCard q={priv.lightningQuestion} tag="번개 퀴즈 · 맞히면 전투력 +20" onAnswer={(a) => send({ type: 'lightning:answer', answer: a })} />
                 ) : (
                   <div className="st-wait">
-                    <span className="st-big-emoji" aria-hidden>⚡</span>
+                    <span className="st-big-emoji" aria-hidden><BoltIcon size={44} color="#F59E0B" /></span>
                     <h2>{priv.lightningAnswered ? '답을 냈어요!' : '충돌한 칸의 친구들이 풀고 있어요'}</h2>
                     <p className="st-dim">곧 동시에 판정합니다.</p>
                   </div>
@@ -602,9 +626,9 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                 <img onError={svgFallback} src={atlasAsset('ui-trophy')} alt="" />
                 <h2>{pub.teams.find((t) => t.id === pub.awards!.winnerTeamId)?.name} 우승!</h2>
                 <p className="st-final-team">우리 팀 <b>{myTeam?.rank}위</b> · {myTeam?.score.total}점</p>
-                {myMvp >= 0 && <p className="st-badge">⭐ 개인 MVP {myMvp + 1}위</p>}
+                {myMvp >= 0 && <p className="st-badge st-inline-ic"><TrophyIcon size={16} color="#D97706" /> 개인 MVP {myMvp + 1}위</p>}
                 {myAwards.map((a) => (
-                  <p key={a.id} className="st-badge">{a.icon} {a.title} · {a.value}</p>
+                  <p key={a.id} className="st-badge st-inline-ic"><AwardIcon id={a.id} size={15} /> {a.title} · {a.value}</p>
                 ))}
                 <dl className="st-stats">
                   <div><dt>정답</dt><dd>{priv.me.correct}</dd></div>
@@ -621,7 +645,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
         {tab === 'map' && (
           <div className="st-map">
             <div className="st-map-board">{board(false)}</div>
-            <p className="st-dim st-map-note">점선은 출격할 수 있는 칸이에요. 🎯는 다른 팀의 표적 지정이에요.</p>
+            <p className="st-dim st-map-note st-inline-ic">점선은 출격할 수 있는 칸, <TargetIcon size={14} /> 표시는 다른 팀의 표적 지정이에요.</p>
           </div>
         )}
 
@@ -632,7 +656,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
             {receiptCard}
             {priv.teamCards > 0 && (
               <section className="st-cardinfo">
-                <b>🎁 우리 팀 역전 카드 {priv.teamCards}장</b>
+                <b className="st-inline-ic"><GiftIcon size={16} color="#D97706" /> 우리 팀 역전 카드 {priv.teamCards}장</b>
                 <p>비밀 출격에서 점령을 고르면 쓸 수 있어요. 팀에서 1명만 쓸 수 있어요.</p>
               </section>
             )}
@@ -662,7 +686,12 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                 <li key={t.id} style={{ ['--team' as string]: t.main }} className={t.id === myTeam?.id ? 'is-me' : ''}>
                   <img onError={svgFallback} src={emblemAsset(t.id)} alt="" />
                   <b>{t.name}</b>
-                  {pub.bountyTeamId === t.id && <em>💰</em>}
+                  {pub.bountyTeamId === t.id && (
+                    <em>
+                      <CoinIcon size={16} />
+                      <span className="atlas-sr-only">현상금</span>
+                    </em>
+                  )}
                   <strong>{pub.blindRanking ? '???' : t.score.total}</strong>
                 </li>
               ))}
@@ -675,7 +704,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
         <nav className="st-tabs" aria-label="화면 바꾸기">
           {TABS.map((t) => (
             <button key={t.id} type="button" className={tab === t.id ? 'is-on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
-              <span aria-hidden>{t.icon}</span>
+              <span aria-hidden>{renderTabIcon(t.id)}</span>
               {t.label}
               {t.id === 'mission' && priv.mission?.done && <i className="st-dot" />}
             </button>
@@ -692,10 +721,19 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   );
 };
 
+function renderTabIcon(id: StudentTab) {
+  switch (id) {
+    case 'now': return <PlayIcon size={17} />;
+    case 'map': return <MapIcon size={17} />;
+    case 'mission': return <LockIcon size={17} />;
+    case 'team': return <UsersIcon size={17} />;
+  }
+}
+
 const ACTION_LABEL: Record<DeployAction, string> = { CAPTURE: '점령', SHIELD: '방어', INK_TRAP: '함정' };
-const TABS: Array<{ id: StudentTab; label: string; icon: string }> = [
-  { id: 'now', label: '지금', icon: '▶' },
-  { id: 'map', label: '지도', icon: '🗺️' },
-  { id: 'mission', label: '미션', icon: '🔒' },
-  { id: 'team', label: '팀', icon: '👥' },
+const TABS: Array<{ id: StudentTab; label: string }> = [
+  { id: 'now', label: '지금' },
+  { id: 'map', label: '지도' },
+  { id: 'mission', label: '미션' },
+  { id: 'team', label: '팀' },
 ];

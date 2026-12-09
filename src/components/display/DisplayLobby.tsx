@@ -1,6 +1,7 @@
 import React from 'react';
 import type { PublicBoardView } from '../../../games/junction/shared/types.js';
 import { buildStudentJoinUrl } from '../../../platform/shell/joinUrl.js';
+import { BookIcon } from '../icons/GameIcons.js';
 
 /** 입장 칩에 돌아가며 쓰는 열차 에나멜 색 (게임 시작 전이라 실제 열차 색은 아직 없다) */
 const CHIP_COLORS = ['#1c5d8f', '#c52840', '#066e50', '#c48417', '#6b4bb8', '#0f7b8a', '#b4462b', '#3d4f63'];
@@ -47,7 +48,7 @@ export const DisplayLobby: React.FC<DisplayLobbyProps> = ({ view, qrUrl, onOpenB
             탑승 대기 <strong className="mono">{roster.length}</strong>명
           </h2>
           <span className="jx-pack-chip">
-            📚 {view.csvPackName} · {view.csvQuestionCount}문항
+            <BookIcon size={17} /> {view.csvPackName} · {view.csvQuestionCount}문항
           </span>
         </header>
 

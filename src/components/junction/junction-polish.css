@@ -982,7 +982,7 @@
 
 /* 하단 탭이 있을 때 마지막 내용이 가려지지 않게 */
 .mobile-app:has(.jx-m-tabbar) {
-  padding-bottom: 96px;
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
 /* 퀴즈 보기: 4가지 색 번호로 크게 */
@@ -1436,3 +1436,890 @@
     font-size: 14px;
   }
 }
+
+/* ============================================================================
+   6. 교사 게임 디렉터 콘솔 (위쪽 시선 고정 · 제로 스크롤 로비 & 2-탭 라이브 데크)
+   ============================================================================ */
+.jx-director-shell {
+  max-width: 1440px;
+  padding: 16px 22px 20px;
+}
+
+/* --- 로비: 좌측 런치패드 + 우측 탑승 명단 --- */
+.jx-lobby-deck {
+  display: grid;
+  grid-template-columns: minmax(420px, 0.96fr) minmax(440px, 1.04fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.jx-launchpad-card {
+  background: linear-gradient(165deg, #1b2735 0%, #121c27 100%);
+  color: #f8fafc;
+  border-radius: 24px;
+  padding: 24px 26px;
+  border: 2px solid rgba(252, 228, 156, 0.24);
+  box-shadow: 0 22px 46px rgba(15, 23, 42, 0.22);
+  display: grid;
+  gap: 18px;
+}
+
+.jx-launchpad-top {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.jx-launchpad-qr {
+  flex-shrink: 0;
+  width: 176px;
+  height: 176px;
+  padding: 10px;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+  display: grid;
+  place-items: center;
+}
+
+.jx-launchpad-qr img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.jx-launchpad-code {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.jx-launchpad-kicker {
+  font-size: 15px;
+  font-weight: 800;
+  color: #fce49c;
+  letter-spacing: -0.01em;
+}
+
+.jx-launchpad-code .jx-code.is-compact {
+  justify-content: flex-start;
+  gap: 6px;
+}
+
+.jx-launchpad-code .jx-code.is-compact .jx-code-digit {
+  width: 42px;
+  height: 54px;
+  font-size: 30px;
+  background: linear-gradient(180deg, #fffdf7 0%, #f3ebd9 100%);
+  color: #121c27;
+  box-shadow: 0 4px 0 #b89452;
+}
+
+.jx-launchpad-url {
+  font-size: 14px;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.jx-mode-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.jx-mode-pill {
+  display: grid;
+  gap: 3px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  color: #e2e8f0;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.jx-mode-pill strong {
+  font-size: 16px;
+  font-weight: 900;
+}
+
+.jx-mode-pill span {
+  font-size: 14px;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.jx-mode-pill.is-on {
+  background: rgba(6, 110, 80, 0.28);
+  border-color: #34d399;
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.4);
+}
+
+.jx-mode-pill.is-on span {
+  color: #a7f3d0;
+}
+
+.jx-launch-actions {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.jx-start-main {
+  flex: 1;
+  min-height: 56px;
+  font-size: 18px;
+  border-radius: 16px;
+  box-shadow: 0 5px 0 #044a35, 0 14px 26px rgba(6, 110, 80, 0.35);
+}
+
+.jx-start-sub {
+  min-height: 56px;
+  padding: 6px 18px;
+  border-radius: 16px;
+  font-size: 15px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  border-color: rgba(255, 255, 255, 0.24);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  line-height: 1.2;
+}
+
+.jx-start-sub strong {
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.jx-start-sub small {
+  font-size: 13px;
+  font-weight: 700;
+  color: #fde68a;
+}
+
+.jx-start-sub:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.jx-launch-hint {
+  text-align: center;
+  font-size: 14px;
+  font-weight: 700;
+  color: #fde68a;
+  margin-top: -6px;
+}
+
+/* 우측 탑승 대기자 데크 */
+.jx-roster-deck {
+  background: #ffffff;
+  border: 1.5px solid var(--border-light);
+  border-radius: 24px;
+  padding: 20px 22px;
+  box-shadow: 0 14px 30px rgba(24, 34, 45, 0.07);
+  display: grid;
+  gap: 14px;
+}
+
+.jx-pack-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--surface-ticket);
+  border: 1.5px solid var(--border-light);
+}
+
+.jx-pack-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.jx-pack-meta strong {
+  display: block;
+  font-size: 16px;
+  font-weight: 900;
+  color: var(--ink-primary);
+}
+
+.jx-pack-meta span {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.jx-roster-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.jx-roster-hint {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  margin-top: -6px;
+}
+
+.jx-roster-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.jx-roster-count h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+
+.jx-roster-empty {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 22px 20px;
+  border-radius: 16px;
+  background: var(--surface-ticket);
+  border: 1.5px dashed var(--border-strong);
+}
+
+.jx-roster-empty img {
+  width: 72px;
+  height: auto;
+  flex-shrink: 0;
+}
+
+.jx-roster-empty strong {
+  display: block;
+  font-size: 17px;
+  font-weight: 900;
+  color: var(--ink-primary);
+}
+
+.jx-roster-empty p {
+  margin: 4px 0 0;
+  font-size: 15px;
+  color: var(--ink-secondary);
+}
+
+.jx-roster-list {
+  display: grid;
+  gap: 8px;
+  max-height: calc(100vh - 340px);
+  min-height: 220px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.jx-student-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 13px;
+  background: #edf7f2;
+  border: 1.5px solid #bfe4d3;
+  font-size: 15px;
+}
+
+.jx-student-row.is-bot {
+  background: #f8fafc;
+  border-color: var(--border-light);
+}
+
+.jx-student-row.is-kicked {
+  background: #fcecef;
+  border-color: #f0a8b4;
+}
+
+.jx-student-id {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.jx-pair-tag {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.jx-online-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.jx-student-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.jx-mini-btn {
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 9px;
+  border: 1.5px solid var(--border-light);
+  background: #ffffff;
+  color: var(--ink-primary);
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.jx-mini-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.jx-mini-btn.is-kick {
+  color: var(--accent-crimson);
+  border-color: #f4c2cb;
+}
+
+/* --- 라이브 게임: 상단 다크 황동 디렉터 바 + 아이레벨 2열 스테이지 --- */
+.jx-live-deck {
+  display: grid;
+  gap: 14px;
+}
+
+.jx-director-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #1b2735 0%, #121c27 100%);
+  color: #ffffff;
+  border: 1.5px solid rgba(252, 228, 156, 0.26);
+  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.18);
+}
+
+.jx-director-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.jx-round-pill {
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: rgba(252, 228, 156, 0.16);
+  border: 1px solid rgba(252, 228, 156, 0.45);
+  color: #fce49c;
+  font-size: 16px;
+  font-weight: 900;
+}
+
+.jx-phase-rail {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.jx-phase-pip {
+  padding: 6px 11px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #94a3b8;
+}
+
+.jx-phase-pip.is-done {
+  color: #6ee7b7;
+}
+
+.jx-phase-pip.is-now {
+  background: #ffffff;
+  color: #121c27;
+}
+
+.jx-clock-readout {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 26px;
+  font-weight: 900;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+
+.jx-clock-readout.is-urgent {
+  background: rgba(220, 38, 38, 0.3);
+  color: #fecaca;
+}
+
+.jx-clock-readout.is-paused {
+  background: rgba(245, 158, 11, 0.25);
+  color: #fde68a;
+}
+
+.jx-ready-pill {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(52, 211, 153, 0.2);
+  color: #a7f3d0;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.jx-director-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.jx-cmd-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.jx-cmd-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.jx-cmd-btn.is-primary {
+  background: linear-gradient(180deg, #10b981 0%, #059669 100%);
+  border-color: #34d399;
+  color: #ffffff;
+  padding: 0 20px;
+  font-size: 16px;
+  box-shadow: 0 4px 0 #047857;
+}
+
+.jx-cmd-btn.is-primary:hover {
+  filter: brightness(1.06);
+}
+
+.jx-cmd-btn.is-subtle {
+  border-color: transparent;
+  background: transparent;
+  color: #cbd5e1;
+}
+
+.jx-confirm-banner {
+  padding: 12px 18px;
+  border-radius: 14px;
+  background: #fef2f2;
+  border: 1.5px solid #fca5a5;
+  color: #991b1b;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.jx-live-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.38fr) minmax(380px, 0.92fr);
+  gap: 16px;
+  min-height: 520px;
+}
+
+@media (min-width: 1081px) {
+  .lbg-stage.jx-console-live {
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .lbg-stage.jx-console-live .jx-director-shell {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .lbg-stage.jx-console-live .jx-live-deck {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .lbg-stage.jx-console-live .jx-live-grid {
+    flex: 1;
+    min-height: 0;
+  }
+}
+
+.jx-board-stage {
+  background: #ffffff;
+  border: 1.5px solid var(--border-light);
+  border-radius: 22px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  box-shadow: 0 14px 30px rgba(24, 34, 45, 0.07);
+}
+
+.jx-board-stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 2px 6px 10px;
+  gap: 8px;
+}
+
+.jx-board-stage-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 16px;
+  font-weight: 900;
+  color: var(--ink-primary);
+}
+
+.jx-board-stage-sub {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.jx-board-stage-canvas {
+  flex: 1;
+  min-height: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  position: relative;
+}
+
+/* 우측 2-탭 오퍼레이션 드로어 */
+.jx-ops-drawer {
+  background: #ffffff;
+  border: 1.5px solid var(--border-light);
+  border-radius: 22px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  box-shadow: 0 14px 30px rgba(24, 34, 45, 0.07);
+}
+
+.jx-ops-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.jx-ops-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  border-radius: 13px;
+  border: 1.5px solid var(--border-light);
+  background: var(--surface-ticket);
+  color: var(--ink-secondary);
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.jx-ops-tab.is-on {
+  background: #1b2735;
+  border-color: #1b2735;
+  color: #ffffff;
+}
+
+.jx-ops-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.jx-ops-reason {
+  min-height: 42px;
+  padding: 8px 13px;
+  font-size: 15px;
+}
+
+.jx-ops-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: 9px;
+  padding-right: 4px;
+}
+
+.jx-train-op-card {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-ticket);
+  border: 1.5px solid var(--border-light);
+  border-left-width: 6px;
+  display: grid;
+  gap: 9px;
+}
+
+.jx-train-op-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.jx-train-op-id {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 16px;
+}
+
+.jx-train-op-id span:last-child {
+  font-size: 15px;
+  color: var(--ink-secondary);
+  font-weight: 700;
+}
+
+.jx-train-op-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+}
+
+.jx-dot-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #64748b;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.jx-dot-chip.is-done {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.jx-train-op-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.jx-op-pill {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border-light);
+  background: #ffffff;
+  color: var(--ink-primary);
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.jx-op-pill.is-green {
+  color: #066e50;
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+}
+
+.jx-op-pill.is-red {
+  color: #b91c1c;
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+.jx-op-pill.is-amber {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
+.jx-log-box {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1.5px dashed var(--border-strong);
+  display: grid;
+  gap: 5px;
+}
+
+.jx-log-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ink-secondary);
+}
+
+.jx-log-item {
+  font-size: 14px;
+  color: var(--ink-secondary);
+}
+
+/* --- 전광판 방송용 점수 막대 & 배송 다이아몬드 & 기관차 스팅어 --- */
+.jx-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.jx-live-pill.is-hot {
+  background: #ffedd5;
+  color: #c2410c;
+}
+
+.jx-live-pill.is-run {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.jx-meter-row {
+  overflow: hidden;
+}
+
+.jx-meter-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--row-pct, 15%);
+  background: color-mix(in srgb, var(--row-color, #1c5d8f) 11%, transparent);
+  pointer-events: none;
+  transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.jx-deliv-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.jx-deliv-pips i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  background: #d97706;
+  transform: rotate(45deg);
+  border-radius: 2px;
+}
+
+.phase-stinger-loco {
+  width: 68px;
+  height: 68px;
+  object-fit: contain;
+  margin: 0 auto 6px;
+  display: block;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.35));
+}
+
+.podium-medal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.jx-pack-chip,
+.jx-callout-icon,
+.jx-m-phase-icon,
+.jx-m-tab-icon,
+.jx-moment-icon,
+.jx-moment-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.jx-pack-chip {
+  gap: 7px;
+}
+
+@media (max-width: 1080px) {
+  .jx-lobby-deck,
+  .jx-live-grid {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+  .jx-board-stage-canvas {
+    min-height: 420px;
+  }
+  .jx-launchpad-top {
+    flex-direction: column;
+    text-align: center;
+  }
+  .jx-launchpad-code .jx-code.is-compact {
+    justify-content: center;
+  }
+}
+
+.jx-board-stage-canvas .board-3d-toolbar {
+  top: 10px;
+  bottom: auto;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+

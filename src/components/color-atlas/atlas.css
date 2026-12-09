@@ -160,9 +160,9 @@
 .atlas-board.atlas-island:active { cursor: grabbing; }
 .atlas-island-sky { position: absolute; inset: 0; z-index: 0; pointer-events: none;
   background:
-    radial-gradient(60% 45% at 18% 12%, rgba(255, 255, 255, .85), rgba(255, 255, 255, 0) 70%),
-    radial-gradient(50% 40% at 85% 90%, rgba(255, 255, 255, .7), rgba(255, 255, 255, 0) 70%),
-    linear-gradient(180deg, #8FD3FF 0%, #BFE6FF 48%, #EAF7FF 100%); }
+    radial-gradient(48% 42% at 14% 10%, rgba(255, 250, 224, .92), rgba(255, 244, 210, 0) 68%),
+    radial-gradient(56% 42% at 86% 88%, rgba(224, 247, 255, .82), rgba(255, 255, 255, 0) 70%),
+    linear-gradient(180deg, #56B4F5 0%, #8FD3FF 36%, #CBEAFF 74%, #EEF9FF 100%); }
 .atlas-island-canvas { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
 .atlas-island-labels { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
 .atlas-island-label { position: absolute; left: 0; top: 0; padding: .08em .5em; border-radius: 999px; background: rgba(255, 255, 255, .94);
@@ -643,3 +643,45 @@
 /* 390×844에서도 스크롤 없이 '출격 확정'이 보이게: 버튼 줄을 아래 탭 바로 위에 붙인다 */
 .st-sheet .st-confirm { position: sticky; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 3; background: #fff; margin: 0 -16px; padding: 10px 16px; box-shadow: 0 -10px 18px -14px rgba(15, 23, 42, .45); }
 .st-deploy .st-hint { margin: 8px 0; font-size: 15px; }
+
+/* 커스텀 벡터 아이콘 정렬 (이모티콘 제거 후 통일감 유지) */
+.st-inline-ic,
+.ag-inline-ic,
+.atlas-note-ic,
+.atlas-crown-tag,
+.atlas-team-badges span,
+.ag-tabs button,
+.st-sos,
+.st-sos-ping,
+.atlas-mvp h2,
+.atlas-class-awards h2,
+.atlas-review h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.atlas-note-ic,
+.st-sos-ping,
+.ag-inline-ic { display: flex; }
+.atlas-phase-icon,
+.atlas-crate-ic,
+.atlas-award-icon,
+.ag-cb-icon,
+.st-drone-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.atlas-award-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.05);
+}
+.st-tabs button span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+

@@ -13,6 +13,23 @@ import type { BoardPing } from './AtlasBoard.js';
 import { atlasAsset, emblemAsset, svgFallback } from './atlasAssets.js';
 import { useAtlasHost } from './useAtlasHost.js';
 import { AtlasGuide } from './AtlasGuide.js';
+import { AwardIcon } from './AwardIcon.js';
+import {
+  BoltIcon,
+  BookIcon,
+  CoinIcon,
+  CrownIcon,
+  EyeOffIcon,
+  FlaskIcon,
+  GiftIcon,
+  HandshakeIcon,
+  LockIcon,
+  MedalIcon,
+  PaletteIcon,
+  SparkIcon,
+  TargetIcon,
+  TrophyIcon,
+} from '../icons/GameIcons.js';
 import './atlas.css';
 
 const PHASE_STEPS: Array<{ id: AtlasPhase; label: string; hint: string }> = [
@@ -145,7 +162,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
             <ol className="atlas-flow" aria-label="한 라운드 흐름">
                 {PHASE_STEPS.map((s, i) => (
                   <li key={s.id}>
-                    <span className="atlas-flow-icon" aria-hidden>{PHASE_ICON[s.id]}</span>
+                    <span className="atlas-flow-icon" aria-hidden>{renderPhaseIcon(s.id)}</span>
                     <b>{s.label}</b>
                     <small>{i === 0 ? '75초' : i === 1 ? '50초' : i === 2 ? '10초' : '동시 판정'}</small>
                   </li>
@@ -222,7 +239,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
         </header>
         <main className="atlas-result2">
           <section className="atlas-card atlas-winner" style={{ ['--team' as string]: winner?.main ?? '#F59E0B' }}>
-            <span className="atlas-crown-tag">🏆 대륙 패권</span>
+            <span className="atlas-crown-tag"><TrophyIcon size={16} /> 대륙 패권</span>
             <div className="atlas-winner-rays" aria-hidden />
             {winner && <img onError={svgFallback} src={emblemAsset(winner.id)} alt="" />}
             <h1>{winner?.name ?? '-'} 우승!</h1>
@@ -241,7 +258,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
           </section>
 
           <section className="atlas-card atlas-mvp">
-            <h2>⭐ 개인 종합 MVP</h2>
+            <h2><CrownIcon size={20} color="#D97706" /> 개인 종합 MVP</h2>
             <ol className="atlas-podium">
               {podium.map((m, i) =>
                 m ? (
@@ -259,11 +276,11 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
           </section>
 
           <section className="atlas-card atlas-class-awards">
-            <h2>🎖️ 학급 명장면 어워드</h2>
+            <h2><MedalIcon size={20} color="#4F46E5" /> 학급 명장면 어워드</h2>
             <ul>
               {aw.classAwards.map((a) => (
                 <li key={a.id} style={{ ['--team' as string]: teamOf(a.teamId)?.main ?? '#94A3B8' }}>
-                  <span className="atlas-award-icon" aria-hidden>{a.icon}</span>
+                  <span className="atlas-award-icon" aria-hidden><AwardIcon id={a.id} size={22} colored /></span>
                   <div>
                     <small>{a.title}</small>
                     <b>{a.name}</b>
@@ -276,7 +293,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
           </section>
 
           <section className="atlas-card atlas-review">
-            <h2>📚 다시 볼 문제 TOP 3</h2>
+            <h2><BookIcon size={20} color="#0284C7" /> 다시 볼 문제 TOP 3</h2>
             <ol className="atlas-hard">
               {aw.hardestQuestions.map((q, i) => (
                 <li key={i}><p>{q.question}</p><span>정답 {q.answer} · 오답률 {q.wrongRate}% ({q.attempts}회)</span></li>
@@ -335,7 +352,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
         <section className="atlas-board-panel">
           <PhaseStinger phase={pub.phase} round={pub.round} fever={pub.feverRound} />
           <div className="atlas-phase-banner">
-            <span className="atlas-phase-icon" aria-hidden>{PHASE_ICON[pub.phase] ?? '🎨'}</span>
+            <span className="atlas-phase-icon" aria-hidden>{renderPhaseIcon(pub.phase)}</span>
             <b>{PHASE_STEPS[stepIdx]?.label}</b>
             <span>{PHASE_STEPS[stepIdx]?.hint}</span>
             {(pub.phase === 'DEPLOY' || pub.phase === 'LIGHTNING') && (
@@ -346,7 +363,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
           </div>
           {crateNow && (
             <div className="atlas-crate-banner" role="status">
-              <span aria-hidden>🎁</span>
+              <span className="atlas-crate-ic" aria-hidden><GiftIcon size={24} color="#D97706" /></span>
               <div>
                 <b>언더독 상자 도착!</b>
                 <p>{crateNow.teamIds.map(teamName).join(' · ')}에 역전 카드 1장</p>
@@ -383,11 +400,11 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
                 </div>
                 {(pub.bountyTeamId === t.id || t.cards > 0 || t.missionsDone > 0 || t.diplomacy) && (
                   <div className="atlas-team-badges">
-                    {pub.bountyTeamId === t.id && <span className="is-bounty">💰 현상금 걸림</span>}
-                    {t.cards > 0 && <span className="is-card">🎁 역전 카드 {t.cards}</span>}
-                    {t.missionsDone > 0 && <span className="is-mission">🔒 미션 {t.missionsDone}명 달성</span>}
-                    {t.diplomacy?.kind === 'TARGET' && <span className="is-diplo">🎯 표적 지정</span>}
-                    {t.diplomacy?.kind === 'PEACE' && <span className="is-diplo">🤝 {teamName(t.diplomacy.teamId)} 불가침</span>}
+                    {pub.bountyTeamId === t.id && <span className="is-bounty"><CoinIcon size={14} /> 현상금 걸림</span>}
+                    {t.cards > 0 && <span className="is-card"><GiftIcon size={14} /> 역전 카드 {t.cards}</span>}
+                    {t.missionsDone > 0 && <span className="is-mission"><LockIcon size={14} /> 미션 {t.missionsDone}명 달성</span>}
+                    {t.diplomacy?.kind === 'TARGET' && <span className="is-diplo"><TargetIcon size={14} /> 표적 지정</span>}
+                    {t.diplomacy?.kind === 'PEACE' && <span className="is-diplo"><HandshakeIcon size={14} /> {teamName(t.diplomacy.teamId)} 불가침</span>}
                   </div>
                 )}
                 <div className="atlas-team-members" aria-label="제출 현황">
@@ -398,9 +415,9 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               </li>
             ))}
           </ul>
-          {pub.blindRanking && <p className="atlas-note">🙈 {pub.maxRounds - 1}라운드부터 총점을 가려요. 결산에서 공개합니다.</p>}
+          {pub.blindRanking && <p className="atlas-note atlas-note-ic"><EyeOffIcon size={15} /> {pub.maxRounds - 1}라운드부터 총점을 가려요. 결산에서 공개합니다.</p>}
           {peace.length > 0 && (
-            <p className="atlas-note">🤝 불가침은 약속일 뿐이에요. 출격은 비밀이라 지킬지 뒤집을지는 팀이 정해요.</p>
+            <p className="atlas-note atlas-note-ic"><HandshakeIcon size={15} /> 불가침은 약속일 뿐이에요. 출격은 비밀이라 지킬지 뒤집을지는 팀이 정해요.</p>
           )}
 
           <section className="atlas-card atlas-reveal" aria-live="polite">
@@ -419,7 +436,16 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
   );
 };
 
-const PHASE_ICON: Record<string, string> = { CHARGE: '🧪', DEPLOY: '🎨', LIGHTNING: '⚡', REVEAL: '✨' };
+function renderPhaseIcon(phase: AtlasPhase) {
+  switch (phase) {
+    case 'CHARGE': return <FlaskIcon size={20} color="#0284C7" />;
+    case 'DEPLOY': return <PaletteIcon size={20} color="#7C3AED" />;
+    case 'LIGHTNING': return <BoltIcon size={20} color="#D97706" />;
+    case 'REVEAL': return <SparkIcon size={20} color="#059669" />;
+    default: return <PaletteIcon size={20} color="#475569" />;
+  }
+}
+
 const PHASE_NO: Record<string, string> = { CHARGE: '01', DEPLOY: '02', LIGHTNING: '03', REVEAL: '04' };
 
 /** 단계가 바뀔 때 1.4초 동안 전광판을 가로지르는 장면 전환 배너 (이슈 #15 5장, 분기점과 같은 형식). */
@@ -437,7 +463,7 @@ const PhaseStinger: React.FC<{ phase: AtlasPhase; round: number; fever: boolean 
     <div key={show.key} className={`atlas-stinger is-${show.phase.toLowerCase()}`} aria-hidden>
       <div className="atlas-stinger-band">
         <span>PHASE {PHASE_NO[show.phase]}</span>
-        <b>{PHASE_ICON[show.phase]} {step?.label}</b>
+        <b style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>{renderPhaseIcon(show.phase)} {step?.label}</b>
         <em>{round}라운드{fever ? ' · 피버' : ''}</em>
       </div>
     </div>

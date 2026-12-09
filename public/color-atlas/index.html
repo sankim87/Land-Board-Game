@@ -402,8 +402,8 @@
     <button class="tab-btn" data-tab="audit">규칙 검토</button>
   </nav>
   <div class="audio-bar">
-    <button id="btn-bgm-toggle" class="btn btn-gold">▶ BGM 재생 (LOBBY)</button>
-    <button id="btn-mute" class="btn btn-ivory">🔊 음소거</button>
+    <button id="btn-bgm-toggle" class="btn btn-gold">BGM 재생 (LOBBY)</button>
+    <button id="btn-mute" class="btn btn-ivory">음소거</button>
   </div>
 </header>
 
@@ -423,8 +423,8 @@
               <option value="16" selected>4팀 (12~19명)</option>
               <option value="26">5팀 (20~30명)</option>
             </select>
-            <button id="btn-fever" class="btn btn-ivory">🔥 5R 피버: OFF</button>
-            <button id="btn-reset" class="btn btn-dark">↺ 초기화</button>
+            <button id="btn-fever" class="btn btn-ivory">5R 피버: OFF</button>
+            <button id="btn-reset" class="btn btn-dark">초기화</button>
           </div>
         </div>
         <svg id="hex-svg" viewBox="-222 -205 444 410" aria-label="컬러 아틀라스 육각 지도"></svg>
@@ -442,8 +442,8 @@
           <div id="team-stage"></div>
           <div class="action-grid" id="action-grid"></div><details class="more-actions"><summary>특수 행동</summary><div class="action-grid" id="special-grid"></div></details><button id="order" disabled>타일을 선택하세요</button>
           <div style="margin-top:11px; display:flex; gap:7px;">
-            <button id="btn-sim-encircle" class="btn btn-emerald" style="flex:1;">✨ 포위 반전 데모</button>
-            <button id="btn-sim-crystal" class="btn btn-cobalt" style="flex:1;">💎 크리스탈 +30 분할</button>
+            <button id="btn-sim-encircle" class="btn btn-emerald" style="flex:1;">포위 반전 데모</button>
+            <button id="btn-sim-crystal" class="btn btn-cobalt" style="flex:1;">크리스탈 +30 분할</button>
           </div>
         </div>
 
@@ -964,7 +964,7 @@ function checkEncirclement(teamId, anchorKey) {
     const label = state.tiles.get(anchorKey)?.label || anchorKey;
     const summary = `${label} 점령 → ${flippedAll.length}칸 포위 → 포위 +${bonus}점`;
     document.getElementById('hud-summary').textContent = summary;
-    addLog(`🔥 포위 반전! ${summary}`);
+    addLog(`포위 반전! ${summary}`);
     flippedAll.forEach((_, idx) => setTimeout(() => audio.playSfx('dominoFlip', idx), idx * 95));
   }
 }
@@ -1016,33 +1016,33 @@ function handleTileClick(key) {
   if (act === 'PING') {
     state.pingKey = key;
     audio.playSfx('targetPing');
-    addLog(`🎯 ${team.name} 표적 지정: ${tile.label}`);
+    addLog(`${team.name} 표적 지정: ${tile.label}`);
     renderAll();
     return;
   }
   if (act === 'SHIELD') {
     if (tile.ownerTeamId !== teamId || tile.isBase || tile.shield || tile.inkTrap) {
       audio.playSfx('quizWrong');
-      addLog(`⚠️ 방어 코팅은 본부 제외 아군 빈 타일에만 설치 가능합니다.`);
+      addLog(`방어 코팅은 본부 제외 아군 빈 타일에만 설치 가능합니다.`);
       renderSidebar();
       return;
     }
     tile.shield = true;
     audio.playSfx('shieldClang');
-    addLog(`🛡️ ${team.name} ${tile.label} 방어 코팅 설치 (-15 물감)`);
+    addLog(`${team.name} ${tile.label} 방어 코팅 설치 (-15 물감)`);
     renderAll();
     return;
   }
   if (act === 'INK_TRAP') {
     if (tile.isBase || tile.shield || tile.inkTrap || (tile.ownerTeamId && tile.ownerTeamId !== teamId)) {
       audio.playSfx('quizWrong');
-      addLog(`⚠️ 먹물 함정은 아군 또는 인접 중립 타일에만 설치 가능합니다.`);
+      addLog(`먹물 함정은 아군 또는 인접 중립 타일에만 설치 가능합니다.`);
       return;
     }
     tile.inkTrap = true;
     tile.trapOwner = teamId;
     audio.playSfx('inkBurst');
-    addLog(`🦑 ${team.name} ${tile.label} 먹물 함정 설치 (-15 물감)`);
+    addLog(`${team.name} ${tile.label} 먹물 함정 설치 (-15 물감)`);
     renderAll();
     return;
   }
@@ -1050,20 +1050,20 @@ function handleTileClick(key) {
   const legal = getLegalTargets(teamId, act === 'EXPRESS' || act === 'BOMB');
   if (!legal.has(key)) {
     audio.playSfx('quizWrong');
-    addLog(`⚠️ ${tile.label}은(는) 연결 확장 범위 밖이거나 상대 본부입니다.`);
+    addLog(`${tile.label}은(는) 연결 확장 범위 밖이거나 상대 본부입니다.`);
     return;
   }
   if (tile.shield && tile.ownerTeamId !== teamId) {
     tile.shield = false;
     audio.playSfx('shieldClang');
-    addLog(`🛡️ ${tile.label} 방어 코팅 발동! ${team.name} 공격 차단`);
+    addLog(`${tile.label} 방어 코팅 발동! ${team.name} 공격 차단`);
     renderAll();
     return;
   }
   if (tile.inkTrap && tile.trapOwner !== teamId) {
     tile.inkTrap = false;
     audio.playSfx('inkBurst');
-    addLog(`💥 ${tile.label} 먹물 함정 발동! ${team.name} 물감 50% 증발`);
+    addLog(`${tile.label} 먹물 함정 발동! ${team.name} 물감 50% 증발`);
     renderAll();
     return;
   }
@@ -1073,12 +1073,12 @@ function handleTileClick(key) {
   state.anchorKey = key;
   audio.playSfx('paintSplash');
   document.getElementById('hud-summary').textContent = `${team.name} — ${tile.label} (${TERRAIN_INFO[tile.terrain].label}) 점령`;
-  addLog(`🎨 ${team.name} ${tile.label} 점령`);
+  addLog(`${team.name} ${tile.label} 점령`);
   checkEncirclement(teamId, key);
   const nextRoute = calcRouteInfo(teamId).bonus;
   if (nextRoute > prevRoute) {
     audio.playSfx('routeBeam');
-    addLog(`⚡ ${team.name} 랜드마크 노선 발광! (+${nextRoute}점)`);
+    addLog(`${team.name} 랜드마크 노선 발광! (+${nextRoute}점)`);
   }
   renderAll();
 }
@@ -1229,9 +1229,9 @@ document.getElementById('btn-reset').addEventListener('click', () => initBoard(s
 document.getElementById('btn-fever').addEventListener('click', (e) => {
   state.fever = !state.fever;
   state.round = state.fever ? 5 : 1;
-  e.target.textContent = state.fever ? '🔥 5R 피버: ON (수도80/노선2배)' : '🔥 5R 피버: OFF';
+  e.target.textContent = state.fever ? '5R 피버: ON (수도80/노선2배)' : '5R 피버: OFF';
   if (audio.isPlaying) audio.setMode(state.fever ? 'FEVER_5R' : 'LOBBY');
-  addLog(state.fever ? '🔥 5R 피버 모드 ON! 황금 수도 80점 · 노선 2배' : '표준 1R~4R 모드로 전환');
+  addLog(state.fever ? '5R 피버 모드 ON! 황금 수도 80점 · 노선 2배' : '표준 1R~4R 모드로 전환');
   renderAll();
 });
 
@@ -1250,7 +1250,7 @@ document.getElementById('btn-sim-crystal').addEventListener('click', () => {
   const rotated = shares.map((_, i) => shares[(i - state.crystalOffset + k) % k]);
   state.crystalOffset = (state.crystalOffset + rem) % k;
   audio.playSfx('underdogCrate');
-  addLog(`💎 크리스탈 +30 순환 정수 분할 (4인 팀): [${rotated.join(', ')}] (이월 30캡 선적용)`);
+  addLog(`크리스탈 +30 순환 정수 분할 (4인 팀): [${rotated.join(', ')}] (이월 30캡 선적용)`);
   renderSidebar();
 });
 
@@ -1259,15 +1259,15 @@ const bgmBtn = document.getElementById('btn-bgm-toggle');
 bgmBtn.addEventListener('click', () => {
   if (audio.isPlaying) {
     audio.stopBgm();
-    bgmBtn.textContent = `▶ BGM 재생 (${audio.mode})`;
+    bgmBtn.textContent = `BGM 재생 (${audio.mode})`;
   } else {
     audio.startBgm(audio.mode);
-    bgmBtn.textContent = `⏹ BGM 정지 (${audio.mode})`;
+    bgmBtn.textContent = `BGM 정지 (${audio.mode})`;
   }
 });
 document.getElementById('btn-mute').addEventListener('click', (e) => {
   const m = audio.toggleMute();
-  e.target.textContent = m ? '🔇 음소거됨' : '🔊 음소거';
+  e.target.textContent = m ? '음소거됨' : '음소거';
 });
 
 const BGM_LIST = [
@@ -1287,21 +1287,21 @@ document.getElementById('bgm-buttons').innerHTML = BGM_LIST.map(([id, title, des
 document.querySelectorAll('.bgm-pick').forEach(b => {
   b.addEventListener('click', () => {
     audio.startBgm(b.dataset.mode);
-    bgmBtn.textContent = `⏹ BGM 정지 (${b.dataset.mode})`;
+    bgmBtn.textContent = `BGM 정지 (${b.dataset.mode})`;
   });
 });
 
 const SFX_LIST = [
-  ['paintSplash', '🎨 물감 스플래시'],
-  ['dominoFlip', '🁢 포위 도미노 반전'],
-  ['routeBeam', '⚡ 랜드마크 노선 빔'],
-  ['shieldClang', '🛡️ 방어 코팅 차단'],
-  ['inkBurst', '🦑 먹물 함정 폭발'],
-  ['targetPing', '🎯 표적 지정 핑'],
-  ['quizCorrect', '✅ 퀴즈 정답'],
-  ['quizWrong', '❌ 퀴즈 오답'],
-  ['countdownTick', '⏱️ 카운트다운 틱'],
-  ['underdogCrate', '🎁 언더독 보급 상자'],
+  ['paintSplash', '물감 스플래시'],
+  ['dominoFlip', '포위 도미노 반전'],
+  ['routeBeam', '랜드마크 노선 빔'],
+  ['shieldClang', '방어 코팅 차단'],
+  ['inkBurst', '먹물 함정 폭발'],
+  ['targetPing', '표적 지정 핑'],
+  ['quizCorrect', '퀴즈 정답'],
+  ['quizWrong', '퀴즈 오답'],
+  ['countdownTick', '카운트다운 틱'],
+  ['underdogCrate', '언더독 보급 상자'],
 ];
 document.getElementById('sfx-buttons').innerHTML = SFX_LIST.map(([id, label]) => `
   <button class="btn btn-dark sfx-pick" data-sfx="${id}">${label}</button>
