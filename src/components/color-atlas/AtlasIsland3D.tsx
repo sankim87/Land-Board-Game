@@ -14,6 +14,16 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { buildTree3D } from '../board/board3dModels.js';
 import type { AtlasBoardProps } from './AtlasBoard.js';
 import { atlasAsset, emblemAsset, hqAsset, terrainAsset } from './atlasAssets.js';
+import {
+  grassTexture,
+  rockTexture,
+  sandTexture,
+  soilTexture,
+  teamTopTexture as paintedTopTexture,
+  terrainTopTexture,
+  tileSideTexture,
+  type SurfaceTex,
+} from './atlasTextures.js';
 
 export interface AtlasIsland3DProps extends AtlasBoardProps {
   /** 평면(2D) 보기로 바꾸는 버튼 동작. 없으면 버튼을 숨긴다. */
@@ -80,67 +90,6 @@ function canvasTexture(size: number, draw: (g: CanvasRenderingContext2D, s: numb
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   return t;
-}
-
-/** 팀 색 + 색각 보조 무늬 (2D 보드와 같은 무늬). */
-function teamTopTexture(main: string, teamId: string) {
-  return canvasTexture(256, (g, s) => {
-    g.fillStyle = main;
-    g.fillRect(0, 0, s, s);
-    g.fillStyle = 'rgba(255,255,255,0.26)';
-    g.strokeStyle = 'rgba(255,255,255,0.3)';
-    const p = PATTERN_BY_TEAM[teamId];
-    if (p === 'diag') {
-      g.lineWidth = 12;
-      for (let i = -s; i < s * 2; i += 34) {
-        g.beginPath();
-        g.moveTo(i, 0);
-        g.lineTo(i + s, s);
-        g.stroke();
-      }
-    } else if (p === 'wave') {
-      g.lineWidth = 7;
-      for (let y = 14; y < s; y += 30) {
-        g.beginPath();
-        for (let x = 0; x <= s; x += 4) g.lineTo(x, y + Math.sin((x / s) * Math.PI * 6) * 6);
-        g.stroke();
-      }
-    } else if (p === 'dots') {
-      for (let y = 16; y < s; y += 32) for (let x = 16; x < s; x += 32) {
-        g.beginPath();
-        g.arc(x + ((y / 32) % 2 ? 16 : 0), y, 6, 0, Math.PI * 2);
-        g.fill();
-      }
-    } else if (p === 'check') {
-      for (let y = 0; y < s; y += 32) for (let x = 0; x < s; x += 32) if (((x + y) / 32) % 2 === 0) g.fillRect(x, y, 32, 32);
-    } else if (p === 'diamond') {
-      for (let y = 0; y < s; y += 40) for (let x = 0; x < s; x += 40) {
-        g.beginPath();
-        g.moveTo(x + 20, y + 6);
-        g.lineTo(x + 34, y + 20);
-        g.lineTo(x + 20, y + 34);
-        g.lineTo(x + 6, y + 20);
-        g.closePath();
-        g.fill();
-      }
-    }
-  });
-}
-
-/** 중립 지형 윗면: 단색에 잔무늬를 얹어 종이 질감을 낸다. */
-function neutralTopTexture(color: string, terrain: string) {
-  return canvasTexture(128, (g, s) => {
-    g.fillStyle = color;
-    g.fillRect(0, 0, s, s);
-    for (let i = 0; i < 70; i++) {
-      const x = hash01(i, 1, terrain.length) * s;
-      const y = hash01(i, 2, terrain.length) * s;
-      g.fillStyle = i % 2 ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.05)';
-      g.beginPath();
-      g.arc(x, y, 2 + hash01(i, 3) * 4, 0, Math.PI * 2);
-      g.fill();
-    }
-  });
 }
 
 /** 석호 물결 (월드 좌표로 깔리므로 이음매가 없다). */
@@ -269,16 +218,30 @@ function buildIsland(R: number): IslandBuild {
 
   const hexGeo = track(new THREE.CylinderGeometry(CELL_R, CELL_R, 1, 6, 1));
   const taperGeo = track(new THREE.CylinderGeometry(CELL_R, CELL_R * 0.78, 1, 6, 1));
-  const grassMat = track(new THREE.MeshStandardMaterial({ color: '#7CC65A', roughness: 0.85 }));
-  const grassLipMat = track(new THREE.MeshStandardMaterial({ color: '#5FAE45', roughness: 0.9 }));
-  const soilMat = track(new THREE.MeshStandardMaterial({ color: '#A0703F', roughness: 0.95 }));
-  const soilDarkMat = track(new THREE.MeshStandardMaterial({ color: '#7E5632', roughness: 0.95 }));
-  const rockMat = track(new THREE.MeshStandardMaterial({ color: '#9AA1A9', roughness: 0.92, flatShading: true }));
-  const rockDarkMat = track(new THREE.MeshStandardMaterial({ color: '#737B85', roughness: 0.95, flatShading: true }));
-  const sandMat = track(new THREE.MeshStandardMaterial({ color: '#E9D6A6', roughness: 0.95 }));
+  // 질감: 풀·흙 지층·바위 결·모래 (atlasTextures.ts, 캔버스로 그림)
+  const texMat = (t: SurfaceTex, opts: THREE.MeshStandardMaterialParameters = {}) => {
+    track(t.map);
+    track(t.bump);
+    return track(new THREE.MeshStandardMaterial({ map: t.map, bumpMap: t.bump, bumpScale: 2.2, roughness: 0.92, ...opts }));
+  };
+  const grassTop = texMat(grassTexture(), { roughness: 0.85 });
+  const grassSide = texMat(grassTexture(128), { color: '#CFE6C0', roughness: 0.9 });
+  const soilSide = texMat(soilTexture(false));
+  const soilDarkSide = texMat(soilTexture(true));
+  const rockSide = texMat(rockTexture(false), { flatShading: true });
+  const rockDarkSide = texMat(rockTexture(true), { flatShading: true });
+  const sandTop = texMat(sandTexture(), { roughness: 0.95 });
+  // 육각 기둥 재질 순서: [옆면, 윗면, 아랫면]
+  const grassMat = [grassSide, grassTop, grassTop];
+  const grassLipMat = [texMat(grassTexture(128), { color: '#9CC98A' }), grassTop, grassTop];
+  const soilMat = [soilSide, grassTop, soilSide];
+  const soilDarkMat = [soilDarkSide, soilDarkSide, soilDarkSide];
+  const rockMat = rockSide;
+  const rockDarkMat = rockDarkSide;
+  const sandMat = [sandTop, sandTop, sandTop];
 
   const m4 = new THREE.Matrix4();
-  const addInstanced = (geo: THREE.BufferGeometry, mat: THREE.Material, list: Array<{ x: number; z: number; top: number; bottom: number; sx?: number }>, shadow = true) => {
+  const addInstanced = (geo: THREE.BufferGeometry, mat: THREE.Material | THREE.Material[], list: Array<{ x: number; z: number; top: number; bottom: number; sx?: number }>, shadow = true) => {
     if (!list.length) return;
     const mesh = new THREE.InstancedMesh(geo, mat, list.length);
     list.forEach((it, i) => {
@@ -512,11 +475,13 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
   anchorKeys = [],
   onTileClick,
   compact = false,
-  showLabels = true,
+  showLabels = false,
   initialRotation = 0,
   className,
   onSwitchTo2D,
   onWebGLError,
+  onToggleLabels,
+  pings = [],
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const labelLayerRef = useRef<HTMLDivElement | null>(null);
@@ -536,11 +501,13 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     camTween?: { from: THREE.Spherical; to: THREE.Spherical; t0: number; dur: number };
     animUntil: number;
     textures: Map<string, THREE.Texture>;
+    surfaces: Map<string, SurfaceTex>;
     loader: THREE.TextureLoader;
     shadowDirty: boolean;
     dirty: boolean;
     labelsDirty: boolean;
     labelEls: Map<string, HTMLElement>;
+    pingEls: Map<string, HTMLElement>;
     pulseMats: THREE.MeshBasicMaterial[];
     wake?: () => void;
     onTileClick?: (key: string) => void;
@@ -551,11 +518,13 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     target: new THREE.Vector3(0, -1.2, 0),
     animUntil: 0,
     textures: new Map(),
+    surfaces: new Map(),
     loader: new THREE.TextureLoader(),
     shadowDirty: true,
     dirty: true,
     labelsDirty: true,
     labelEls: new Map(),
+    pingEls: new Map(),
     pulseMats: [],
   });
   rt.current.onTileClick = onTileClick;
@@ -808,6 +777,16 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         R.labelsDirty = false;
         right.setFromMatrixColumn(camera.matrixWorld, 0);
         for (const tr of R.tiles.values()) {
+          const pin = R.pingEls.get(tr.key);
+          if (pin) {
+            tr.group.getWorldPosition(v);
+            v.y += tr.top + 1.5;
+            p0.copy(v).project(camera);
+            const x = (p0.x * 0.5 + 0.5) * w;
+            const y = (-p0.y * 0.5 + 0.5) * h;
+            pin.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+            pin.style.visibility = p0.z < 1 ? 'visible' : 'hidden';
+          }
           const el = R.labelEls.get(tr.key);
           if (!el) continue;
           tr.group.getWorldPosition(v);
@@ -869,6 +848,11 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       R.pickables = [];
       R.textures.forEach((t) => t.dispose());
       R.textures.clear();
+      R.surfaces.forEach((t) => {
+        t.map.dispose();
+        t.bump.dispose();
+      });
+      R.surfaces.clear();
       renderer.dispose();
       renderer.domElement.remove();
       R.renderer = undefined;
@@ -890,6 +874,11 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     radius,
     compact,
   ]);
+  const overlayKey = JSON.stringify([showLabels, pings]);
+  useEffect(() => {
+    rt.current.labelsDirty = true;
+    rt.current.dirty = true;
+  }, [overlayKey]);
   const prevOwner = useRef(new Map<string, string | null>());
 
   useEffect(() => {
@@ -913,11 +902,11 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       }
       return t;
     };
-    const genTex = (id: string, make: () => THREE.Texture) => {
-      let t = R.textures.get(id);
+    const genSurf = (id: string, make: () => SurfaceTex) => {
+      let t = R.surfaces.get(id);
       if (!t) {
         t = make();
-        R.textures.set(id, t);
+        R.surfaces.set(id, t);
       }
       return t;
     };
@@ -949,14 +938,22 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       const g = new THREE.Group();
       g.position.set(x, 0, z);
 
-      const topTex = owner
-        ? genTex(`team-${owner.id}-${owner.main}`, () => teamTopTexture(owner.main, owner.id))
-        : genTex(`terrain-${t.terrain}`, () => neutralTopTexture(TERRAIN_TOP[t.terrain] ?? '#A7DB7A', t.terrain));
-      const sideColor = owner ? owner.border : t.terrain === 'MEADOW' ? '#6FAE4A' : '#B49A74';
+      // 윗면: 팀 물감 붓결 / 지형별 결 (풀·돌길·얼음·갑판·이끼돌), 옆면: 물감이 흘러내린 흙 지층
+      const top = owner
+        ? genSurf(`team-${owner.id}-${owner.main}`, () => paintedTopTexture(owner.main, owner.border, PATTERN_BY_TEAM[owner.id]))
+        : genSurf(`terrain-${t.terrain}`, () => terrainTopTexture(t.terrain, TERRAIN_TOP[t.terrain] ?? '#A7DB7A'));
+      const lipColor = owner ? owner.main : t.terrain === 'MEADOW' ? '#6FAE4A' : t.terrain === 'CRYSTAL' ? '#9DB8E8' : '#B49A74';
+      const side = genSurf(`side-${lipColor}-${owner ? 1 : 0}`, () => tileSideTexture(lipColor, Boolean(owner)));
       const mats = [
-        new THREE.MeshStandardMaterial({ color: sideColor, roughness: 0.8 }),
-        new THREE.MeshStandardMaterial({ map: topTex, roughness: 0.75 }),
-        new THREE.MeshStandardMaterial({ color: sideColor, roughness: 0.9 }),
+        new THREE.MeshStandardMaterial({ map: side.map, bumpMap: side.bump, bumpScale: 2, roughness: 0.88 }),
+        new THREE.MeshStandardMaterial({
+          map: top.map,
+          bumpMap: top.bump,
+          bumpScale: owner ? 1.4 : 2.4,
+          roughness: t.terrain === 'CRYSTAL' ? 0.35 : owner ? 0.6 : 0.82,
+          metalness: t.terrain === 'CAPITAL' && !owner ? 0.15 : 0,
+        }),
+        new THREE.MeshStandardMaterial({ map: side.map, roughness: 0.95 }),
       ];
       const body = new THREE.Mesh(prismGeo, mats);
       body.scale.y = height - bottom;
@@ -1097,6 +1094,22 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
               </span>
             );
           })}
+        {Object.entries(
+          pings.reduce<Record<string, typeof pings>>((m, p) => ({ ...m, [p.tileKey]: [...(m[p.tileKey] ?? []), p] }), {}),
+        ).map(([key, list]) => (
+          <span
+            key={`ping-${key}`}
+            ref={(el) => {
+              if (el) rt.current.pingEls.set(key, el);
+              else rt.current.pingEls.delete(key);
+            }}
+            className="atlas-island-ping"
+          >
+            {list.slice(0, 2).map((p, i) => (
+              <b key={i} style={{ borderColor: p.color }}>🎯 {p.text}</b>
+            ))}
+          </span>
+        ))}
       </div>
       {/* 화면 낭독기용 타일 목록 */}
       <ul className="atlas-sr-only">
@@ -1121,6 +1134,11 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         <button type="button" onClick={() => rotateBy(30)} aria-label="오른쪽으로 30도 돌리기">⟳</button>
         <button type="button" onClick={topView} aria-label="위에서 내려다보기">위</button>
         <button type="button" onClick={reset} aria-label="처음 보기로 맞춤">맞춤</button>
+        {onToggleLabels && (
+          <button type="button" className={`atlas-cam-coord ${showLabels ? 'is-on' : ''}`} onClick={onToggleLabels} aria-pressed={showLabels} aria-label={`좌표 ${showLabels ? '끄기' : '켜기'}`}>
+            좌표 {showLabels ? 'ON' : 'OFF'}
+          </button>
+        )}
         {onSwitchTo2D && (
           <>
             <span className="atlas-cam-sep" />

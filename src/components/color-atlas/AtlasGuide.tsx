@@ -1,11 +1,25 @@
 // ============================================================================
 // 컬러 아틀라스 게임 설명창. 기존 나노바나나 에셋으로 규칙을 그림처럼 보여 준다.
-// - 6장: 목표 → 땅의 종류 → 한 라운드 4단계 → 출격 행동 3가지 → 부딪히면? → 점수
+// - 7장: 목표 → 땅의 종류 → 한 라운드 4단계 → 출격 행동 3가지 → 부딪히면? → 점수 → 역전 장치
+// - Q&A 탭: 중학생 눈높이 자주 묻는 질문 (이슈 #15 2장, 분기점 Q&A와 같은 형식)
 // - 전광판(큰 화면)과 학생 휴대폰에서 같이 쓴다. ← → 로 넘기고 Esc로 닫는다.
 // - 숫자는 엔진 상수에서 가져온다 (규칙이 바뀌면 설명도 같이 바뀐다).
 // ============================================================================
 import React, { useEffect, useRef, useState } from 'react';
-import { COMBO_BONUS, MAX_ROUNDS, PHASE_SECONDS, QUIZ_REWARD } from '../../../games/color-atlas/engine/atlasGame.js';
+import {
+  BOUNTY_CAPITAL,
+  BOUNTY_TILE,
+  COMBO_BONUS,
+  DIPLOMACY_FROM_ROUND,
+  DRONE_MS,
+  DRONE_REWARD,
+  MAX_ROUNDS,
+  MISSIONS,
+  MISSION_ORDER,
+  PHASE_SECONDS,
+  QUIZ_REWARD,
+  UNDERDOG_FROM_ROUND,
+} from '../../../games/color-atlas/engine/atlasGame.js';
 import {
   COOP_BONUS,
   PAINT_CARRYOVER_CAP,
@@ -340,6 +354,163 @@ function PageScore() {
   );
 }
 
+function PageComeback() {
+  return (
+    <div className="ag-page">
+      <ul className="ag-comeback">
+        <li>
+          <span className="ag-cb-icon" aria-hidden>🔒</span>
+          <div>
+            <b>비밀 미션 <em>개인</em></b>
+            <p>시작할 때 1장씩 받아요. 내 폰에서만 보여요.</p>
+            <p>달성하면 개인 점수 +30~40. 결산 MVP에 더해져요.</p>
+          </div>
+        </li>
+        <li>
+          <span className="ag-cb-icon" aria-hidden>💰</span>
+          <div>
+            <b>1등 현상금 <em>2라운드부터</em></b>
+            <p>지난 라운드 단독 1등 팀의 땅을 빼앗으면 팀 점수 +{BOUNTY_TILE}.</p>
+            <p>황금 수도를 빼앗으면 +{BOUNTY_CAPITAL}.</p>
+          </div>
+        </li>
+        <li>
+          <span className="ag-cb-icon" aria-hidden>🎁</span>
+          <div>
+            <b>언더독 상자 <em>{UNDERDOG_FROM_ROUND}·{UNDERDOG_FROM_ROUND + 1}라운드</em></b>
+            <p>점수가 낮은 2팀이 역전 카드 1장을 받아요.</p>
+            <p>⚡ 급행 점프: 2칸 떨어진 땅에도 출격해요.</p>
+            <p>🌈 물감 폭탄: 고른 칸 + 이웃 2칸을 한 번에 칠해요.</p>
+          </div>
+        </li>
+        <li>
+          <span className="ag-cb-icon" aria-hidden>🎯</span>
+          <div>
+            <b>공개 외교 배지 <em>{DIPLOMACY_FROM_ROUND}라운드부터</em></b>
+            <p>팀마다 라운드에 1번, 전광판에 표적이나 불가침을 띄워요.</p>
+            <p>약속일 뿐이에요. 함께 쳐도 전투력은 팀마다 따로 계산해요.</p>
+          </div>
+        </li>
+        <li>
+          <span className="ag-cb-icon" aria-hidden>🚁</span>
+          <div>
+            <b>보급 드론 · 팀 SOS <em>퀴즈 충전</em></b>
+            <p>드론: {DRONE_MS / 1000}초 기다리면 물감 +{DRONE_REWARD}. 라운드에 2번까지.</p>
+            <p>SOS: 라운드에 1번, 보기 2개를 지워 줘요.</p>
+          </div>
+        </li>
+      </ul>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Q&A (중학생 눈높이)
+// ---------------------------------------------------------------------------
+interface FaqItem {
+  q: string;
+  short: string;
+  detail: string;
+  cat: 'basic' | 'clash' | 'comeback';
+}
+const FAQ_CATS: Array<{ id: FaqItem['cat'] | 'all'; label: string }> = [
+  { id: 'all', label: '전체' },
+  { id: 'basic', label: '기본·물감' },
+  { id: 'clash', label: '출격·충돌' },
+  { id: 'comeback', label: '역전·미션' },
+];
+export const ATLAS_FAQ: FaqItem[] = [
+  {
+    cat: 'basic',
+    q: '퀴즈를 다 틀리면 물감이 0이라 아무것도 못 하나요?',
+    short: '아니요. 드론과 팀 합류로 참여할 수 있어요.',
+    detail: `오답은 물감을 깎지 않아요. 3초만 쉬면 다시 풀 수 있어요. 보급 드론을 보내면 ${DRONE_MS / 1000}초 뒤 물감 +${DRONE_REWARD}을 받아요. 팀원과 같은 칸에 출격하면 물감을 합쳐 계산해요.`,
+    },
+  {
+    cat: 'clash',
+    q: '같은 칸에 우리 팀원이 같이 출격하면 어떤 보너스가 있나요?',
+    short: `물감을 합치고, 전투력 +${COOP_BONUS}을 더 받아요.`,
+    detail: `우리 팀 2명 이상이 같은 칸에 가면 물감이 모두 더해져요. 여기에 합류 보너스 +${COOP_BONUS}이 붙어요. 번개 퀴즈는 우리 팀 1명만 맞혀도 +${LIGHTNING_QUIZ_BONUS}을 받아요.`,
+  },
+  {
+    cat: 'clash',
+    q: '방어 코팅과 먹물 함정은 상대에게 미리 보이나요?',
+    short: '먹물 함정은 우리 팀만 봐요. 방어 코팅은 모두가 봐요.',
+    detail: '먹물 함정은 우리 팀 폰에만 표시돼요. 전광판에는 터질 때만 나와요. 방어 코팅은 설치된 다음부터 전광판에 방패로 보여요. 둘 다 다음 라운드가 끝나면 사라져요.',
+  },
+  {
+    cat: 'clash',
+    q: '포위 점령(◇)은 정확히 어떤 조건에서 발동하나요?',
+    short: '우리 땅과 바다가 1~4칸을 빙 둘러싸면 뒤집혀요.',
+    detail: `둘러싼 칸이 1~4칸이어야 해요. 우리 땅 2칸 이상이 닿아 있어야 해요. 본부가 낀 묶음은 뒤집히지 않아요. 두 팀이 같은 칸을 동시에 둘러싸면 아무도 못 뒤집어요. 뒤집힌 칸마다 +${ENCIRCLE_BONUS_PER_TILE}점이에요.`,
+  },
+  {
+    cat: 'basic',
+    q: '남은 물감은 다음 라운드로 넘어가나요?',
+    short: `네. ${PAINT_CARRYOVER_CAP}까지만 넘어가요.`,
+    detail: `라운드가 바뀔 때 ${PAINT_CARRYOVER_CAP}보다 많은 물감은 사라져요. 크리스탈을 가진 팀은 라운드마다 크리스탈 1곳당 +30을 팀원끼리 나눠 받아요.`,
+  },
+  {
+    cat: 'basic',
+    q: '좌표(D4 같은 글자)가 안 보여요.',
+    short: '보드 오른쪽 아래 [좌표 OFF]를 누르면 켜져요.',
+    detail: '처음에는 색깔로 판세를 먼저 보도록 좌표를 꺼 두었어요. 팀원과 칸 이름으로 작전을 짤 때 켜면 편해요. 전광판과 내 폰은 따로 켜고 꺼요.',
+  },
+  {
+    cat: 'comeback',
+    q: '비밀 미션을 달성하면 팀 점수도 오르나요?',
+    short: '아니요. 개인 점수로 결산 MVP에 더해져요.',
+    detail: '비밀 미션은 내 폰의 [미션] 탭에서 꾹 눌러 볼 수 있어요. 달성하면 전광판에 "미션 달성"만 뜨고 누가 무엇을 했는지는 숨겨요.',
+  },
+  {
+    cat: 'comeback',
+    q: '1등 팀은 계속 이기기만 하나요?',
+    short: '아니요. 현상금과 언더독 상자가 따라붙어요.',
+    detail: `2라운드부터 단독 1등 팀의 땅을 빼앗으면 현상금 +${BOUNTY_TILE}(수도 +${BOUNTY_CAPITAL})을 받아요. ${UNDERDOG_FROM_ROUND}·${UNDERDOG_FROM_ROUND + 1}라운드에는 하위 2팀이 역전 카드를 받아요. ${MAX_ROUNDS - 1}라운드부터는 점수를 가려 끝까지 모르게 해요.`,
+  },
+  {
+    cat: 'comeback',
+    q: '외교 배지로 약속하면 꼭 지켜야 하나요?',
+    short: '아니요. 약속일 뿐이에요.',
+    detail: '출격은 비밀로 동시에 정해요. 약속을 지킬지 뒤집을지는 팀이 정해요. 같은 칸에 함께 들어가도 전투력은 팀마다 따로 비교해요.',
+  },
+];
+
+const FaqPanel: React.FC = () => {
+  const [cat, setCat] = useState<(typeof FAQ_CATS)[number]['id']>('all');
+  const [open, setOpen] = useState(0);
+  const list = ATLAS_FAQ.filter((f) => cat === 'all' || f.cat === cat);
+  return (
+    <div className="ag-page ag-faq">
+      <div className="ag-faq-cats" role="tablist" aria-label="질문 분류">
+        {FAQ_CATS.map((c) => (
+          <button key={c.id} type="button" role="tab" aria-selected={cat === c.id} className={cat === c.id ? 'is-on' : ''} onClick={() => { setCat(c.id); setOpen(0); }}>
+            {c.label}
+          </button>
+        ))}
+      </div>
+      <ul className="ag-faq-list">
+        {list.map((f, i) => (
+          <li key={f.q} className={open === i ? 'is-open' : ''}>
+            <button type="button" aria-expanded={open === i} onClick={() => setOpen(open === i ? -1 : i)}>
+              <span className="ag-faq-q">Q</span>
+              <span className="ag-faq-text">
+                <b>{f.q}</b>
+                <em>{f.short}</em>
+              </span>
+              <span className="ag-faq-chev" aria-hidden>{open === i ? '−' : '+'}</span>
+            </button>
+            {open === i && <p className="ag-faq-detail">{f.detail}</p>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+};
+
+/** 비밀 미션 목록 (교사·설명용). 학생 개인 미션은 학생 폰에서만 보인다. */
+export const MISSION_POOL_TEXT = MISSION_ORDER.map((id) => `${MISSIONS[id].title}: ${MISSIONS[id].text} (+${MISSIONS[id].reward})`);
+
 const PAGES: Array<{ title: string; render: () => React.ReactNode }> = [
   { title: '섬을 우리 팀 색으로 칠해요', render: PageGoal },
   { title: '땅의 종류', render: PageTerrain },
@@ -347,13 +518,20 @@ const PAGES: Array<{ title: string; render: () => React.ReactNode }> = [
   { title: '출격 행동 3가지', render: PageActions },
   { title: '같은 땅에서 부딪히면?', render: PageClash },
   { title: '점수 계산', render: PageScore },
+  { title: '역전 장치 5가지', render: PageComeback },
 ];
 
 // ---------------------------------------------------------------------------
 // 모달
 // ---------------------------------------------------------------------------
-export const AtlasGuide: React.FC<{ open: boolean; onClose: () => void; startPage?: number }> = ({ open, onClose, startPage = 0 }) => {
+export const AtlasGuide: React.FC<{ open: boolean; onClose: () => void; startPage?: number; initialTab?: 'guide' | 'faq' }> = ({
+  open,
+  onClose,
+  startPage = 0,
+  initialTab = 'guide',
+}) => {
   const [page, setPage] = useState(startPage);
+  const [tab, setTab] = useState<'guide' | 'faq'>(initialTab);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   // onClose가 렌더마다 새 함수여도 효과를 다시 돌리지 않도록 ref에 보관한다
   const onCloseRef = useRef(onClose);
@@ -361,8 +539,11 @@ export const AtlasGuide: React.FC<{ open: boolean; onClose: () => void; startPag
 
   // 열릴 때(false → true)만 첫 장으로 맞춘다
   useEffect(() => {
-    if (open) setPage(startPage);
-  }, [open, startPage]);
+    if (open) {
+      setPage(startPage);
+      setTab(initialTab);
+    }
+  }, [open, startPage, initialTab]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -370,8 +551,8 @@ export const AtlasGuide: React.FC<{ open: boolean; onClose: () => void; startPag
     closeRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onCloseRef.current();
-      else if (e.key === 'ArrowRight') setPage((p) => Math.min(PAGES.length - 1, p + 1));
-      else if (e.key === 'ArrowLeft') setPage((p) => Math.max(0, p - 1));
+      else if (e.key === 'ArrowRight' || e.key === 'PageDown') setPage((p) => Math.min(PAGES.length - 1, p + 1));
+      else if (e.key === 'ArrowLeft' || e.key === 'PageUp') setPage((p) => Math.max(0, p - 1));
       else return;
       e.preventDefault();
     };
@@ -391,12 +572,21 @@ export const AtlasGuide: React.FC<{ open: boolean; onClose: () => void; startPag
         <header className="ag-head">
           <img onError={svgFallback} src={atlasAsset('terrain-capital')} alt="" />
           <div>
-            <span className="ag-kicker">게임 설명 {page + 1} / {PAGES.length}</span>
-            <h2 id="ag-title">{cur.title}</h2>
+            <span className="ag-kicker">{tab === 'guide' ? `게임 설명 ${page + 1} / ${PAGES.length}` : `자주 묻는 질문 ${ATLAS_FAQ.length}개`}</span>
+            <h2 id="ag-title">{tab === 'guide' ? cur.title : '규칙 Q&A'}</h2>
           </div>
           <button ref={closeRef} type="button" className="ag-close" onClick={onClose} aria-label="설명 닫기">×</button>
         </header>
-        <div className="ag-body" key={page}>{cur.render()}</div>
+        <div className="ag-tabs" role="tablist" aria-label="설명 종류">
+          <button type="button" role="tab" aria-selected={tab === 'guide'} className={tab === 'guide' ? 'is-on' : ''} onClick={() => setTab('guide')}>🖼️ 그림 설명</button>
+          <button type="button" role="tab" aria-selected={tab === 'faq'} className={tab === 'faq' ? 'is-on' : ''} onClick={() => setTab('faq')}>💬 규칙 Q&amp;A</button>
+        </div>
+        {tab === 'faq' ? (
+          <div className="ag-body" key="faq"><FaqPanel /></div>
+        ) : (
+          <div className="ag-body" key={page}>{cur.render()}</div>
+        )}
+        {tab === 'guide' && (
         <footer className="ag-foot">
           <button type="button" className="atlas-btn is-ghost" onClick={() => setPage((p) => p - 1)} disabled={page === 0}>← 이전</button>
           <ol className="ag-dots" aria-label="설명 장">
@@ -412,6 +602,7 @@ export const AtlasGuide: React.FC<{ open: boolean; onClose: () => void; startPag
             <button type="button" className="atlas-btn is-primary" onClick={() => setPage((p) => p + 1)}>다음 →</button>
           )}
         </footer>
+        )}
       </section>
     </div>
   );

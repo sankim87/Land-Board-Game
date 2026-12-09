@@ -9,6 +9,7 @@ import { SAMPLE_CSV_PACKS, getSamplePackQuestions } from '../../../platform/csv/
 import { buildAppUrl } from '../../../platform/shell/joinUrl.js';
 import { teamCountFor, type AtlasPhase, type AtlasPublicView } from '../../../games/color-atlas/engine/atlasGame.js';
 import { AtlasBoardView } from './AtlasBoardView.js';
+import type { BoardPing } from './AtlasBoard.js';
 import { atlasAsset, emblemAsset, svgFallback } from './atlasAssets.js';
 import { useAtlasHost } from './useAtlasHost.js';
 import { AtlasGuide } from './AtlasGuide.js';
@@ -106,7 +107,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
     setCsvNote(`${file.name} · ${res.questions.length}문항 적용`);
   };
 
-  // ------------------------------------------------------------------ 로비
+  // ------------------------------------------------------------------ 로비 (전광판: QR을 크게, 설정은 한쪽으로)
   if (pub.phase === 'LOBBY') {
     const lobby = (pub as AtlasPublicView & { lobby?: Array<{ id: string; name: string; isBot: boolean; connected: boolean }> }).lobby ?? [];
     const n = lobby.length;
@@ -118,7 +119,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
             <img onError={svgFallback} src={atlasAsset('terrain-capital')} alt="" />
             <div>
               <strong>컬러 아틀라스</strong>
-              <span>육각 대륙 팀 영토전 · {host.mode === 'FIREBASE' ? '여러 기기 실시간 연결' : '같은 브라우저 체험 모드'}</span>
+              <span>{host.mode === 'FIREBASE' ? '여러 기기 실시간 연결' : '같은 브라우저 체험 모드'}</span>
             </div>
           </div>
           <div className="atlas-row">
@@ -128,25 +129,36 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
         </header>
         {guide}
 
-        <main className="atlas-lobby-grid">
-          <section className="atlas-card atlas-join">
-            <h2>휴대폰으로 입장하세요</h2>
-            {qr ? <img className="atlas-qr" src={qr} alt="학생 입장 QR 코드" /> : <div className="atlas-qr" />}
-            <div className="atlas-room-code" aria-label="방 코드">
-              {host.roomCode.split('').map((c, i) => <span key={i}>{c}</span>)}
+        <main className="atlas-lobby2">
+          <section className="atlas-join2" aria-label="학생 입장">
+            <div className="atlas-join2-qr">
+              {qr ? <img src={qr} alt="학생 입장 QR 코드" /> : <div className="atlas-qr-blank" />}
             </div>
-            <a className="atlas-join-url" href={joinUrl ?? '#'} target="_blank" rel="noreferrer">{joinUrl}</a>
-            {host.mode === 'LOCAL' && (
-              <p className="atlas-note">체험 모드에서는 이 브라우저의 새 탭에서만 입장할 수 있어요. 여러 기기 연결은 Firebase 설정 후 사용할 수 있어요.</p>
-            )}
+            <div className="atlas-join2-text">
+              <p className="atlas-join2-kicker">휴대폰 카메라로 찍으면 바로 입장</p>
+              <div className="atlas-room-code is-huge" aria-label={`방 코드 ${host.roomCode}`}>
+                {host.roomCode.split('').map((c, i) => <span key={i}>{c}</span>)}
+              </div>
+              <a className="atlas-join-url" href={joinUrl ?? '#'} target="_blank" rel="noreferrer">{joinUrl}</a>
+              {host.mode === 'LOCAL' && <p className="atlas-note">체험 모드: 이 브라우저의 새 탭에서만 입장할 수 있어요.</p>}
+            </div>
+            <ol className="atlas-flow" aria-label="한 라운드 흐름">
+                {PHASE_STEPS.map((s, i) => (
+                  <li key={s.id}>
+                    <span className="atlas-flow-icon" aria-hidden>{PHASE_ICON[s.id]}</span>
+                    <b>{s.label}</b>
+                    <small>{i === 0 ? '75초' : i === 1 ? '50초' : i === 2 ? '10초' : '동시 판정'}</small>
+                  </li>
+                ))}
+              </ol>
           </section>
 
-          <section className="atlas-card atlas-roster">
-            <div className="atlas-roster-head">
-              <h2>참가자 {n}명</h2>
-              <span className="atlas-chip">시작하면 {teams}팀으로 자동 배정</span>
+          <section className="atlas-roster2" aria-label="참가자">
+            <div className="atlas-roster2-head">
+              <strong className="atlas-count">{n}<small>명</small></strong>
+              <span>시작하면 <b>{teams}팀</b>으로 자동 배정</span>
             </div>
-            <ul className="atlas-roster-list">
+            <ul className="atlas-roster-list is-big">
               {lobby.map((p) => (
                 <li key={p.id} className={p.connected ? '' : 'is-off'}>
                   <span>{p.name}</span>
@@ -155,40 +167,33 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               ))}
               {n === 0 && <li className="atlas-empty">QR을 찍으면 이름이 여기에 나타나요.</li>}
             </ul>
-            <div className="atlas-row">
-              <button type="button" className="atlas-btn is-ghost" onClick={() => host.addBotPlayers(5)}>시연용 봇 5명 추가</button>
+            <div className="atlas-setup2">
+              <label className="atlas-setup2-field">
+                <span>문제 팩</span>
+                <select
+                  value={packId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setPackId(id);
+                    if (id !== 'custom') {
+                      host.setQuestions(getSamplePackQuestions(id));
+                      setCsvNote(null);
+                    }
+                  }}
+                >
+                  {SAMPLE_CSV_PACKS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  {packId === 'custom' && <option value="custom">직접 올린 CSV</option>}
+                </select>
+              </label>
+              <label className="atlas-btn is-ghost atlas-file">
+                CSV 올리기
+                <input type="file" accept=".csv,text/csv" onChange={(e) => e.target.files?.[0] && onCsvFile(e.target.files[0])} />
+              </label>
+              <a className="atlas-btn is-ghost" href={`${import.meta.env.BASE_URL}templates/junction-quiz-template.csv`} download>빈 양식</a>
+              <button type="button" className="atlas-btn is-ghost" onClick={() => host.addBotPlayers(5)}>봇 +5</button>
             </div>
-          </section>
-
-          <section className="atlas-card atlas-setup">
-            <h2>문제 팩</h2>
-            <select
-              value={packId}
-              onChange={(e) => {
-                const id = e.target.value;
-                setPackId(id);
-                if (id !== 'custom') {
-                  host.setQuestions(getSamplePackQuestions(id));
-                  setCsvNote(null);
-                }
-              }}
-            >
-              {SAMPLE_CSV_PACKS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              {packId === 'custom' && <option value="custom">직접 올린 CSV</option>}
-            </select>
-            <label className="atlas-btn is-ghost atlas-file">
-              CSV 파일 올리기
-              <input type="file" accept=".csv,text/csv" onChange={(e) => e.target.files?.[0] && onCsvFile(e.target.files[0])} />
-            </label>
             {csvNote && <p className="atlas-note">{csvNote}</p>}
-            <ol className="atlas-rules">
-              <li><b>퀴즈 충전 75초</b> — 난이도를 골라 풀면 물감 +10 / +15 / +25, 2연속 정답 +10</li>
-              <li><b>비밀 출격 50초</b> — 타일 → 행동 → 물감 → 확정. 같은 팀이 같은 칸에 모이면 +10</li>
-              <li><b>번개 퀴즈 10초</b> — 충돌한 칸의 학생만 풀고, 맞히면 전투력 +20</li>
-              <li><b>리빌</b> — 모든 출격을 동시에 판정하고, 둘러싼 1~4칸은 뒤집혀요</li>
-            </ol>
-            <button type="button" className="atlas-btn is-ghost" onClick={() => setGuideOpen(true)}>그림으로 규칙 보기 (6장)</button>
-            <button type="button" className="atlas-btn is-primary is-xl" disabled={n === 0} onClick={host.next}>
+            <button type="button" className="atlas-btn is-primary is-xl atlas-start" disabled={n === 0} onClick={host.next}>
               게임 시작 ▶
             </button>
           </section>
@@ -197,53 +202,86 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
     );
   }
 
-  // ------------------------------------------------------------------ 결산
+  // ------------------------------------------------------------------ 결산 (3관왕: 우승 팀 · MVP TOP 3 · 학급 어워드 6종)
   if (pub.phase === 'RESULT' && pub.awards) {
-    const winner = pub.teams.find((t) => t.id === pub.awards!.winnerTeamId);
+    const aw = pub.awards;
+    const winner = pub.teams.find((t) => t.id === aw.winnerTeamId);
+    const teamOf = (id: string) => pub.teams.find((t) => t.id === id);
+    const podium = [aw.mvpTop3[1], aw.mvpTop3[0], aw.mvpTop3[2]];
     return (
       <div className="atlas-shell atlas-result">
         <header className="atlas-topbar">
           <div className="atlas-brand">
             <img onError={svgFallback} src={atlasAsset('ui-trophy')} alt="" />
-            <div><strong>결산</strong><span>{pub.maxRounds}라운드 종료</span></div>
+            <div><strong>아틀라스 리포트</strong><span>{pub.maxRounds}라운드 종료</span></div>
           </div>
           <div className="atlas-row">
             <button type="button" className="atlas-btn is-ghost" onClick={host.restart}>같은 인원으로 다시</button>
             <button type="button" className="atlas-btn is-ghost" onClick={onExit}>← 게임 선택</button>
           </div>
         </header>
-        <main className="atlas-result-grid">
+        <main className="atlas-result2">
           <section className="atlas-card atlas-winner" style={{ ['--team' as string]: winner?.main ?? '#F59E0B' }}>
+            <span className="atlas-crown-tag">🏆 대륙 패권</span>
+            <div className="atlas-winner-rays" aria-hidden />
             {winner && <img onError={svgFallback} src={emblemAsset(winner.id)} alt="" />}
             <h1>{winner?.name ?? '-'} 우승!</h1>
             <p>{winner?.score.total ?? 0}점 · 영토 {winner?.score.tiles ?? 0}칸</p>
-          </section>
-          <section className="atlas-card">
-            <h2>최종 순위</h2>
-            <ol className="atlas-final">
+            <ol className="atlas-final is-compact">
               {rankedTeams.map((t) => (
                 <li key={t.id} style={{ ['--team' as string]: t.main }}>
                   <span className="atlas-rank">{t.rank}</span>
                   <img onError={svgFallback} src={emblemAsset(t.id)} alt="" />
                   <b>{t.name}</b>
-                  <span className="atlas-final-break">영토 {t.score.tilePoints} · 노선 {t.score.routeBonus} · 포위 {t.score.encircleBonus}</span>
+                  <span className="atlas-final-break">영토 {t.score.tilePoints} · 노선 {t.score.routeBonus} · 포위 {t.score.encircleBonus} · 현상금 {t.score.bountyBonus}</span>
                   <strong>{t.score.total}</strong>
                 </li>
               ))}
             </ol>
           </section>
-          <section className="atlas-card">
-            <h2>학급 어워드</h2>
-            <ul className="atlas-awards">
-              {pub.awards.mvp && <li><span>퀴즈왕</span><b>{pub.awards.mvp.name}</b> 정답 {pub.awards.mvp.correct}개</li>}
-              {pub.awards.topEarner && <li><span>물감 부자</span><b>{pub.awards.topEarner.name}</b> 누적 {pub.awards.topEarner.earned}</li>}
+
+          <section className="atlas-card atlas-mvp">
+            <h2>⭐ 개인 종합 MVP</h2>
+            <ol className="atlas-podium">
+              {podium.map((m, i) =>
+                m ? (
+                  <li key={m.name + i} className={`is-p${i === 1 ? 1 : i === 0 ? 2 : 3}`} style={{ ['--team' as string]: teamOf(m.teamId)?.main ?? '#94A3B8' }}>
+                    <span className="atlas-podium-name">{m.name}</span>
+                    <span className="atlas-podium-score">{m.score}점{m.mission ? ' · 미션 ✓' : ''}</span>
+                    <span className="atlas-podium-block">{i === 1 ? 1 : i === 0 ? 2 : 3}</span>
+                  </li>
+                ) : (
+                  <li key={i} className="is-empty" />
+                ),
+              )}
+            </ol>
+            <p className="atlas-note">기여(점령·충돌·협동·보급·퀴즈) + 비밀 미션 + 팀 순위 가산점(1위 +30 · 2위 +20 · 3위 +10)</p>
+          </section>
+
+          <section className="atlas-card atlas-class-awards">
+            <h2>🎖️ 학급 명장면 어워드</h2>
+            <ul>
+              {aw.classAwards.map((a) => (
+                <li key={a.id} style={{ ['--team' as string]: teamOf(a.teamId)?.main ?? '#94A3B8' }}>
+                  <span className="atlas-award-icon" aria-hidden>{a.icon}</span>
+                  <div>
+                    <small>{a.title}</small>
+                    <b>{a.name}</b>
+                    <em>{a.value}</em>
+                  </div>
+                </li>
+              ))}
+              {aw.classAwards.length === 0 && <li className="atlas-empty">기록이 쌓이지 않았어요.</li>}
             </ul>
-            <h2>다시 볼 문제 TOP 3</h2>
+          </section>
+
+          <section className="atlas-card atlas-review">
+            <h2>📚 다시 볼 문제 TOP 3</h2>
             <ol className="atlas-hard">
-              {pub.awards.hardestQuestions.map((q, i) => (
+              {aw.hardestQuestions.map((q, i) => (
                 <li key={i}><p>{q.question}</p><span>정답 {q.answer} · 오답률 {q.wrongRate}% ({q.attempts}회)</span></li>
               ))}
-              {pub.awards.hardestQuestions.length === 0 && <li className="atlas-empty">오답이 2회 이상 나온 문제가 없어요.</li>}
+              {aw.hardestQuestions.length === 0 && <li className="atlas-empty">오답이 2회 이상 나온 문제가 없어요.</li>}
             </ol>
           </section>
         </main>
@@ -256,6 +294,12 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
   const reveal = pub.phase === 'REVEAL' ? pub.lastReveal : null;
   const totalPlayers = pub.teams.reduce((a, t) => a + t.members.length, 0);
   const ready = pub.teams.reduce((a, t) => a + t.readyCount, 0);
+  const pings: BoardPing[] = pub.teams
+    .filter((t) => t.diplomacy?.kind === 'TARGET')
+    .map((t) => ({ tileKey: (t.diplomacy as { tileKey: string }).tileKey, color: t.main, text: t.name.split(' ')[0] }));
+  const peace = pub.teams.filter((t) => t.diplomacy?.kind === 'PEACE');
+  const crateNow = pub.lastCrate && pub.lastCrate.round === pub.round && pub.phase === 'CHARGE' ? pub.lastCrate : null;
+  const teamName = (id: string) => pub.teams.find((t) => t.id === id)?.name ?? '';
 
   return (
     <div className="atlas-shell atlas-play">
@@ -289,24 +333,47 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
 
       <main className="atlas-play-grid">
         <section className="atlas-board-panel">
+          <PhaseStinger phase={pub.phase} round={pub.round} fever={pub.feverRound} />
           <div className="atlas-phase-banner">
+            <span className="atlas-phase-icon" aria-hidden>{PHASE_ICON[pub.phase] ?? '🎨'}</span>
             <b>{PHASE_STEPS[stepIdx]?.label}</b>
             <span>{PHASE_STEPS[stepIdx]?.hint}</span>
-            {(pub.phase === 'DEPLOY' || pub.phase === 'LIGHTNING') && <em>{ready} / {totalPlayers}명 제출</em>}
+            {(pub.phase === 'DEPLOY' || pub.phase === 'LIGHTNING') && (
+              <em className="atlas-ready-meter" style={{ ['--p' as string]: `${totalPlayers ? (ready / totalPlayers) * 100 : 0}%` }}>
+                {ready} / {totalPlayers}명 제출
+              </em>
+            )}
           </div>
+          {crateNow && (
+            <div className="atlas-crate-banner" role="status">
+              <span aria-hidden>🎁</span>
+              <div>
+                <b>언더독 상자 도착!</b>
+                <p>{crateNow.teamIds.map(teamName).join(' · ')}에 역전 카드 1장</p>
+              </div>
+            </div>
+          )}
+          {reveal && reveal.lines.length > 0 && (
+            <ol className="atlas-reveal-reel" aria-hidden>
+              {reveal.lines.slice(0, 4).map((l, i) => (
+                <li key={`${reveal.round}-${i}`} style={{ animationDelay: `${0.6 + i * 0.9}s` }}>{l}</li>
+              ))}
+            </ol>
+          )}
           <AtlasBoardView
             tiles={pub.tiles}
             teams={teamsForBoard}
             capturedKeys={reveal?.capturedKeys}
             flippedKeys={reveal?.flippedKeys}
             anchorKeys={pub.lastReveal?.anchorKeys}
+            pings={pings}
           />
         </section>
 
         <aside className="atlas-side">
           <ul className="atlas-scoreboard" aria-label="팀 점수">
             {boardTeams.map((t) => (
-              <li key={t.id} style={{ ['--team' as string]: t.main, ['--team-head' as string]: t.header, ['--team-ink' as string]: t.headerText }}>
+              <li key={t.id} className={pub.bountyTeamId === t.id ? 'is-bounty' : ''} style={{ ['--team' as string]: t.main, ['--team-head' as string]: t.header, ['--team-ink' as string]: t.headerText }}>
                 <div className="atlas-team-head">
                   <img onError={svgFallback} src={emblemAsset(t.id)} alt="" />
                   <b>{t.name}</b>
@@ -316,7 +383,17 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
                   <span>영토 {t.score.tiles}칸</span>
                   <span>노선 +{t.score.routeBonus}</span>
                   <span>포위 +{t.score.encircleBonus}</span>
+                  {t.score.bountyBonus > 0 && <span>현상금 +{t.score.bountyBonus}</span>}
                 </div>
+                {(pub.bountyTeamId === t.id || t.cards > 0 || t.missionsDone > 0 || t.diplomacy) && (
+                  <div className="atlas-team-badges">
+                    {pub.bountyTeamId === t.id && <span className="is-bounty">💰 현상금 걸림</span>}
+                    {t.cards > 0 && <span className="is-card">🎁 역전 카드 {t.cards}</span>}
+                    {t.missionsDone > 0 && <span className="is-mission">🔒 미션 {t.missionsDone}명 달성</span>}
+                    {t.diplomacy?.kind === 'TARGET' && <span className="is-diplo">🎯 표적 지정</span>}
+                    {t.diplomacy?.kind === 'PEACE' && <span className="is-diplo">🤝 {teamName(t.diplomacy.teamId)} 불가침</span>}
+                  </div>
+                )}
                 <div className="atlas-team-members" aria-label="제출 현황">
                   {t.members.map((m, i) => (
                     <i key={m.id} title={m.name} className={`${i < t.readyCount ? 'is-ready' : ''} ${m.connected ? '' : 'is-off'}`} />
@@ -325,7 +402,10 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               </li>
             ))}
           </ul>
-          {pub.blindRanking && <p className="atlas-note">4라운드부터 총점을 가려요. 결산에서 공개합니다.</p>}
+          {pub.blindRanking && <p className="atlas-note">🙈 {pub.maxRounds - 1}라운드부터 총점을 가려요. 결산에서 공개합니다.</p>}
+          {peace.length > 0 && (
+            <p className="atlas-note">🤝 불가침은 약속일 뿐이에요. 출격은 비밀이라 지킬지 뒤집을지는 팀이 정해요.</p>
+          )}
 
           <section className="atlas-card atlas-reveal" aria-live="polite">
             <h3>{pub.lastReveal ? `${pub.lastReveal.round}라운드 판정` : '판정 기록'}</h3>
@@ -339,6 +419,31 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
           </details>
         </aside>
       </main>
+    </div>
+  );
+};
+
+const PHASE_ICON: Record<string, string> = { CHARGE: '🧪', DEPLOY: '🎨', LIGHTNING: '⚡', REVEAL: '✨' };
+const PHASE_NO: Record<string, string> = { CHARGE: '01', DEPLOY: '02', LIGHTNING: '03', REVEAL: '04' };
+
+/** 단계가 바뀔 때 1.4초 동안 전광판을 가로지르는 장면 전환 배너 (이슈 #15 5장, 분기점과 같은 형식). */
+const PhaseStinger: React.FC<{ phase: AtlasPhase; round: number; fever: boolean }> = ({ phase, round, fever }) => {
+  const [show, setShow] = useState<{ key: string; phase: AtlasPhase } | null>(null);
+  useEffect(() => {
+    if (!PHASE_NO[phase]) return undefined;
+    setShow({ key: `${round}-${phase}`, phase });
+    const id = window.setTimeout(() => setShow(null), 1400);
+    return () => window.clearTimeout(id);
+  }, [phase, round]);
+  if (!show) return null;
+  const step = PHASE_STEPS.find((s) => s.id === show.phase);
+  return (
+    <div key={show.key} className={`atlas-stinger is-${show.phase.toLowerCase()}`} aria-hidden>
+      <div className="atlas-stinger-band">
+        <span>PHASE {PHASE_NO[show.phase]}</span>
+        <b>{PHASE_ICON[show.phase]} {step?.label}</b>
+        <em>{round}라운드{fever ? ' · 피버' : ''}</em>
+      </div>
     </div>
   );
 };

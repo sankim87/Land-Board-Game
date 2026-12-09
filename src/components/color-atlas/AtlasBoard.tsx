@@ -41,6 +41,16 @@ export interface AtlasBoardProps {
   className?: string;
   /** 3D(떠 있는 섬) 보기로 바꾸는 버튼 동작. 없으면 버튼을 숨긴다. */
   onSwitchTo3D?: () => void;
+  /** 좌표 라벨(D3, D4…) 켜기/끄기 버튼. 없으면 버튼을 숨긴다. */
+  onToggleLabels?: () => void;
+  /** 공개 외교 표적 핀 (전광판·학생 공통) */
+  pings?: BoardPing[];
+}
+
+export interface BoardPing {
+  tileKey: string;
+  color: string;
+  text: string;
 }
 
 const SIZE = 50;
@@ -82,10 +92,12 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
   anchorKeys = [],
   onTileClick,
   compact = false,
-  showLabels = true,
+  showLabels = false,
   initialRotation = 0,
   className,
   onSwitchTo3D,
+  onToggleLabels,
+  pings = [],
 }) => {
   const baseZoom = compact ? 1.08 : 1;
   const [cam, setCam] = useState<Camera>({ zoom: baseZoom, panX: 0, panY: 0, rot: initialRotation });
@@ -100,6 +112,11 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
   const captured = useMemo(() => new Set(capturedKeys), [capturedKeys]);
   const flipped = useMemo(() => new Set(flippedKeys), [flippedKeys]);
   const anchors = useMemo(() => new Set(anchorKeys), [anchorKeys]);
+  const pingByTile = useMemo(() => {
+    const m = new Map<string, BoardPing[]>();
+    for (const p of pings) m.set(p.tileKey, [...(m.get(p.tileKey) ?? []), p]);
+    return m;
+  }, [pings]);
 
   const bounds = useMemo(() => {
     if (!tiles.length) return { minX: -200, minY: -200, w: 400, h: 400 };
@@ -349,6 +366,12 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
                         <image onError={svgFallback} href={mk.kind === 'CAPTURE' ? emblemAsset(mk.teamId) : atlasAsset(mk.kind === 'SHIELD' ? 'action-shield' : 'action-ink-trap')} x={-13} y={-13} width={26} height={26} filter="url(#atlas-soft)" />
                       </g>
                     ))}
+                    {(pingByTile.get(t.key) ?? []).slice(0, 2).map((pg, i) => (
+                      <g key={`ping-${i}`} transform={`translate(${i * 22} ${-SIZE * 1.02})`} style={{ pointerEvents: 'none' }} className="atlas-ping">
+                        <circle r={17} fill="#1E293B" stroke={pg.color} strokeWidth={5} />
+                        <text textAnchor="middle" y={7} fontSize={19}>🎯</text>
+                      </g>
+                    ))}
                     {showLabels && (
                       <g transform={`translate(0 ${SIZE * 0.6})`} style={{ pointerEvents: 'none' }}>
                         <rect x={-19} y={-11} width={38} height={21} rx={10} fill="#fff" opacity=".92" />
@@ -374,6 +397,11 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
         <button type="button" onClick={reset} aria-label="처음 보기로 맞춤">
           맞춤
         </button>
+        {onToggleLabels && (
+          <button type="button" className={`atlas-cam-coord ${showLabels ? 'is-on' : ''}`} onClick={onToggleLabels} aria-pressed={showLabels} aria-label={`좌표 ${showLabels ? '끄기' : '켜기'}`}>
+            좌표 {showLabels ? 'ON' : 'OFF'}
+          </button>
+        )}
         {onSwitchTo3D && (
           <>
             <span className="atlas-cam-sep" />

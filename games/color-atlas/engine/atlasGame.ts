@@ -40,6 +40,78 @@ export const WRONG_COOLDOWN_MS = 3000;
 export const MAX_ROUNDS = 5;
 export const MIN_PLAYERS = 1;
 
+// ---------------------------------------------------------------------------
+// 이슈 #1 시스템 보강 (2026-12-09): 보급 드론 · 팀 SOS · 비밀 미션 · 현상금 · 언더독 상자 · 공개 외교
+// ---------------------------------------------------------------------------
+/** 보급 드론: 20초 기다리면 물감 +15. 라운드당 2번까지. 드론이 나가 있는 동안은 퀴즈를 고를 수 없다. */
+export const DRONE_MS = 20_000;
+export const DRONE_REWARD = 15;
+export const DRONE_MAX_PER_ROUND = 2;
+/** 현상금: 직전 라운드 단독 1등 팀의 땅을 빼앗으면 팀 누적 점수 +15 (황금 수도는 +30). */
+export const BOUNTY_TILE = 15;
+export const BOUNTY_CAPITAL = 30;
+/** 공개 외교 배지는 3라운드부터. 팀당 라운드 1번. */
+export const DIPLOMACY_FROM_ROUND = 3;
+/** 언더독 상자: 3·4라운드 시작 때 하위 2팀에 역전 카드 1장 (마지막 라운드는 주지 않음). */
+export const UNDERDOG_FROM_ROUND = 3;
+
+export type CardKind = 'EXPRESS' | 'BOMB';
+export type MissionId = 'LAND2' | 'COOP2' | 'QUIZ6' | 'TACTIC1' | 'BOUNTY1' | 'FINISHER1';
+
+export const MISSIONS: Record<MissionId, { title: string; text: string; reward: number }> = {
+  LAND2: { title: '개척자', text: '초원이나 랜드마크를 직접 2번 점령하기', reward: 30 },
+  COOP2: { title: '단짝 출격', text: '팀원과 같은 칸에 2번 함께 출격하기', reward: 30 },
+  QUIZ6: { title: '지식 수집가', text: '퀴즈 6개 맞히기 또는 보급 드론 2번 보내기', reward: 30 },
+  TACTIC1: { title: '숨은 설계자', text: '내 방어 코팅이나 먹물 함정을 1번 발동시키기', reward: 30 },
+  BOUNTY1: { title: '현상금 사냥꾼', text: '1등 팀의 땅을 1번 빼앗기', reward: 40 },
+  FINISHER1: { title: '마무리 한 칸', text: '포위나 랜드마크 노선을 완성하는 마지막 칸 칠하기', reward: 40 },
+};
+export const MISSION_ORDER: MissionId[] = ['LAND2', 'COOP2', 'QUIZ6', 'TACTIC1', 'BOUNTY1', 'FINISHER1'];
+
+export interface PlayerStats {
+  captures: number;
+  landCaptures: number;
+  reversals: number;
+  coop: number;
+  drones: number;
+  trapHits: number;
+  shieldBlocks: number;
+  bountyTakes: number;
+  anchors: number;
+  lightningWins: number;
+  diplomacy: number;
+}
+const emptyStats = (): PlayerStats => ({
+  captures: 0,
+  landCaptures: 0,
+  reversals: 0,
+  coop: 0,
+  drones: 0,
+  trapHits: 0,
+  shieldBlocks: 0,
+  bountyTakes: 0,
+  anchors: 0,
+  lightningWins: 0,
+  diplomacy: 0,
+});
+
+export type DiplomacySignal =
+  | { kind: 'TARGET'; tileKey: string; byName: string }
+  | { kind: 'PEACE'; teamId: TeamId; byName: string };
+
+export interface RoundReceipt {
+  round: number;
+  action: DeployAction | null;
+  tileLabel: string | null;
+  ok: boolean;
+  headline: string;
+  detail: string;
+  paintSpent: number;
+  paintLeft: number;
+  carryNext: number;
+  card: CardKind | null;
+}
+
 export interface AtlasTile {
   key: string;
   q: number;
@@ -48,8 +120,8 @@ export interface AtlasTile {
   terrain: string;
   ownerTeamId: TeamId | null;
   isBase: boolean;
-  shield: { teamId: TeamId; expiresAfterRound: number } | null;
-  inkTrap: { teamId: TeamId; expiresAfterRound: number } | null;
+  shield: { teamId: TeamId; expiresAfterRound: number; placedBy?: string } | null;
+  inkTrap: { teamId: TeamId; expiresAfterRound: number; placedBy?: string } | null;
   firstCaptured: boolean;
 }
 
@@ -69,6 +141,8 @@ export interface PlayerDeployment {
   gateQuestionId: string | null;
   gateCorrect: boolean | null;
   updatedAt: number;
+  /** 언더독 역전 카드 사용 (점령 출격에만). */
+  card?: CardKind | null;
 }
 
 export interface AtlasPlayer {
@@ -93,12 +167,21 @@ export interface AtlasPlayer {
   /** 라운드 안 관문 퀴즈 결과 (타일별 1회). 출격을 취소해도 남아 재시도를 막는다. */
   gateResults: Record<string, { questionId: string | null; correct: boolean | null }>;
   botNextAt: number;
+  // ----- 시스템 보강 (옛 저장본에는 없을 수 있다 → normalize()가 채운다)
+  droneUntil: number | null;
+  dronesThisRound: number;
+  sosRound: number;
+  sosHidden: { questionId: string; hidden: string[] } | null;
+  mission: { id: MissionId; done: boolean; doneRound: number | null } | null;
+  stats: PlayerStats;
+  receipt: RoundReceipt | null;
 }
 
 export interface TeamScore {
   tilePoints: number;
   routeBonus: number;
   encircleBonus: number;
+  bountyBonus: number;
   total: number;
   tiles: number;
 }
@@ -111,6 +194,8 @@ export interface RevealSummary {
   flippedKeys: string[];
   anchorKeys: string[];
   routeGains: Record<TeamId, number>;
+  bountyGains?: Record<TeamId, number>;
+  missionsCompleted?: number;
 }
 
 export interface AtlasState {
@@ -135,6 +220,12 @@ export interface AtlasState {
   lastReveal: RevealSummary | null;
   log: Array<{ at: number; round: number; text: string }>;
   seq: number;
+  // ----- 시스템 보강 (옛 저장본에는 없을 수 있다 → normalize()가 채운다)
+  bountyTotals: Record<TeamId, number>;
+  teamCards: Record<TeamId, number>;
+  diplomacy: Record<TeamId, DiplomacySignal | null>;
+  lastCrate: { round: number; teamIds: TeamId[] } | null;
+  sosPings: Record<TeamId, { name: string; at: number } | null>;
 }
 
 // ---------------------------------------------------------------------------
@@ -173,7 +264,17 @@ export interface AtlasPublicView {
     rank: number;
     members: Array<{ id: string; name: string; connected: boolean; isBot: boolean }>;
     readyCount: number;
+    /** 남은 언더독 역전 카드 수 (공개 정보) */
+    cards: number;
+    /** 이 팀에서 비밀 미션을 달성한 학생 수 (누가 무엇을 했는지는 숨긴다) */
+    missionsDone: number;
+    diplomacy: DiplomacySignal | null;
   }>;
+  /** 현상금이 걸린 팀 (직전 라운드 단독 1등). 블라인드 구간에는 null. */
+  bountyTeamId: TeamId | null;
+  bountyActive: boolean;
+  diplomacyOpen: boolean;
+  lastCrate: { round: number; teamIds: TeamId[] } | null;
   lastReveal: RevealSummary | null;
   log: Array<{ round: number; text: string }>;
   feverRound: boolean;
@@ -183,11 +284,24 @@ export interface AtlasPublicView {
   seq: number;
 }
 
+export interface ClassAward {
+  id: 'reversal' | 'trap' | 'quiz' | 'partner' | 'diplomat' | 'guardian';
+  title: string;
+  icon: string;
+  name: string;
+  teamId: TeamId;
+  value: string;
+}
+
 export interface AtlasAwards {
   winnerTeamId: TeamId | null;
   mvp: { name: string; teamId: TeamId; correct: number } | null;
   topEarner: { name: string; teamId: TeamId; earned: number } | null;
   hardestQuestions: Array<{ question: string; answer: string; wrongRate: number; attempts: number }>;
+  /** 개인 종합 MVP TOP 3: 기여 점수 + 비밀 미션 + 팀 순위 가산점(1위 +30 / 2위 +20 / 3위 +10) */
+  mvpTop3: Array<{ name: string; teamId: TeamId; score: number; mission: boolean }>;
+  /** 학급 명장면 어워드 6종 (해당 기록이 0이면 빠진다) */
+  classAwards: ClassAward[];
 }
 
 export interface AtlasPrivateView {
@@ -210,15 +324,30 @@ export interface AtlasPrivateView {
   lightningQuestion: AskedQuestion | null;
   lightningAnswered: boolean;
   minInvest: Record<string, number>;
+  /** 급행 점프 카드로 갈 수 있는 칸 (2칸 거리 포함) */
+  expressTargets: string[];
+  teamCards: number;
+  /** 다른 팀원이 이미 이번 출격에 카드를 쓰기로 했는지 */
+  cardReservedBy: string | null;
+  drone: { flying: boolean; usedThisRound: number; max: number };
+  sos: { usedThisRound: boolean; teamPing: { name: string; at: number } | null };
+  mission: { id: MissionId; title: string; text: string; reward: number; done: boolean; progress: string } | null;
+  diplomacy: { open: boolean; mine: DiplomacySignal | null };
+  receipt: RoundReceipt | null;
+  stats: PlayerStats;
 }
 
 export type AtlasAction =
   | { type: 'quiz:pick'; difficulty: DifficultyLevel }
   | { type: 'quiz:answer'; questionId: string; answer: string }
-  | { type: 'deploy:set'; tileKey: string; action: DeployAction; paint: number }
+  | { type: 'deploy:set'; tileKey: string; action: DeployAction; paint: number; card?: CardKind | null }
   | { type: 'deploy:gate'; answer: string }
   | { type: 'deploy:clear' }
-  | { type: 'lightning:answer'; answer: string };
+  | { type: 'lightning:answer'; answer: string }
+  | { type: 'drone:send' }
+  | { type: 'quiz:sos' }
+  | { type: 'diplo:set'; kind: 'TARGET'; tileKey: string }
+  | { type: 'diplo:set'; kind: 'PEACE'; teamId: TeamId };
 
 export type ActionResult = { ok: true; notice?: string } | { ok: false; error: string };
 
@@ -265,6 +394,91 @@ function recordAttempt(s: AtlasState, qid: string, correct: boolean) {
   if (!correct) m.wrong += 1;
 }
 
+/** 옛 저장본(시스템 보강 전)을 불러와도 새 필드가 비어 있지 않게 채운다. 여러 번 불러도 안전하다. */
+export function normalize(s: AtlasState): AtlasState {
+  s.bountyTotals ??= {};
+  s.teamCards ??= {};
+  s.diplomacy ??= {};
+  s.lastCrate ??= null;
+  s.sosPings ??= {};
+  for (const p of Object.values(s.players)) {
+    p.droneUntil ??= null;
+    p.dronesThisRound ??= 0;
+    p.sosRound ??= 0;
+    p.sosHidden ??= null;
+    p.mission ??= null;
+    p.stats = { ...emptyStats(), ...(p.stats ?? {}) };
+    p.receipt ??= null;
+  }
+  return s;
+}
+
+/** 직전 라운드 단독 1등 팀 (현상금 대상). 1라운드이거나 1등이 여럿이면 null. */
+export function bountyTarget(s: AtlasState): TeamId | null {
+  if (s.round < 2) return null;
+  const firsts = Object.entries(s.prevRanks).filter(([, r]) => r === 1).map(([id]) => id);
+  return firsts.length === 1 ? firsts[0] : null;
+}
+
+function missionProgress(p: AtlasPlayer): { done: boolean; progress: string } {
+  const st = p.stats;
+  switch (p.mission?.id) {
+    case 'LAND2':
+      return { done: st.landCaptures >= 2, progress: `${Math.min(2, st.landCaptures)} / 2칸` };
+    case 'COOP2':
+      return { done: st.coop >= 2, progress: `${Math.min(2, st.coop)} / 2번` };
+    case 'QUIZ6':
+      return { done: p.correct >= 6 || st.drones >= 2, progress: `정답 ${Math.min(6, p.correct)}/6 · 드론 ${Math.min(2, st.drones)}/2` };
+    case 'TACTIC1':
+      return { done: st.trapHits + st.shieldBlocks >= 1, progress: `${Math.min(1, st.trapHits + st.shieldBlocks)} / 1번` };
+    case 'BOUNTY1':
+      return { done: st.bountyTakes >= 1, progress: `${Math.min(1, st.bountyTakes)} / 1칸` };
+    case 'FINISHER1':
+      return { done: st.anchors >= 1, progress: `${Math.min(1, st.anchors)} / 1번` };
+    default:
+      return { done: false, progress: '' };
+  }
+}
+
+/** 미션 달성 여부를 다시 확인한다. 새로 달성한 학생 수를 돌려준다. */
+function checkMissions(s: AtlasState, now: number): number {
+  let n = 0;
+  for (const p of Object.values(s.players)) {
+    if (!p.mission || p.mission.done) continue;
+    if (missionProgress(p).done) {
+      p.mission.done = true;
+      p.mission.doneRound = s.round;
+      n += 1;
+      pushLog(s, now, `${teamName(s, p.teamId)}에서 비밀 미션 달성! (+${MISSIONS[p.mission.id].reward} 개인 점수)`);
+    }
+  }
+  return n;
+}
+
+/** 물감 폭탄이 함께 칠하는 이웃 2칸: 우리 땅·본부·첫 관문 칸을 빼고 점수가 높은 순, 같으면 좌표 순. */
+export function bombSplashKeys(s: AtlasState, tileKey: string, teamId: TeamId): string[] {
+  const t = s.tiles[tileKey];
+  if (!t) return [];
+  return getNeighbors(t.q, t.r)
+    .map((n: { key: string }) => s.tiles[n.key])
+    .filter((x: AtlasTile | undefined): x is AtlasTile => {
+      if (!x || x.isBase || x.ownerTeamId === teamId) return false;
+      if ((x.terrain === 'CAPITAL' || x.terrain === 'CRYSTAL') && !x.firstCaptured) return false;
+      return true;
+    })
+    .sort((a: AtlasTile, b: AtlasTile) => {
+      const pa = (TERRAIN_META as any)[a.terrain]?.points ?? 10;
+      const pb = (TERRAIN_META as any)[b.terrain]?.points ?? 10;
+      return pb - pa || a.key.localeCompare(b.key);
+    })
+    .slice(0, 2)
+    .map((x: AtlasTile) => x.key);
+}
+
+function cardReservedBy(s: AtlasState, teamId: TeamId, exceptId: string): AtlasPlayer | null {
+  return playersOf(s, teamId).find((m) => m.id !== exceptId && m.deployment?.card) ?? null;
+}
+
 function setPhase(s: AtlasState, phase: AtlasPhase, now: number) {
   s.phase = phase;
   s.pausedRemainingMs = null;
@@ -298,6 +512,11 @@ export function createAtlasGame(questions: CsvQuestion[], opts: { maxRounds?: nu
     lastReveal: null,
     log: [],
     seq: 0,
+    bountyTotals: {},
+    teamCards: {},
+    diplomacy: {},
+    lastCrate: null,
+    sosPings: {},
   };
 }
 
@@ -335,6 +554,13 @@ export function addPlayer(s: AtlasState, id: string, name: string, opts: { isBot
     seenQuestionIds: [],
     gateResults: {},
     botNextAt: 0,
+    droneUntil: null,
+    dronesThisRound: 0,
+    sosRound: 0,
+    sosHidden: null,
+    mission: null,
+    stats: emptyStats(),
+    receipt: null,
   };
   s.players[id] = p;
   if (s.phase !== 'LOBBY') {
@@ -342,6 +568,7 @@ export function addPlayer(s: AtlasState, id: string, name: string, opts: { isBot
     const counts = s.teams.map((t) => ({ id: t.id, n: playersOf(s, t.id).length }));
     counts.sort((a, b) => a.n - b.n);
     p.teamId = counts[0]?.id ?? '';
+    p.mission = { id: MISSION_ORDER[Object.keys(s.players).length % MISSION_ORDER.length], done: false, doneRound: null };
   }
   s.seq += 1;
   return p;
@@ -380,6 +607,16 @@ export function startGame(s: AtlasState, now: number, rng: () => number = Math.r
     s.encircleTotals[t.id] = 0;
     s.crystalOffsets[t.id] = 0;
     s.prevRanks[t.id] = 0;
+    s.bountyTotals[t.id] = 0;
+    s.teamCards[t.id] = 0;
+    s.diplomacy[t.id] = null;
+    s.sosPings[t.id] = null;
+    // 비밀 미션: 팀 안에서 서로 다른 미션이 나오도록 섞은 순서로 1장씩
+    const order = MISSION_ORDER.slice().sort(() => rng() - 0.5);
+    playersOf(s, t.id).forEach((m, i) => {
+      m.mission = { id: order[i % order.length], done: false, doneRound: null };
+      m.stats = emptyStats();
+    });
   }
   s.round = 1;
   recomputeScores(s);
@@ -417,6 +654,7 @@ export function applyAction(
   now: number,
   rng: () => number = Math.random,
 ): ActionResult {
+  normalize(s);
   const p = s.players[playerId];
   if (!p) return { ok: false, error: '참가자 정보를 찾지 못했어요. 다시 입장해 주세요.' };
   if (s.pausedRemainingMs !== null) return { ok: false, error: '선생님이 잠시 멈췄어요.' };
@@ -429,6 +667,7 @@ export function applyAction(
     case 'quiz:pick': {
       if (s.phase !== 'CHARGE') return { ok: false, error: '지금은 퀴즈 충전 시간이 아니에요.' };
       if (now < p.cooldownUntil) return { ok: false, error: '오답 대기 중이에요. 잠시 후 다시 골라 주세요.' };
+      if (p.droneUntil !== null) return { ok: false, error: '보급 드론이 돌아오는 중이에요.' };
       if (!['easy', 'medium', 'hard'].includes(action.difficulty)) return { ok: false, error: '난이도를 다시 골라 주세요.' };
       const q = pickQuestion(s, p, action.difficulty, rng);
       if (!q) return { ok: false, error: '문제가 없어요. 선생님께 알려 주세요.' };
@@ -461,6 +700,8 @@ export function applyAction(
       p.lastResult = { correct, gained, answer: q.answer, explanation: q.explanation, at: now };
       p.currentQuestionId = null;
       p.currentDifficulty = null;
+      p.sosHidden = null;
+      checkMissions(s, now);
       s.seq += 1;
       return { ok: true, notice: correct ? `정답! 물감 +${gained}` : `오답이에요. 정답: ${q.answer}` };
     }
@@ -469,7 +710,16 @@ export function applyAction(
       const tile = s.tiles[action.tileKey];
       if (!tile) return { ok: false, error: '없는 타일이에요.' };
       if (!['CAPTURE', 'SHIELD', 'INK_TRAP'].includes(action.action)) return { ok: false, error: '행동을 다시 골라 주세요.' };
-      const legal = legalTargets(s, p.teamId)[action.action];
+      const card: CardKind | null = action.action === 'CAPTURE' && (action.card === 'EXPRESS' || action.card === 'BOMB') ? action.card : null;
+      if (card) {
+        if ((s.teamCards[p.teamId] ?? 0) < 1) return { ok: false, error: '우리 팀에 역전 카드가 없어요.' };
+        const other = cardReservedBy(s, p.teamId, p.id);
+        if (other) return { ok: false, error: `${other.name} 님이 이미 카드를 쓰기로 했어요.` };
+      }
+      const legal =
+        card === 'EXPRESS'
+          ? ([...getLegalCaptureTargets(tileMap(s), p.teamId, true)] as string[])
+          : legalTargets(s, p.teamId)[action.action];
       if (!legal.includes(tile.key)) return { ok: false, error: `${tile.label}에는 이 행동을 할 수 없어요.` };
       // 이슈 #8 R-1: 물감은 0 이상 보유량 이하 정수
       const cost = action.action === 'SHIELD' ? SHIELD_COST : action.action === 'INK_TRAP' ? INK_TRAP_COST : action.paint;
@@ -497,9 +747,12 @@ export function applyAction(
           p.gateResults[tile.key] = { questionId: gateQuestionId, correct: null };
         }
       }
-      p.deployment = { tileKey: tile.key, action: action.action, paint: cost, gateQuestionId, gateCorrect, updatedAt: now };
+      p.deployment = { tileKey: tile.key, action: action.action, paint: cost, gateQuestionId, gateCorrect, updatedAt: now, card };
       s.seq += 1;
-      return { ok: true, notice: needsGate && gateCorrect === null ? '관문 퀴즈를 풀어야 출격이 확정돼요.' : `${tile.label} 출격 등록` };
+      return {
+        ok: true,
+        notice: needsGate && gateCorrect === null ? '관문 퀴즈를 풀어야 출격이 확정돼요.' : `${tile.label} 출격 등록${card ? (card === 'EXPRESS' ? ' · 급행 점프' : ' · 물감 폭탄') : ''}`,
+      };
     }
     case 'deploy:gate': {
       if (s.phase !== 'DEPLOY') return { ok: false, error: '지금은 출격 시간이 아니에요.' };
@@ -536,8 +789,91 @@ export function applyAction(
       s.seq += 1;
       return { ok: true, notice: correct ? '번개 정답! 전투력 +20' : `오답 · 정답: ${q.answer}` };
     }
+    case 'drone:send': {
+      if (s.phase !== 'CHARGE') return { ok: false, error: '보급 드론은 퀴즈 충전 시간에만 보낼 수 있어요.' };
+      if (p.droneUntil !== null) return { ok: false, error: '드론이 이미 날고 있어요.' };
+      if (p.currentQuestionId) return { ok: false, error: '지금 푸는 문제를 먼저 끝내 주세요.' };
+      if (p.dronesThisRound >= DRONE_MAX_PER_ROUND) return { ok: false, error: `드론은 라운드당 ${DRONE_MAX_PER_ROUND}번까지예요.` };
+      if (s.phaseEndsAt !== null && s.phaseEndsAt - now < DRONE_MS) return { ok: false, error: '남은 시간이 20초보다 짧아요.' };
+      p.droneUntil = now + DRONE_MS;
+      p.dronesThisRound += 1;
+      s.seq += 1;
+      return { ok: true, notice: '보급 드론 출발! 20초 뒤 물감 +15' };
+    }
+    case 'quiz:sos': {
+      if (s.phase !== 'CHARGE') return { ok: false, error: '팀 SOS는 퀴즈 충전 시간에만 쓸 수 있어요.' };
+      if (p.sosRound === s.round) return { ok: false, error: '팀 SOS는 라운드당 1번이에요.' };
+      const q = findQ(s, p.currentQuestionId);
+      if (!q) return { ok: false, error: '문제를 먼저 골라 주세요.' };
+      const wrong = (q.choices ?? []).filter((c) => !gradeAnswer(q, c));
+      if ((q.choices?.length ?? 0) < 3 || wrong.length < 2) return { ok: false, error: '보기가 있는 문제에서만 쓸 수 있어요.' };
+      const hidden = wrong.slice().sort(() => rng() - 0.5).slice(0, 2);
+      p.sosRound = s.round;
+      p.sosHidden = { questionId: q.id, hidden };
+      s.sosPings[p.teamId] = { name: p.name, at: now };
+      s.seq += 1;
+      return { ok: true, notice: '팀 SOS! 오답 보기 2개를 지웠어요.' };
+    }
+    case 'diplo:set': {
+      if (s.phase !== 'DEPLOY') return { ok: false, error: '외교 배지는 비밀 출격 시간에만 띄울 수 있어요.' };
+      if (s.round < DIPLOMACY_FROM_ROUND) return { ok: false, error: `외교 배지는 ${DIPLOMACY_FROM_ROUND}라운드부터 열려요.` };
+      if (s.diplomacy[p.teamId]) return { ok: false, error: '이번 라운드 우리 팀 외교 배지는 이미 떴어요.' };
+      let sig: DiplomacySignal;
+      if (action.kind === 'TARGET') {
+        const t = s.tiles[action.tileKey];
+        if (!t || t.isBase) return { ok: false, error: '표적으로 고를 수 없는 칸이에요.' };
+        sig = { kind: 'TARGET', tileKey: t.key, byName: p.name };
+      } else {
+        if (!s.teams.some((t) => t.id === action.teamId) || action.teamId === p.teamId) return { ok: false, error: '불가침을 약속할 팀을 다시 골라 주세요.' };
+        sig = { kind: 'PEACE', teamId: action.teamId, byName: p.name };
+      }
+      s.diplomacy[p.teamId] = sig;
+      p.stats.diplomacy += 1;
+      pushLog(
+        s,
+        now,
+        sig.kind === 'TARGET'
+          ? `${teamName(s, p.teamId)} 외교 배지: 🎯 ${s.tiles[sig.tileKey].label} 표적 지정`
+          : `${teamName(s, p.teamId)} 외교 배지: 🤝 ${teamName(s, sig.teamId)}와 이번 라운드 불가침`,
+      );
+      s.seq += 1;
+      return { ok: true, notice: '외교 배지를 전광판에 띄웠어요.' };
+    }
     default:
       return { ok: false, error: '알 수 없는 행동이에요.' };
+  }
+}
+
+/** 언더독 상자: 3·4라운드 시작 때 하위 2팀에 역전 카드 1장씩. */
+function grantUnderdogCrates(s: AtlasState, now: number) {
+  if (s.round < UNDERDOG_FROM_ROUND || s.round >= s.maxRounds || s.teams.length < 3) {
+    s.lastCrate = null;
+    return;
+  }
+  const order = s.teams
+    .map((t, i) => ({ id: t.id, total: s.scores[t.id]?.total ?? 0, i }))
+    .sort((a, b) => a.total - b.total || b.i - a.i);
+  const picked = order.slice(0, 2).map((x) => x.id);
+  for (const id of picked) s.teamCards[id] = (s.teamCards[id] ?? 0) + 1;
+  s.lastCrate = { round: s.round, teamIds: picked };
+  pushLog(s, now, `언더독 상자! ${picked.map((id) => teamName(s, id)).join('·')}에 역전 카드 1장 (급행 점프 또는 물감 폭탄)`);
+}
+
+function landDrones(s: AtlasState, now: number, force: boolean) {
+  let changed = false;
+  for (const p of Object.values(s.players)) {
+    if (p.droneUntil === null) continue;
+    if (!force && now < p.droneUntil) continue;
+    p.droneUntil = null;
+    p.paint += DRONE_REWARD;
+    p.paintEarned += DRONE_REWARD;
+    p.stats.drones += 1;
+    p.lastResult = { correct: true, gained: DRONE_REWARD, answer: '보급 드론 도착', at: now };
+    changed = true;
+  }
+  if (changed) {
+    checkMissions(s, now);
+    s.seq += 1;
   }
 }
 
@@ -580,18 +916,30 @@ function beginRound(s: AtlasState, now: number) {
     p.currentQuestionId = null;
     p.lastResult = null;
     p.streak = 0;
+    p.dronesThisRound = 0;
+    p.droneUntil = null;
+    p.sosHidden = null;
   }
+  for (const t of s.teams) {
+    s.diplomacy[t.id] = null;
+    s.sosPings[t.id] = null;
+  }
+  grantUnderdogCrates(s, now);
   setPhase(s, 'CHARGE', now);
 }
 
 export function advancePhase(s: AtlasState, now: number, rng: () => number = Math.random): ActionResult {
+  normalize(s);
   switch (s.phase) {
     case 'LOBBY':
       return startGame(s, now, rng);
     case 'CHARGE':
+      // 교사가 일찍 넘겨도 날고 있던 드론은 보급을 마친다.
+      landDrones(s, now, true);
       for (const p of Object.values(s.players)) {
         p.currentQuestionId = null;
         p.currentDifficulty = null;
+        p.sosHidden = null;
       }
       setPhase(s, 'DEPLOY', now);
       break;
@@ -653,7 +1001,9 @@ export function addSeconds(s: AtlasState, sec: number, now: number) {
 
 /** 호스트가 주기적으로 부른다. 시간이 끝난 단계를 넘기고 봇을 움직인다. 바뀌면 true. */
 export function tick(s: AtlasState, now: number, rng: () => number = Math.random): boolean {
+  normalize(s);
   const before = s.seq;
+  if (s.phase === 'CHARGE' && s.pausedRemainingMs === null) landDrones(s, now, false);
   runBots(s, now, rng);
   if (s.phaseEndsAt !== null && now >= s.phaseEndsAt) advancePhase(s, now, rng);
   return s.seq !== before;
@@ -667,9 +1017,21 @@ function teamName(s: AtlasState, id: TeamId | null | undefined) {
 }
 
 export function resolveRound(s: AtlasState, now: number) {
+  normalize(s);
   const tiles = tileMap(s);
   const lines: string[] = [];
   const players = Object.values(s.players);
+  const bountyTeam = bountyTarget(s);
+  const ownerBefore = new Map([...tiles.values()].map((t) => [t.key, t.ownerTeamId]));
+  const routeBefore = new Map(s.teams.map((t) => [t.id, calculateLandmarkRouteBonus(tiles, t.id, false).totalBonus]));
+  const paintBefore = new Map(players.map((p) => [p.id, p.paint]));
+  // 방어 코팅·먹물 함정을 놓은 학생 (발동 기록용). 이번 라운드 설치분은 아래에서 채운다.
+  const placers = new Map<string, { shield?: string; trap?: string }>();
+  for (const t of tiles.values()) {
+    if (t.shield?.placedBy) placers.set(t.key, { ...(placers.get(t.key) ?? {}), shield: t.shield.placedBy });
+    if (t.inkTrap?.placedBy) placers.set(t.key, { ...(placers.get(t.key) ?? {}), trap: t.inkTrap.placedBy });
+  }
+  const placedOk = new Set<string>();
 
   // 1) 방어 코팅·먹물 함정 설치 (비용은 설치 성공 시에만 차감, 같은 타일 중복 구매는 1회만)
   for (const p of players) {
@@ -682,28 +1044,62 @@ export function resolveRound(s: AtlasState, now: number) {
     const res = placeTacticalDefense(tile, d.action, p.teamId, s.round, adj);
     if (res.ok) {
       p.paint = Math.max(0, p.paint - (res.cost ?? 0));
-      if (d.action === 'SHIELD') lines.push(`${teamName(s, p.teamId)} · ${tile.label} 방어 코팅`);
+      placedOk.add(p.id);
+      if (d.action === 'SHIELD') {
+        tile.shield!.placedBy = p.id;
+        placers.set(tile.key, { ...(placers.get(tile.key) ?? {}), shield: p.id });
+        lines.push(`${teamName(s, p.teamId)} · ${tile.label} 방어 코팅`);
+      } else {
+        tile.inkTrap!.placedBy = p.id;
+        placers.set(tile.key, { ...(placers.get(tile.key) ?? {}), trap: p.id });
+      }
     }
   }
 
   // 2) 점령 출격 → 엔진 판정 (투자 물감은 출격 시 소모)
-  const deployments = players
-    .filter((p) => p.deployment?.action === 'CAPTURE')
-    .map((p) => {
-      const d = p.deployment!;
-      const paint = Math.min(d.paint, p.paint);
-      p.paint -= paint;
-      return {
-        tileKey: d.tileKey,
-        teamId: p.teamId,
-        playerId: p.id,
-        investedPaint: paint,
-        memberCount: 1,
-        lightningQuizCorrect: p.lightningCorrect === true,
-        gateQuizCorrect: d.gateCorrect === true,
-      };
-    });
-  const before = new Map([...tiles.values()].map((t) => [t.key, t.ownerTeamId]));
+  //    역전 카드: 급행 점프는 합법 칸 검사에서 이미 처리했다. 물감 폭탄은 이웃 2칸에 같은 전투력으로 함께 출격한다.
+  const usedCards: Array<{ teamId: TeamId; kind: CardKind; player: AtlasPlayer }> = [];
+  const splashOf = new Map<string, string[]>(); // playerId -> 폭탄 이웃 칸
+  const deployments: any[] = [];
+  for (const p of players) {
+    const d = p.deployment;
+    if (!d || d.action !== 'CAPTURE') continue;
+    const paint = Math.min(d.paint, p.paint);
+    p.paint -= paint;
+    const base = {
+      teamId: p.teamId,
+      playerId: p.id,
+      investedPaint: paint,
+      memberCount: 1,
+      lightningQuizCorrect: p.lightningCorrect === true,
+    };
+    deployments.push({ ...base, tileKey: d.tileKey, gateQuizCorrect: d.gateCorrect === true });
+    if (d.card && (s.teamCards[p.teamId] ?? 0) > 0 && !usedCards.some((c) => c.teamId === p.teamId)) {
+      s.teamCards[p.teamId] -= 1;
+      usedCards.push({ teamId: p.teamId, kind: d.card, player: p });
+      if (d.card === 'BOMB') {
+        const extra = bombSplashKeys(s, d.tileKey, p.teamId);
+        splashOf.set(p.id, extra);
+        for (const k of extra) deployments.push({ ...base, tileKey: k, lightningQuizCorrect: false, gateQuizCorrect: false });
+      }
+    }
+  }
+  for (const c of usedCards) {
+    lines.push(`${teamName(s, c.teamId)} 역전 카드: ${c.kind === 'EXPRESS' ? '⚡ 급행 점프' : '🌈 물감 폭탄'}`);
+  }
+  // 협동 출격 기록 (같은 칸·같은 팀 2명 이상)
+  const byTileTeam = new Map<string, string[]>();
+  for (const d of deployments) {
+    const k = `${d.tileKey}|${d.teamId}`;
+    if (!byTileTeam.has(k)) byTileTeam.set(k, []);
+    const arr = byTileTeam.get(k)!;
+    if (!arr.includes(d.playerId)) arr.push(d.playerId);
+  }
+  for (const ids of byTileTeam.values()) {
+    if (ids.length >= 2) for (const id of ids) s.players[id].stats.coop += 1;
+  }
+  const contributors = (tileKey: string, teamId: TeamId) => byTileTeam.get(`${tileKey}|${teamId}`) ?? [];
+
   const prevRanks = new Map(Object.entries(s.prevRanks));
   const { events } = resolvePhase3Round({
     tiles,
@@ -717,12 +1113,31 @@ export function resolveRound(s: AtlasState, now: number) {
   const capturedKeys: string[] = [];
   const flippedKeys: string[] = [];
   const anchorKeys: string[] = [];
+  const tileOutcome = new Map<string, any>(); // tileKey -> 판정 이벤트 (영수증용)
   for (const e of events) {
+    if (e.tileKey && e.type !== 'ENCIRCLEMENT') {
+      // 같은 칸에 이벤트가 여럿이면(최소량 미달 + 충돌 등) 팀별로 남긴다
+      const arr = tileOutcome.get(e.tileKey) ?? [];
+      arr.push(e);
+      tileOutcome.set(e.tileKey, arr);
+    }
     switch (e.type) {
       case 'SOLO_CAPTURE':
       case 'CONFLICT_RESOLVED': {
-        const changed = e.winnerTeamId && before.get(e.tileKey) !== e.winnerTeamId;
-        if (changed) capturedKeys.push(e.tileKey);
+        const changed = e.winnerTeamId && ownerBefore.get(e.tileKey) !== e.winnerTeamId;
+        if (changed) {
+          capturedKeys.push(e.tileKey);
+          const tile = tiles.get(e.tileKey)!;
+          const prevOwner = ownerBefore.get(e.tileKey);
+          for (const id of contributors(e.tileKey, e.winnerTeamId)) {
+            const st = s.players[id].stats;
+            st.captures += 1;
+            if (tile.terrain === 'MEADOW' || tile.terrain === 'LANDMARK') st.landCaptures += 1;
+            if (prevOwner && prevOwner !== e.winnerTeamId) st.reversals += 1;
+            if (bountyTeam && prevOwner === bountyTeam) st.bountyTakes += 1;
+            if (e.type === 'CONFLICT_RESOLVED' && s.players[id].lightningCorrect) st.lightningWins += 1;
+          }
+        }
         if (e.type === 'CONFLICT_RESOLVED') {
           const vs = e.contenders.map((c: any) => `${teamName(s, c.teamId)} ${c.power}`).join(' vs ');
           lines.push(`${e.tileLabel} 충돌: ${vs} → ${changed ? `${teamName(s, e.winnerTeamId)} 점령` : '변화 없음'}`);
@@ -731,10 +1146,15 @@ export function resolveRound(s: AtlasState, now: number) {
         }
         break;
       }
-      case 'SHIELD_BLOCKED':
+      case 'SHIELD_BLOCKED': {
+        const who = placers.get(e.tileKey)?.shield;
+        if (who && s.players[who]) s.players[who].stats.shieldBlocks += 1;
         lines.push(`${e.tileLabel} 방어 코팅이 ${e.blockedTeams.map((t: string) => teamName(s, t)).join('·')} 공격을 막았어요`);
         break;
-      case 'INK_TRAP_TRIGGERED':
+      }
+      case 'INK_TRAP_TRIGGERED': {
+        const who = placers.get(e.tileKey)?.trap;
+        if (who && s.players[who]) s.players[who].stats.trapHits += 1;
         // 이슈 #8 R-7 확정: 투자 물감은 모두 소모 + 보유 물감에서 투자량의 50%를 추가로 잃는다.
         for (const v of e.victims) {
           for (const pid of v.playerIds ?? []) {
@@ -745,6 +1165,7 @@ export function resolveRound(s: AtlasState, now: number) {
         }
         lines.push(`${e.tileLabel} 먹물 함정! ${e.victims.map((v: any) => teamName(s, v.teamId)).join('·')} 출격 실패`);
         break;
+      }
       case 'GATE_FAILED_NEUTRAL':
         lines.push(`${e.tileLabel} 관문 퀴즈 실패 · 중립 유지`);
         break;
@@ -755,6 +1176,7 @@ export function resolveRound(s: AtlasState, now: number) {
         flippedKeys.push(...e.flippedTileKeys);
         anchorKeys.push(e.anchorTileKey);
         s.encircleTotals[e.teamId] = (s.encircleTotals[e.teamId] ?? 0) + e.bonusPoints;
+        for (const id of contributors(e.anchorTileKey, e.teamId)) s.players[id].stats.anchors += 1;
         lines.push(`${teamName(s, e.teamId)} · ${e.hudSummary.replace(/->/g, '→')}`);
         break;
       default:
@@ -762,7 +1184,21 @@ export function resolveRound(s: AtlasState, now: number) {
     }
   }
 
-  // 3) 랜드마크 노선 (누적). 마지막 라운드는 2배 (피버)
+  // 3) 현상금: 직전 라운드 단독 1등 팀의 땅이 다른 팀으로 넘어가면 (직접 점령·포위 모두) 그 팀에 누적 +15 / 수도 +30
+  const bountyGains: Record<TeamId, number> = {};
+  if (bountyTeam) {
+    for (const t of tiles.values()) {
+      if (ownerBefore.get(t.key) !== bountyTeam || !t.ownerTeamId || t.ownerTeamId === bountyTeam) continue;
+      const pts = t.terrain === 'CAPITAL' ? BOUNTY_CAPITAL : BOUNTY_TILE;
+      bountyGains[t.ownerTeamId] = (bountyGains[t.ownerTeamId] ?? 0) + pts;
+    }
+    for (const [id, pts] of Object.entries(bountyGains)) {
+      s.bountyTotals[id] = (s.bountyTotals[id] ?? 0) + pts;
+      lines.push(`${teamName(s, id)} 현상금 +${pts} (${teamName(s, bountyTeam)} 땅 탈환)`);
+    }
+  }
+
+  // 4) 랜드마크 노선 (누적). 마지막 라운드는 2배 (피버)
   const routeGains: Record<TeamId, number> = {};
   const fever = s.round === s.maxRounds;
   for (const t of s.teams) {
@@ -770,6 +1206,14 @@ export function resolveRound(s: AtlasState, now: number) {
     routeGains[t.id] = r.totalBonus;
     s.routeTotals[t.id] = (s.routeTotals[t.id] ?? 0) + r.totalBonus;
     if (r.totalBonus > 0) lines.push(`${t.name} 랜드마크 노선 +${r.totalBonus}${fever ? ' (피버 2배)' : ''}`);
+    // 노선이 새로 길어졌다면, 이번 라운드에 랜드마크를 직접 칠한 학생이 "마지막 한 칸"
+    const plain = calculateLandmarkRouteBonus(tiles, t.id, false).totalBonus;
+    if (plain > (routeBefore.get(t.id) ?? 0)) {
+      for (const k of capturedKeys) {
+        if (tiles.get(k)?.ownerTeamId !== t.id || tiles.get(k)?.terrain !== 'LANDMARK') continue;
+        for (const id of contributors(k, t.id)) s.players[id].stats.anchors += 1;
+      }
+    }
   }
 
   s.tiles = Object.fromEntries(tiles.entries());
@@ -778,8 +1222,60 @@ export function resolveRound(s: AtlasState, now: number) {
   // 동점 팀은 같은 순위 (경쟁 순위: 1, 1, 3 …) — 배열 순서가 동점 판정에 영향을 주지 않도록
   s.prevRanks = competitionRanks(s);
 
+  // 5) 개인 영수증 (학생 폰 전용)
+  for (const p of players) {
+    const d = p.deployment;
+    const spent = Math.max(0, (paintBefore.get(p.id) ?? 0) - p.paint);
+    const carry = Math.min(30, p.paint);
+    const base = { round: s.round, paintSpent: spent, paintLeft: p.paint, carryNext: carry, card: d?.card ?? null };
+    if (!d) {
+      p.receipt = { ...base, action: null, tileLabel: null, ok: false, headline: '이번 라운드는 출격하지 않았어요', detail: `물감 ${p.paint} 중 ${carry}까지 다음 라운드로 넘어가요.` };
+      continue;
+    }
+    const tile = tiles.get(d.tileKey);
+    const label = tile?.label ?? d.tileKey;
+    if (d.action !== 'CAPTURE') {
+      const ok = placedOk.has(p.id);
+      p.receipt = {
+        ...base,
+        action: d.action,
+        tileLabel: label,
+        ok,
+        headline: ok ? `${label} ${d.action === 'SHIELD' ? '방어 코팅' : '먹물 함정'} 설치` : `${label} 설치 실패`,
+        detail: ok ? '다음 라운드가 끝날 때까지 지켜요.' : '같은 칸에 이미 다른 장치가 있었어요.',
+      };
+      continue;
+    }
+    const evs: any[] = tileOutcome.get(d.tileKey) ?? [];
+    const won = tile?.ownerTeamId === p.teamId;
+    let headline = won ? `${label} 점령 성공!` : `${label} 점령 실패`;
+    let detail = '';
+    const below = evs.find((e) => e.type === 'BELOW_MIN_INVEST' && e.teamId === p.teamId);
+    const shield = evs.find((e) => e.type === 'SHIELD_BLOCKED' && e.blockedTeams.includes(p.teamId));
+    const trap = evs.find((e) => e.type === 'INK_TRAP_TRIGGERED' && e.victims.some((v: any) => v.teamId === p.teamId));
+    const gate = evs.find((e) => e.type === 'GATE_FAILED_NEUTRAL');
+    const fight = evs.find((e) => e.type === 'CONFLICT_RESOLVED' || e.type === 'SOLO_CAPTURE');
+    if (below) detail = `팀 합계 물감 ${below.investedPaint}이 최소 ${below.minInvest}보다 적었어요.`;
+    else if (shield) detail = '상대의 방어 코팅에 막혔어요.';
+    else if (trap) detail = '먹물 함정에 걸려 물감을 더 잃었어요.';
+    else if (gate && !won) detail = '첫 점령 관문 퀴즈를 통과하지 못했어요.';
+    else if (fight?.type === 'CONFLICT_RESOLVED') {
+      const mine = fight.contenders.find((c: any) => c.teamId === p.teamId)?.power ?? 0;
+      const top = Math.max(...fight.contenders.map((c: any) => c.power));
+      detail = won ? `전투력 ${mine}로 이겼어요.` : mine === top ? `전투력 ${mine} 동점이라 판세가 그대로예요.` : `전투력 ${mine} vs ${top}로 졌어요.`;
+    } else if (won) detail = '단독 출격으로 바로 칠했어요.';
+    else if (flippedKeys.includes(d.tileKey)) {
+      headline = `${label} 포위로 넘어갔어요`;
+      detail = '다른 팀이 둘러싸 뒤집었어요.';
+    }
+    const splash = splashOf.get(p.id);
+    if (splash?.length) detail += ` 폭탄이 ${splash.map((k) => tiles.get(k)?.label ?? k).join('·')}도 함께 칠했어요.`;
+    p.receipt = { ...base, action: 'CAPTURE', tileLabel: label, ok: Boolean(won), headline, detail: detail.trim() };
+  }
+
+  const newlyDone = checkMissions(s, now);
   if (lines.length === 0) lines.push('이번 라운드는 판세 변화가 없어요.');
-  s.lastReveal = { round: s.round, lines, events, capturedKeys, flippedKeys, anchorKeys, routeGains };
+  s.lastReveal = { round: s.round, lines, events, capturedKeys, flippedKeys, anchorKeys, routeGains, bountyGains, missionsCompleted: newlyDone };
   for (const l of lines.slice(0, 6)) pushLog(s, now, l);
 }
 
@@ -800,6 +1296,7 @@ export function recomputeScores(s: AtlasState) {
       teamId: t.id,
       cumulativeRouteBonus: s.routeTotals[t.id] ?? 0,
       cumulativeEncircleBonus: s.encircleTotals[t.id] ?? 0,
+      bountyBonus: s.bountyTotals?.[t.id] ?? 0,
       // 마지막 라운드(피버)는 황금 수도 40 → 80점
       capitalFeverDouble: s.round === s.maxRounds && s.phase !== 'LOBBY',
     });
@@ -807,6 +1304,7 @@ export function recomputeScores(s: AtlasState) {
       tilePoints: sc.tilePoints,
       routeBonus: sc.cumulativeRouteBonus,
       encircleBonus: sc.cumulativeEncircleBonus,
+      bountyBonus: sc.bountyBonus,
       total: sc.total,
       tiles: [...tiles.values()].filter((x) => x.ownerTeamId === t.id).length,
     };
@@ -837,9 +1335,10 @@ function runBots(s: AtlasState, now: number, rng: () => number) {
         const ok = rng() < (p.currentDifficulty === 'hard' ? 0.5 : p.currentDifficulty === 'medium' ? 0.7 : 0.85);
         const wrong = q?.choices.find((c) => c !== q.answer) ?? '모름';
         applyAction(s, p.id, { type: 'quiz:answer', questionId: q?.id ?? '', answer: ok ? q?.answer ?? '' : wrong }, now, rng);
-      } else if (now >= p.cooldownUntil) {
+      } else if (now >= p.cooldownUntil && p.droneUntil === null) {
         const r = rng();
-        applyAction(s, p.id, { type: 'quiz:pick', difficulty: r < 0.4 ? 'easy' : r < 0.8 ? 'medium' : 'hard' }, now, rng);
+        if (r < 0.08 && p.dronesThisRound < 1) applyAction(s, p.id, { type: 'drone:send' }, now, rng);
+        else applyAction(s, p.id, { type: 'quiz:pick', difficulty: r < 0.4 ? 'easy' : r < 0.8 ? 'medium' : 'hard' }, now, rng);
       }
     } else if (s.phase === 'DEPLOY') {
       if (p.deployment) {
@@ -850,6 +1349,11 @@ function runBots(s: AtlasState, now: number, rng: () => number) {
         continue;
       }
       const legal = legalTargets(s, p.teamId);
+      if (s.round >= DIPLOMACY_FROM_ROUND && !s.diplomacy[p.teamId] && rng() < 0.15) {
+        const leader = bountyTarget(s);
+        const cap = leader && leader !== p.teamId ? Object.values(s.tiles).find((t) => t.ownerTeamId === leader && !t.isBase) : undefined;
+        if (cap) applyAction(s, p.id, { type: 'diplo:set', kind: 'TARGET', tileKey: cap.key }, now, rng);
+      }
       // 팀원이 이미 고른 타일에 합류하는 것을 선호 (협동 보너스)
       const mates = playersOf(s, p.teamId).filter((m) => m.deployment?.action === 'CAPTURE').map((m) => m.deployment!.tileKey);
       const r = rng();
@@ -862,7 +1366,8 @@ function runBots(s: AtlasState, now: number, rng: () => number) {
         const scoreOf = (k: string) => (TERRAIN_META as any)[s.tiles[k].terrain]?.points ?? 10;
         const pool = legal.CAPTURE.slice().sort((a, b) => scoreOf(b) - scoreOf(a) + (rng() - 0.5) * 20);
         const target = joinable.length && rng() < 0.6 ? joinable[0] : pool[0];
-        applyAction(s, p.id, { type: 'deploy:set', tileKey: target, action: 'CAPTURE', paint: p.paint }, now, rng);
+        const useCard = (s.teamCards[p.teamId] ?? 0) > 0 && !cardReservedBy(s, p.teamId, p.id) && rng() < 0.5 ? ('BOMB' as const) : null;
+        applyAction(s, p.id, { type: 'deploy:set', tileKey: target, action: 'CAPTURE', paint: p.paint, card: useCard }, now, rng);
       }
     } else if (s.phase === 'LIGHTNING') {
       if (p.lightningQuestionId && p.lightningCorrect === null) {
@@ -888,16 +1393,56 @@ export function computeAwards(s: AtlasState): AtlasAwards {
     .sort((a, b) => b.m.wrong / b.m.attempts - a.m.wrong / a.m.attempts || b.m.attempts - a.m.attempts)
     .slice(0, 3)
     .map(({ q, m }) => ({ question: q!.question, answer: q!.answer, wrongRate: Math.round((m.wrong / m.attempts) * 100), attempts: m.attempts }));
+  normalize(s);
+  const ranks = competitionRanks(s);
+  const rankBonus = (teamId: TeamId) => ({ 1: 30, 2: 20, 3: 10 } as Record<number, number>)[ranks[teamId]] ?? 0;
+  const personal = (p: AtlasPlayer) => {
+    const st = p.stats;
+    const contribution = st.captures * 10 + st.lightningWins * 10 + st.coop * 5 + st.drones * 5 + p.correct * 5 + (st.trapHits + st.shieldBlocks) * 10;
+    const mission = p.mission?.done ? MISSIONS[p.mission.id].reward : 0;
+    return contribution + mission + rankBonus(p.teamId);
+  };
+  const mvpTop3 = ps
+    .map((p) => ({ name: p.name, teamId: p.teamId, score: personal(p), mission: Boolean(p.mission?.done) }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 3);
+
+  const best = (val: (p: AtlasPlayer) => number, filter: (p: AtlasPlayer) => boolean = () => true) => {
+    const list = ps.filter(filter).map((p) => ({ p, v: val(p) })).filter((x) => x.v > 0);
+    list.sort((a, b) => b.v - a.v || b.p.correct - a.p.correct);
+    return list[0] ?? null;
+  };
+  const classAwards: ClassAward[] = [];
+  const push = (id: ClassAward['id'], title: string, icon: string, hit: { p: AtlasPlayer; v: number } | null, fmt: (v: number) => string) => {
+    if (hit) classAwards.push({ id, title, icon, name: hit.p.name, teamId: hit.p.teamId, value: fmt(hit.v) });
+  };
+  push('reversal', '역전의 폭격수', '💥', best((p) => p.stats.reversals), (v) => `상대 땅 ${v}칸 역전`);
+  push('trap', '그림자 함정술사', '🕸️', best((p) => p.stats.trapHits), (v) => `함정 ${v}번 적중`);
+  push(
+    'quiz',
+    '지식의 등대',
+    '💡',
+    best((p) => Math.round((p.correct / Math.max(1, p.correct + p.wrong)) * 100), (p) => p.correct + p.wrong >= 3),
+    (v) => `정답률 ${v}%`,
+  );
+  push('partner', '최고의 파트너', '🤝', best((p) => p.stats.coop), (v) => `협동 출격 ${v}번`);
+  push('diplomat', '전략 외교관', '🎯', best((p) => p.stats.diplomacy + p.stats.bountyTakes), (v) => `외교·탈환 ${v}번`);
+  push('guardian', '철벽 수호자', '🛡️', best((p) => p.stats.shieldBlocks), (v) => `방어 ${v}번 성공`);
   return {
     winnerTeamId: ranked[0]?.id ?? null,
     mvp: mvp ? { name: mvp.name, teamId: mvp.teamId, correct: mvp.correct } : null,
     topEarner: earner ? { name: earner.name, teamId: earner.teamId, earned: earner.paintEarned } : null,
     hardestQuestions: hardest,
+    mvpTop3,
+    classAwards,
   };
 }
 
 export function projectPublic(s: AtlasState, now: number): AtlasPublicView {
+  normalize(s);
   const ranks = competitionRanks(s);
+  const blind = s.round >= s.maxRounds - 1 && s.phase !== 'RESULT' && s.phase !== 'LOBBY';
+  const bounty = bountyTarget(s);
   const lobbyMembers = Object.values(s.players).map((p) => ({ id: p.id, name: p.name, connected: p.connected, isBot: p.isBot }));
   return {
     game: 'color-atlas',
@@ -925,17 +1470,24 @@ export function projectPublic(s: AtlasState, now: number): AtlasPublicView {
       header: t.header,
       headerText: t.headerText,
       border: t.border,
-      score: s.scores[t.id] ?? { tilePoints: 0, routeBonus: 0, encircleBonus: 0, total: 0, tiles: 0 },
+      score: s.scores[t.id] ?? { tilePoints: 0, routeBonus: 0, encircleBonus: 0, bountyBonus: 0, total: 0, tiles: 0 },
       rank: ranks[t.id] ?? 1,
       members: playersOf(s, t.id).map((p) => ({ id: p.id, name: p.name, connected: p.connected, isBot: p.isBot })),
       readyCount: playersOf(s, t.id).filter((p) =>
         s.phase === 'DEPLOY' ? Boolean(p.deployment) : s.phase === 'LIGHTNING' ? p.lightningCorrect !== null : false,
       ).length,
+      cards: s.teamCards[t.id] ?? 0,
+      missionsDone: playersOf(s, t.id).filter((p) => p.mission?.done).length,
+      diplomacy: s.diplomacy[t.id] ?? null,
     })),
+    bountyTeamId: blind ? null : bounty,
+    bountyActive: bounty !== null,
+    diplomacyOpen: s.round >= DIPLOMACY_FROM_ROUND && s.phase !== 'LOBBY' && s.phase !== 'RESULT',
+    lastCrate: s.lastCrate,
     lastReveal: s.lastReveal ? { ...s.lastReveal, events: [] } : null,
     log: s.log.slice(0, 12).map((l) => ({ round: l.round, text: l.text })),
     feverRound: s.round === s.maxRounds && s.phase !== 'LOBBY',
-    blindRanking: s.round >= s.maxRounds - 1 && s.phase !== 'RESULT' && s.phase !== 'LOBBY',
+    blindRanking: blind,
     awards: s.phase === 'RESULT' ? computeAwards(s) : null,
     playerCount: Object.keys(s.players).length,
     seq: s.seq,
@@ -944,6 +1496,7 @@ export function projectPublic(s: AtlasState, now: number): AtlasPublicView {
 }
 
 export function projectPrivate(s: AtlasState, playerId: string): AtlasPrivateView | null {
+  normalize(s);
   const p = s.players[playerId];
   if (!p) return null;
   const q = findQ(s, p.currentQuestionId);
@@ -952,9 +1505,15 @@ export function projectPrivate(s: AtlasState, playerId: string): AtlasPrivateVie
   const legal = p.teamId ? legalTargets(s, p.teamId) : { CAPTURE: [], SHIELD: [], INK_TRAP: [] };
   const minInvest: Record<string, number> = {};
   for (const k of legal.CAPTURE) minInvest[k] = minInvestFor(s.tiles[k].terrain);
+  const asked = q ? ask(q) : null;
+  if (asked && p.sosHidden?.questionId === asked.id) asked.choices = asked.choices.filter((c) => !p.sosHidden!.hidden.includes(c));
+  const express = p.teamId ? ([...getLegalCaptureTargets(tileMap(s), p.teamId, true)] as string[]) : [];
+  for (const k of express) minInvest[k] ??= minInvestFor(s.tiles[k].terrain);
+  const reserved = p.teamId ? cardReservedBy(s, p.teamId, p.id) : null;
+  const mp = missionProgress(p);
   return {
     me: { id: p.id, name: p.name, teamId: p.teamId, paint: p.paint, streak: p.streak, cooldownUntil: p.cooldownUntil, correct: p.correct, wrong: p.wrong },
-    question: q ? ask(q) : null,
+    question: asked,
     lastResult: p.lastResult,
     deployment: p.deployment ? { ...p.deployment, gateQuestion: gq && p.deployment.gateCorrect === null ? ask(gq) : null } : null,
     teammates: playersOf(s, p.teamId)
@@ -965,5 +1524,16 @@ export function projectPrivate(s: AtlasState, playerId: string): AtlasPrivateVie
     lightningQuestion: lq && p.lightningCorrect === null ? ask(lq) : null,
     lightningAnswered: p.lightningCorrect !== null,
     minInvest,
+    expressTargets: express,
+    teamCards: s.teamCards[p.teamId] ?? 0,
+    cardReservedBy: reserved?.name ?? null,
+    drone: { flying: p.droneUntil !== null, usedThisRound: p.dronesThisRound, max: DRONE_MAX_PER_ROUND },
+    sos: { usedThisRound: p.sosRound === s.round, teamPing: s.sosPings[p.teamId] ?? null },
+    mission: p.mission
+      ? { id: p.mission.id, ...MISSIONS[p.mission.id], done: p.mission.done, progress: mp.progress }
+      : null,
+    diplomacy: { open: s.round >= DIPLOMACY_FROM_ROUND && s.phase === 'DEPLOY', mine: s.diplomacy[p.teamId] ?? null },
+    receipt: p.receipt,
+    stats: p.stats,
   };
 }
