@@ -2,9 +2,26 @@
 
 ## 사용 모델
 
-1. 1순위는 **Nano Banana 3**입니다. 투명 배경과 16진수 색 지정을 지원합니다.
-2. 생성 도구가 Nano Banana 3를 고를 수 없으면 `gemini-3-pro-image`(Nano Banana Pro)를 씁니다.
-3. Nano Banana Pro는 투명 배경을 보장하지 않습니다. 이때는 배경을 `#FF00FF` 단색으로 만들고 `scripts/atlas/chroma_key.py`로 투명하게 바꿉니다.
+1. 기본 모델은 **Nano Banana 3**(`gemini-nano-banana-3`)입니다.
+2. Nano Banana 3는 투명 배경 PNG(1024×1024 RGBA)를 바로 돌려줍니다.
+3. 새 에셋은 `scripts/atlas/generate_nb3.py`로 만듭니다. 이 스크립트는 Gemini API를 직접 부릅니다.
+4. Nano Banana 3를 쓸 수 없을 때만 `gemini-3-pro-image`(Nano Banana Pro)를 씁니다.
+5. Nano Banana Pro는 투명 배경을 보장하지 않습니다. 이때는 배경을 `#FF00FF` 단색으로 만들고 `scripts/atlas/chroma_key.py`로 투명하게 바꿉니다.
+
+## Nano Banana 3 생성 방법
+
+1. 환경 변수 `GEMINI_API_KEY`가 있어야 합니다. 클라우드 환경 "Land-Board-Game (이미지 에셋)"에 설정되어 있습니다.
+2. 에셋 이름 목록 보기: `python3 scripts/atlas/generate_nb3.py --list`
+3. 미리 보기로 생성: `python3 scripts/atlas/generate_nb3.py terrain-meadow --out-dir /tmp/try`
+4. 실제 교체: `python3 scripts/atlas/generate_nb3.py terrain-meadow` (기본 저장 위치는 `public/color-atlas/assets/v2/`)
+5. 본부 5종은 형태를 맞추려고 참고 이미지를 넣습니다: `python3 scripts/atlas/generate_nb3.py hq-gold --ref public/color-atlas/assets/v2/hq-coral.png`
+6. 스크립트는 원본 PNG를 `/tmp/atlas-nb3-raw/`에 남깁니다.
+7. 스크립트는 아래 규격에 맞게 크기를 맞추고, 행동 아이콘에는 흰 테두리를 두릅니다.
+10. 가장자리 색 번짐 제거(`defringe`)는 모델이 불투명 배경을 줘서 크로마키를 한 경우에만 자동으로 합니다(`--defringe auto`).
+11. 투명 PNG를 받았는데도 가장자리에 색 선이 보이면 `--defringe on`으로 다시 돌립니다. 7px보다 가는 디테일은 주변 색이 번질 수 있으니 결과를 확인합니다.
+12. `chroma_key.py`도 같은 `--defringe auto|on|off` 옵션을 씁니다.
+8. 프롬프트 원문은 스크립트 안 `STYLE`, `ASSETS`에 있습니다. 이 문서의 프롬프트를 바꾸면 스크립트도 같이 바꿉니다.
+9. 2026-12-09 시험 생성 1장은 약 6.8초 걸렸습니다.
 
 ## 공통 규격
 
@@ -56,3 +73,12 @@
    - 행동 아이콘: `... --kind icon --outline` (어두운 화면에서 보이도록 흰 테두리 추가)
    - 바다: `... --kind ocean` (가장자리를 섞어 반복 이음매 제거, 128색 PNG)
 7. Nano Banana 3로 다시 만들 때는 투명 PNG를 같은 스크립트에 넣으면 배경 제거만 건너뛰고 크기 규격을 맞춥니다.
+
+## 가장자리 정리 (2026-12-09)
+
+1. 22개 파일을 검사했고, 다시 생성할 파일은 0개였습니다.
+2. 9개 파일의 바닥 가장자리에 크로마키 배경색이 1px 보라·초록 선으로 남아 있었습니다.
+3. 대상: `hq-coral`, `hq-cobalt`, `hq-gold`, `hq-emerald`, `hq-violet`, `terrain-harbor`, `terrain-landmark`, `terrain-capital`, `terrain-crystal`
+4. 이 9개는 `chroma_key.py --defringe-only`로 가장자리 3px의 색만 안쪽 색으로 바꿨습니다.
+5. 알파(모양)와 크기는 바꾸지 않았습니다.
+6. 명령: `python3 scripts/atlas/chroma_key.py 원본.png 결과.png --kind terrain --defringe-only`
