@@ -285,3 +285,17 @@ describe('스냅샷', () => {
     expect(restored.map.edges[edgeIdOf('s_0_0', 's_0_1')]).toBeTruthy();
   });
 });
+
+describe('광장 공정성', () => {
+  it('섞인 맵에서는 시작하자마자 포위된 광장이 없다(각 광장에 건설할 변이 남는다)', () => {
+    for (let g = 0; g < 30; g += 1) {
+      const engine = new JunctionEngine(`P${g}`, 'host');
+      spawnBots(engine, 6 + (g % 4) * 6);
+      engine.startGame({ totalRounds: 5, rng: mulberry32(300 + g) });
+      for (const plaza of engine.map.plazas) {
+        const open = plaza.edgeIds.filter((id) => engine.map.edges[id]?.kind === 'candidate').length;
+        expect(open).toBeGreaterThanOrEqual(1);
+      }
+    }
+  });
+});

@@ -254,6 +254,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
       .map((p) => `${p.id}:${p.surroundedRound ?? ''}:${p.freeActiveRound ?? ''}`)
       .join('|');
     const buildSig = buildableEdgeIds ? Array.from(buildableEdgeIds).sort().join(',') : '';
+    const boxSig = (map.mysteryBoxes ?? []).map((b) => `${b.id}@${b.stationId}`).join(',');
     const resolveSig =
       phase === 'RESOLVE' && lastResolution
         ? lastResolution.movements
@@ -272,6 +273,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
       edgeSig,
       trainSig,
       plazaSig,
+      boxSig,
       resolveSig,
     ].join('##');
   }, [
@@ -1687,6 +1689,42 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
         beacon.rotation.x = Math.PI / 2;
         beacon.position.set(p.x, 0.11, p.z);
         group.add(beacon);
+      }
+    }
+
+    // 2.5 물음표 상자: 역 옆에 떠 있는 보라색 큐브(네 옆면에 "?")
+    const boxes = map.mysteryBoxes ?? [];
+    if (boxes.length > 0) {
+      const qCanvas = document.createElement('canvas');
+      qCanvas.width = 128;
+      qCanvas.height = 128;
+      const qx = qCanvas.getContext('2d');
+      if (qx) {
+        qx.fillStyle = '#7C3AED';
+        qx.fillRect(0, 0, 128, 128);
+        qx.strokeStyle = '#F5F3FF';
+        qx.lineWidth = 10;
+        qx.strokeRect(5, 5, 118, 118);
+        qx.fillStyle = '#FEF3C7';
+        qx.font = '900 92px system-ui, sans-serif';
+        qx.textAlign = 'center';
+        qx.textBaseline = 'middle';
+        qx.fillText('?', 64, 70);
+      }
+      const qTex = new THREE.CanvasTexture(qCanvas);
+      qTex.colorSpace = THREE.SRGBColorSpace;
+      const sideMat = new THREE.MeshStandardMaterial({ map: qTex, roughness: 0.4, emissive: 0x3b0764, emissiveIntensity: 0.25 });
+      const topMat = new THREE.MeshStandardMaterial({ color: 0xa78bfa, roughness: 0.35 });
+      const boxGeom = new THREE.BoxGeometry(0.42, 0.42, 0.42);
+      for (const box of boxes) {
+        const st = map.stations[box.stationId];
+        if (!st) continue;
+        const p = worldOf(st.col, st.row, 0);
+        const cube = new THREE.Mesh(boxGeom, [sideMat, sideMat, topMat, topMat, sideMat, sideMat]);
+        cube.position.set(p.x + 0.46, 0.4, p.z - 0.46);
+        cube.rotation.y = Math.PI / 5;
+        cube.castShadow = true;
+        group.add(cube);
       }
     }
 

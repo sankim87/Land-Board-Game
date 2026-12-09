@@ -560,10 +560,15 @@ function buildCorridorStarterEdges(map: JunctionMapState): RailEdge[] {
 
   const picked: RailEdge[] = [];
   const seen = new Set<string>();
+  // 판마다 바뀌는 맵에서는 광장 변을 시작 선로로 쓰지 않는다(쓰면 광장이 1라운드에 저절로 포위된다).
+  // 광장 변은 아래 '나머지 후보'에서 맨 뒤로 밀린다. 고정 맵은 예전 순서를 그대로 둔다.
+  const plazaEdgeIds = new Set(
+    map.variation && map.variation !== 'classic' ? map.plazas.flatMap((p) => p.edgeIds) : [],
+  );
   const tryAdd = (r1: number, c1: number, r2: number, c2: number) => {
     const id = edgeIdOf(stationIdOf(r1, c1), stationIdOf(r2, c2));
     const edge = map.edges[id];
-    if (edge && edge.kind === 'candidate' && !seen.has(edge.id)) {
+    if (edge && edge.kind === 'candidate' && !seen.has(edge.id) && !plazaEdgeIds.has(edge.id)) {
       seen.add(edge.id);
       picked.push(edge);
     }
@@ -587,6 +592,12 @@ function buildCorridorStarterEdges(map: JunctionMapState): RailEdge[] {
     }
   }
 
+  for (const e of Object.values(map.edges)) {
+    if (e.kind === 'candidate' && !seen.has(e.id) && !plazaEdgeIds.has(e.id)) {
+      seen.add(e.id);
+      picked.push(e);
+    }
+  }
   for (const e of Object.values(map.edges)) {
     if (e.kind === 'candidate' && !seen.has(e.id)) {
       seen.add(e.id);

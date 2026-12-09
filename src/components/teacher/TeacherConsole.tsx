@@ -7,7 +7,9 @@ import {
   transportModeLabel,
 } from '../../../platform/transport/backendMode.js';
 import { useRoomConnection } from '../../hooks/useRoomConnection.js';
-import { LazyTransitBoard3D } from '../board/LazyTransitBoard3D.js';
+import { TransitBoardCanvas } from '../board/TransitBoardCanvas.js';
+import { JunctionSettingsPanel, MAX_ROUNDS_UI } from './JunctionSettingsPanel.js';
+import { defaultJunctionSettings } from '../../../games/junction/engine/junctionEngine.js';
 import {
   AlertIcon,
   ArrowRightIcon,
@@ -118,6 +120,8 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
   }
 
   const pub = view.publicBoard;
+
+  const settings = pub.settings ?? defaultJunctionSettings();
   const usageMb = usageBytes !== null ? (usageBytes / (1024 * 1024)).toFixed(2) : null;
   const isPairPreview =
     pub.pairingMode === 'pair' || (pub.pairingMode === 'auto' && view.participants.length >= 16);
@@ -354,15 +358,17 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                 })}
               </div>
 
+              <JunctionSettingsPanel settings={settings} send={send} />
+
               {/* PRIMARY START CTA RIGHT AT EYE LEVEL */}
               <div className="jx-launch-actions">
                 <button
                   type="button"
                   className="btn btn-lg btn-agree jx-start-main"
                   disabled={view.participants.length < 2}
-                  onClick={() => send('teacher:startGame', { practice: false, totalRounds: 5 })}
+                  onClick={() => send('teacher:startGame', { practice: false, totalRounds: settings.rounds })}
                 >
-                  본 게임 5라운드 시작
+                  본 게임 {settings.rounds}라운드 시작
                   <ArrowRightIcon size={19} />
                 </button>
                 <button
@@ -546,6 +552,28 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                 <span className="jx-round-pill mono">
                   {pub.isPractice ? '연습 R' : `${pub.round} / ${pub.totalRounds}R`}
                 </span>
+                {!pub.isPractice && pub.phase !== 'DEBRIEF' && (
+                  <span className="jx-round-adjust" role="group" aria-label="총 라운드 조정">
+                    <button
+                      type="button"
+                      className="jx-cmd-btn mono"
+                      disabled={pub.totalRounds <= pub.round}
+                      title="총 라운드 1 줄이기"
+                      onClick={() => send('teacher:setTotalRounds', { totalRounds: pub.totalRounds - 1 })}
+                    >
+                      −R
+                    </button>
+                    <button
+                      type="button"
+                      className="jx-cmd-btn mono"
+                      disabled={pub.totalRounds >= MAX_ROUNDS_UI}
+                      title="총 라운드 1 늘리기"
+                      onClick={() => send('teacher:setTotalRounds', { totalRounds: pub.totalRounds + 1 })}
+                    >
+                      +R
+                    </button>
+                  </span>
+                )}
                 <div className="jx-phase-rail" aria-label="진행 단계">
                   {PHASE_STEPS.map((st, idx) => (
                     <span
@@ -665,16 +693,21 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
             {/* VIEWPORT-FITTED 2-COLUMN STAGE (BOARD LEFT + TABBED OPS DRAWER RIGHT) */}
             <div className="jx-live-grid">
               {/* LEFT: FULL-HEIGHT LIVE 3D BOARD AT EYE LEVEL */}
-              <section className="jx-board-stage" aria-label="실시간 3D 철도 보드">
+              <section className="jx-board-stage" aria-label="실시간 철도 지도">
                 <div className="jx-board-stage-head">
                   <span className="jx-board-stage-title">
                     <TrainIcon size={18} color="#066E50" />
                     {PHASE_NAMES_KR[pub.phase] ?? pub.phase} · 열차 {pub.trains.length}대
                   </span>
-                  <span className="jx-board-stage-sub">맵 {pub.map.preset} · 드래그 회전</span>
+                  <span className="jx-board-stage-sub">
+                    맵 {pub.map.preset}
+                    {pub.map.variation && pub.map.variation !== 'classic' ? ' · 이번 판 새 지도' : ''}
+                    {(pub.map.mysteryBoxes?.length ?? 0) > 0 ? ` · 물음표 상자 ${pub.map.mysteryBoxes!.length}개` : ''}
+                  </span>
                 </div>
-                <div className="jx-board-stage-canvas">
-                  <LazyTransitBoard3D board={pub} />
+                <div className="jx-board-stage-canvas jx-board-stage-2d">
+                  {/* 교사 콘솔은 조작용이라 한눈에 읽히는 2D 지도로 보여 준다(3D는 전광판·학생 폰). */}
+                  <TransitBoardCanvas board={pub} />
                 </div>
               </section>
 
