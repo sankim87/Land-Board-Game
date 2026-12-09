@@ -34,8 +34,24 @@ import { ArrowRightIcon, BookIcon } from './components/icons/GameIcons.js';
 import { StudentMobile } from './components/student/StudentMobile.js';
 import { TeacherConsole } from './components/teacher/TeacherConsole.js';
 import { GuidedTutorial } from './components/tutorial/GuidedTutorial.js';
+import { GameLanding } from './components/landing/GameLanding.js';
+import {
+  GameSwitchConfirm,
+  GameSwitchDock,
+  GameSwitchScene,
+  type SwitchSceneState,
+} from './components/landing/GameSwitch.js';
+import { otherGame, type GameId } from './components/landing/gameCatalog.js';
+import {
+  announceHandoff,
+  rememberAtlasStudentName,
+  rememberedStudentName,
+  watchHandoff,
+  type GameHandoff,
+} from '../platform/transport/handoff.js';
 
 type ActiveView =
+  | { kind: 'landing' }
   | { kind: 'portal' }
   | { kind: 'color-atlas'; resumeRoom?: string | null }
   | { kind: 'atlas-student'; roomCode: string }
@@ -50,6 +66,23 @@ interface DemoSwitchContext {
   pin: string;
 }
 
+const ATLAS_HOST_ROOM_KEY = 'lbg_atlas_host_room';
+const SCENE_MIN_MS = 1400;
+const SCENE_OUT_MS = 600;
+
+const wait = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
+
+/** 주소에 게임·화면 지정이 없으면 첫 화면(게임 선택)부터 보여 준다. */
+function initialView(): ActiveView {
+  try {
+    const p = new URLSearchParams(window.location.search);
+    if (p.get('game') || p.get('view')) return { kind: 'portal' };
+  } catch {
+    // ignore
+  }
+  return { kind: 'landing' };
+}
+
 function replaceBrowserUrl(url: string): void {
   try {
     window.history.replaceState(null, '', url);
@@ -59,7 +92,16 @@ function replaceBrowserUrl(url: string): void {
 }
 
 export const App: React.FC = () => {
-  const [active, setActive] = useState<ActiveView>({ kind: 'portal' });
+  const [active, setActive] = useState<ActiveView>(initialView);
+  // 게임 전환 (교사)
+  const [switchOpen, setSwitchOpen] = useState(false);
+  const [switchBusy, setSwitchBusy] = useState(false);
+  const [switchError, setSwitchError] = useState<string | null>(null);
+  const [switchCount, setSwitchCount] = useState<number | null>(null);
+  const [scene, setScene] = useState<SwitchSceneState | null>(null);
+  const atlasRoomRef = useRef<string | null>(null);
+  const atlasRoomWaiters = useRef<Array<(code: string) => void>>([]);
+  const followingRef = useRef(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [demoCtx, setDemoCtx] = useState<DemoSwitchContext | null>(null);
   const [transportMode, setTransportMode] = useState<TransportMode | null>(null);
@@ -196,8 +238,183 @@ export const App: React.FC = () => {
     }
     setDirectStudentRoom(null);
     replaceBrowserUrl(getAppBaseUrl());
+    setActive({ kind: 'landing' });
+  };
+
+  const openJunctionPortal = () => {
+    replaceBrowserUrl(buildAppUrl({ game: 'junction' }));
+    setDirectStudentRoom(null);
     setActive({ kind: 'portal' });
   };
+
+  const backToLanding = () => {
+    setDirectStudentRoom(null);
+    replaceBrowserUrl(getAppBaseUrl());
+    setActive({ kind: 'landing' });
+  };
+
+  // 컬러 아틀라스 교사 화면이 방 코드를 정하면 알려 준다 (useAtlasHost).
+  useEffect(() => {
+    const onRoom = (ev: Event) => {
+      const code = (ev as CustomEvent<string>).detail;
+      if (typeof code !== 'string') return;
+      atlasRoomRef.current = code;
+      const waiters = atlasRoomWaiters.current;
+      atlasRoomWaiters.current = [];
+      for (const w of waiters) w(code);
+    };
+    window.addEventListener('lbg:atlas-room', onRoom);
+    return () => window.removeEventListener('lbg:atlas-room', onRoom);
+  }, []);
+
+  const hostGame: GameId | null =
+    active.kind === 'teacher' ? 'junction' : active.kind === 'color-atlas' ? 'color-atlas' : null;
+
+  const hostRoom = (): string | null =>
+    active.kind === 'teacher' ? active.roomCode : active.kind === 'color-atlas' ? atlasRoomRef.current : null;
+
+  const openSwitch = () => {
+    setSwitchError(null);
+    setSwitchCount(null);
+    setSwitchOpen(true);
+    const room = hostRoom();
+    if (room) {
+      void peekRoom(room)
+        .then((res) => {
+          if (res && res !== 'NOT_FOUND') setSwitchCount(res.participantsCount);
+        })
+        .catch(() => undefined);
+    }
+  };
+
+  const endScene = async (startedAt: number) => {
+    const left = SCENE_MIN_MS - (Date.now() - startedAt);
+    if (left > 0) await wait(left);
+    setScene((s) => (s ? { ...s, leaving: true } : s));
+    await wait(SCENE_OUT_MS);
+    setScene(null);
+  };
+
+  /** 교사: 지금 게임에서 다른 게임으로 바꾸고, 예전 방 학생들에게 새 방을 알린다. */
+  const switchGame = async () => {
+    if (!hostGame) return;
+    const target = otherGame(hostGame);
+    const fromRoom = hostRoom();
+    setSwitchBusy(true);
+    setSwitchError(null);
+    const startedAt = Date.now();
+    setSwitchOpen(false);
+    setScene({
+      target,
+      kicker: '게임을 바꾸는 중이에요',
+      sub: '들어와 있는 학생 기기도 함께 이동해요',
+      leaving: false,
+    });
+    try {
+      if (target === 'color-atlas') {
+        try {
+          sessionStorage.removeItem(ATLAS_HOST_ROOM_KEY);
+        } catch {
+          // ignore
+        }
+        atlasRoomRef.current = null;
+        const roomReady = new Promise<string>((resolve, reject) => {
+          atlasRoomWaiters.current.push(resolve);
+          window.setTimeout(() => reject(new Error('컬러 아틀라스 방을 여는 데 시간이 너무 걸려요.')), 20_000);
+        });
+        replaceBrowserUrl(buildAppUrl({ game: 'color-atlas' }));
+        setActive({ kind: 'color-atlas', resumeRoom: null });
+        const code = await roomReady;
+        if (fromRoom) await announceHandoff(fromRoom, { game: 'color-atlas', room: code });
+      } else {
+        const data = await createRoom();
+        saveHostSession({ roomCode: data.roomCode, hostToken: data.hostToken, savedAt: Date.now() });
+        setDemoCtx(null);
+        replaceBrowserUrl(buildTeacherUrl(data.roomCode));
+        setActive({ kind: 'teacher', roomCode: data.roomCode, hostToken: data.hostToken });
+        if (fromRoom) await announceHandoff(fromRoom, { game: 'junction', room: data.roomCode });
+      }
+    } catch (err) {
+      setSwitchError(err instanceof Error ? err.message : String(err));
+      setSwitchOpen(true);
+    } finally {
+      setSwitchBusy(false);
+      void endScene(startedAt);
+    }
+  };
+
+  /** 학생: 선생님이 게임을 바꾸면 QR 없이 같은 이름으로 새 방에 들어간다. */
+  const followHandoff = async (next: GameHandoff) => {
+    if (followingRef.current) return;
+    followingRef.current = true;
+    const startedAt = Date.now();
+    const name = rememberedStudentName(next.game) || joinName.trim();
+    setScene({
+      target: next.game,
+      kicker: '선생님이 게임을 바꿨어요',
+      sub: name ? `${name} 이름으로 새 게임에 들어가는 중이에요` : '새 게임으로 이동하는 중이에요',
+      leaving: false,
+    });
+    try {
+      if (next.game === 'color-atlas') {
+        if (name) rememberAtlasStudentName(name);
+        await wait(Math.max(0, SCENE_MIN_MS - (Date.now() - startedAt)));
+        setDirectStudentRoom(null);
+        replaceBrowserUrl(buildAppUrl({ game: 'color-atlas', view: 'student', room: next.room }));
+        setActive({ kind: 'atlas-student', roomCode: next.room });
+        return;
+      }
+      let joined: Awaited<ReturnType<typeof joinRoom>> | null = null;
+      if (name) {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          try {
+            const res = await joinRoom(next.room, name);
+            if (res.ok && res.playerId && res.pin) {
+              joined = res;
+              break;
+            }
+          } catch {
+            // 다시 시도
+          }
+          await wait(1500);
+        }
+      }
+      replaceBrowserUrl(buildAppUrl({ view: 'student', room: next.room }));
+      if (joined?.playerId && joined.pin) {
+        saveStudentSession({
+          roomCode: next.room,
+          playerId: joined.playerId,
+          playerName: joined.playerName ?? name,
+          pin: joined.pin,
+          savedAt: Date.now(),
+        });
+        setDirectStudentRoom(null);
+        setActive({ kind: 'student', roomCode: next.room, playerId: joined.playerId, pin: joined.pin });
+      } else {
+        // 자동 입장에 실패하면 새 방 코드가 채워진 입장 화면을 보여 준다.
+        setJoinCode(next.room);
+        if (name) setJoinName(name);
+        setDirectStudentRoom(next.room);
+        setActive({ kind: 'portal' });
+      }
+    } finally {
+      followingRef.current = false;
+      void endScene(startedAt);
+    }
+  };
+
+  const studentRoom =
+    active.kind === 'student' || active.kind === 'atlas-student'
+      ? active.roomCode
+      : active.kind === 'portal' && directStudentRoom
+        ? directStudentRoom
+        : null;
+
+  useEffect(() => {
+    if (!studentRoom) return undefined;
+    return watchHandoff(studentRoom, (next) => void followHandoff(next));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [studentRoom]);
 
   const openColorAtlas = () => {
     replaceBrowserUrl(buildAppUrl({ game: 'color-atlas' }));
@@ -316,6 +533,23 @@ export const App: React.FC = () => {
     window.open(buildDisplayUrl(code), '_blank');
   };
 
+  const overlays = (
+    <>
+      {hostGame && !scene && <GameSwitchDock current={hostGame} onClick={openSwitch} />}
+      {hostGame && switchOpen && (
+        <GameSwitchConfirm
+          current={hostGame}
+          studentCount={switchCount}
+          busy={switchBusy}
+          error={switchError}
+          onCancel={() => setSwitchOpen(false)}
+          onConfirm={() => void switchGame()}
+        />
+      )}
+      {scene && <GameSwitchScene scene={scene} />}
+    </>
+  );
+
   // Floating 3-Screen Demo Switcher
   const demoBar = demoCtx && active.kind !== 'portal' && active.kind !== 'color-atlas' && (
     <div
@@ -363,12 +597,46 @@ export const App: React.FC = () => {
     </div>
   );
 
+  if (active.kind === 'landing') {
+    return (
+      <>
+        <GameLanding
+          onSelect={(g) => (g === 'junction' ? openJunctionPortal() : openColorAtlas())}
+          onStudentCode={(code) => {
+            setJoinCode(code);
+            setDirectStudentRoom(code);
+            replaceBrowserUrl(buildAppUrl({ view: 'student', room: code }));
+            setActive({ kind: 'portal' });
+          }}
+          modeBadge={
+            transportMode === 'LOCAL' ? (
+              <span className="badge badge-amber" style={{ fontSize: 12 }}>
+                {transportModeLabel(transportMode)}
+              </span>
+            ) : null
+          }
+        />
+        {overlays}
+      </>
+    );
+  }
+
   if (active.kind === 'color-atlas') {
-    return <AtlasHost resumeRoom={active.resumeRoom} onExit={() => void exitToPortal()} />;
+    return (
+      <>
+        <AtlasHost resumeRoom={active.resumeRoom} onExit={() => void exitToPortal()} />
+        {overlays}
+      </>
+    );
   }
 
   if (active.kind === 'atlas-student') {
-    return <AtlasStudent roomCode={active.roomCode} onExit={() => void exitToPortal()} />;
+    return (
+      <>
+        <AtlasStudent key={`atlas-stu-${active.roomCode}`} roomCode={active.roomCode} onExit={() => void exitToPortal()} />
+        {overlays}
+      </>
+    );
   }
 
   if (active.kind === 'display') {
@@ -380,6 +648,7 @@ export const App: React.FC = () => {
           onExit={() => void exitToPortal()}
         />
         {demoBar}
+        {overlays}
       </>
     );
   }
@@ -397,6 +666,7 @@ export const App: React.FC = () => {
         />
         <GuidedTutorial open={tutorialOpen} context="teacher" onClose={() => setTutorialOpen(false)} />
         {demoBar}
+        {overlays}
       </>
     );
   }
@@ -414,6 +684,7 @@ export const App: React.FC = () => {
         />
         <GuidedTutorial open={tutorialOpen} context="student" onClose={() => setTutorialOpen(false)} />
         {demoBar}
+        {overlays}
       </>
     );
   }
@@ -446,7 +717,9 @@ export const App: React.FC = () => {
               alt=""
               className="atelier-brand-img"
             />
-            <span className="atelier-brand-name">분기점 학생 입장</span>
+            <span className="atelier-brand-name">
+              {roomPeek && roomPeek !== 'NOT_FOUND' && roomPeek.game === 'color-atlas' ? '컬러 아틀라스' : '분기점'} 학생 입장
+            </span>
           </div>
           <button className="btn btn-sm btn-ghost" onClick={() => setTutorialOpen(true)}>
             <BookIcon size={16} /> 규칙 보기
@@ -571,18 +844,16 @@ export const App: React.FC = () => {
                 type="button"
                 className="btn btn-sm btn-ghost"
                 style={{ fontSize: 13.5 }}
-                onClick={() => {
-                  setDirectStudentRoom(null);
-                  replaceBrowserUrl(getAppBaseUrl());
-                }}
+                onClick={backToLanding}
               >
-                전체 메뉴 보기
+                게임 선택 화면으로
               </button>
             </div>
           </div>
         </main>
 
         <GuidedTutorial open={tutorialOpen} context="student" onClose={() => setTutorialOpen(false)} />
+        {overlays}
       </div>
     );
   }
@@ -631,9 +902,14 @@ export const App: React.FC = () => {
           )}
         </div>
 
-        <button className="btn btn-sm btn-agree" onClick={() => setTutorialOpen(true)}>
-          <BookIcon size={16} /> 튜토리얼 · 규칙 배우기
-        </button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button className="btn btn-sm btn-ghost" onClick={backToLanding}>
+            ← 게임 선택
+          </button>
+          <button className="btn btn-sm btn-agree" onClick={() => setTutorialOpen(true)}>
+            <BookIcon size={16} /> 튜토리얼 · 규칙 배우기
+          </button>
+        </div>
       </header>
 
       {/* Calm Focused Centerpiece — Primary Game #1: 분기점 (PR #6 3D Diorama + Firebase Realtime) */}
@@ -871,50 +1147,10 @@ export const App: React.FC = () => {
           </div>
         </div>
 
-        {/* Lower Game Selection Section — Game #2: 컬러 아틀라스 (PR #5) */}
-        <section className="portal-secondary-games" aria-label="다른 게임 선택">
-          <div className="portal-secondary-label">함께 즐길 수 있는 다른 보드게임</div>
-          <div className="atlas-game-card">
-            <div className="atlas-game-thumb" aria-hidden="true">
-              <img
-                src={`${import.meta.env.BASE_URL}color-atlas/assets/images/hero-key-art.webp`}
-                alt=""
-                className="atlas-game-thumb-bg"
-              />
-              <img
-                src={`${import.meta.env.BASE_URL}color-atlas/assets/pieces/capital.webp`}
-                alt=""
-                className="atlas-game-thumb-piece"
-              />
-            </div>
-
-            <div style={{ display: 'grid', gap: 4 }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-                <strong style={{ fontSize: 18, fontWeight: 900, letterSpacing: '-0.025em', color: 'var(--ink-primary)' }}>
-                  컬러 아틀라스 (Color Atlas)
-                </strong>
-                <span className="badge badge-amber" style={{ fontSize: 12 }}>
-                  플레이 가능 · A2 v1.4
-                </span>
-              </div>
-              <p style={{ margin: 0, fontSize: 14, color: 'var(--ink-secondary)', lineHeight: 1.5 }}>
-                육각 대륙 팀 영토전 · 포위 반전 · 랜드마크 노선 · 입체 보드 스튜디오 (교사/학생 화면 전환 지원)
-              </p>
-            </div>
-
-            <button
-              type="button"
-              className="btn btn-dark atlas-game-action"
-              onClick={openColorAtlas}
-            >
-              게임 선택
-              <ArrowRightIcon size={16} />
-            </button>
-          </div>
-        </section>
       </main>
 
       <GuidedTutorial open={tutorialOpen} context="portal" onClose={() => setTutorialOpen(false)} />
+      {overlays}
     </div>
   );
 };

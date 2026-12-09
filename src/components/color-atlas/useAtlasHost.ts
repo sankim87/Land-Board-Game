@@ -132,6 +132,8 @@ export function useAtlasHost(initialQuestions: CsvQuestion[], resumeRoom?: strin
           // ignore
         }
         setRoomCode(tr.roomCode);
+        // 게임 전환(App)이 새 방 코드를 알 수 있게 알린다.
+        window.dispatchEvent(new CustomEvent('lbg:atlas-room', { detail: tr.roomCode }));
         setMode(tr.mode);
         setStatus('ready');
         publish();
