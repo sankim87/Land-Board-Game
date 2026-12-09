@@ -42,3 +42,17 @@
 12. `ui-paint` — A single paint drop, rainbow gradient, flat glossy icon.
 13. `ui-trophy` — A gold trophy cup with a small hexagon map engraving.
 14. `board-ocean` — Seamless tileable top-down calm sea pattern, sky blue `#38BDF8` to `#0EA5E9`, subtle paper-cut wave lines, opaque background.
+
+## 이번 생성 결과 (2026-12-09)
+
+1. 22개 파일 모두 `gemini-3-pro-image`로 생성했습니다.
+2. 연결된 이미지 도구에 Nano Banana 3 선택지가 없어서 2순위 모델을 썼습니다.
+3. 배경은 `#FF00FF` 단색으로 생성했습니다.
+4. 보라·초록 계열이 많은 `emblem-violet`, `hq-violet`, `action-ink-trap`은 `#00FF00` 배경으로 생성했습니다.
+5. `hq-cobalt`, `hq-gold`, `hq-emerald`, `hq-violet`은 `hq-coral`을 참고 이미지로 넣어 같은 성채 형태를 유지했습니다.
+6. 후처리 명령은 다음과 같습니다.
+   - 지형·본부: `python3 scripts/atlas/chroma_key.py 원본.jpg public/color-atlas/assets/v2/terrain-meadow.png --kind terrain`
+   - 문장·UI: `... --kind icon`
+   - 행동 아이콘: `... --kind icon --outline` (어두운 화면에서 보이도록 흰 테두리 추가)
+   - 바다: `... --kind ocean` (가장자리를 섞어 반복 이음매 제거, 128색 PNG)
+7. Nano Banana 3로 다시 만들 때는 투명 PNG를 같은 스크립트에 넣으면 배경 제거만 건너뛰고 크기 규격을 맞춥니다.
