@@ -1,0 +1,387 @@
+// ============================================================================
+// 컬러 아틀라스 육각 보드 (SVG). 확대·축소·이동·회전·기울이기를 지원한다.
+// - 마우스: 끌어서 이동, 휠 확대/축소, Shift+휠 회전
+// - 터치: 한 손가락 이동, 두 손가락 확대/축소·회전
+// - 키보드: + / - 확대, ← → 회전, 0 맞춤
+// 지형 모형·좌표 라벨은 보드를 돌려도 항상 똑바로 선다.
+// ============================================================================
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { PublicTile } from '../../../games/color-atlas/engine/atlasGame.js';
+import { atlasAsset, emblemAsset, hqAsset, terrainAsset, svgFallback } from './atlasAssets.js';
+
+export interface BoardTeam {
+  id: string;
+  name: string;
+  main: string;
+  border: string;
+}
+
+export interface BoardMarker {
+  tileKey: string;
+  teamId: string;
+  kind: 'CAPTURE' | 'SHIELD' | 'INK_TRAP';
+  label?: string;
+}
+
+export interface AtlasBoardProps {
+  tiles: PublicTile[];
+  teams: BoardTeam[];
+  selectedKey?: string | null;
+  highlightKeys?: string[];
+  trapKeys?: string[];
+  markers?: BoardMarker[];
+  capturedKeys?: string[];
+  flippedKeys?: string[];
+  anchorKeys?: string[];
+  onTileClick?: (key: string) => void;
+  compact?: boolean;
+  showLabels?: boolean;
+  initialRotation?: number;
+  className?: string;
+}
+
+const SIZE = 50;
+const SQ3 = Math.sqrt(3);
+const PATTERN_BY_TEAM: Record<string, string> = {
+  coral: 'diag',
+  cobalt: 'wave',
+  gold: 'dots',
+  emerald: 'check',
+  violet: 'diamond',
+};
+
+const hexPoints = (size: number) =>
+  Array.from({ length: 6 }, (_, i) => {
+    const a = (Math.PI / 180) * (60 * i - 30);
+    return `${(size * Math.cos(a)).toFixed(2)},${(size * Math.sin(a)).toFixed(2)}`;
+  }).join(' ');
+
+const toXY = (q: number, r: number) => ({ x: SIZE * SQ3 * (q + r / 2), y: SIZE * 1.5 * r });
+
+interface Camera {
+  zoom: number;
+  panX: number;
+  panY: number;
+  rot: number;
+  tilt: boolean;
+}
+
+const clampZoom = (z: number) => Math.min(4, Math.max(0.5, z));
+
+export const AtlasBoard: React.FC<AtlasBoardProps> = ({
+  tiles,
+  teams,
+  selectedKey,
+  highlightKeys = [],
+  trapKeys = [],
+  markers = [],
+  capturedKeys = [],
+  flippedKeys = [],
+  anchorKeys = [],
+  onTileClick,
+  compact = false,
+  showLabels = true,
+  initialRotation = 0,
+  className,
+}) => {
+  const baseZoom = compact ? 1.08 : 1;
+  const [cam, setCam] = useState<Camera>({ zoom: baseZoom, panX: 0, panY: 0, rot: initialRotation, tilt: false });
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const gesture = useRef<{ moved: number; startDist?: number; startAngle?: number; startCam?: Camera; tileKey?: string | null; captured?: boolean } | null>(null);
+
+  const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
+  const highlight = useMemo(() => new Set(highlightKeys), [highlightKeys]);
+  const traps = useMemo(() => new Set(trapKeys), [trapKeys]);
+  const captured = useMemo(() => new Set(capturedKeys), [capturedKeys]);
+  const flipped = useMemo(() => new Set(flippedKeys), [flippedKeys]);
+  const anchors = useMemo(() => new Set(anchorKeys), [anchorKeys]);
+
+  const bounds = useMemo(() => {
+    if (!tiles.length) return { minX: -200, minY: -200, w: 400, h: 400 };
+    const xs = tiles.map((t) => toXY(t.q, t.r).x);
+    const ys = tiles.map((t) => toXY(t.q, t.r).y);
+    const ext = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) / 2 + SIZE * 1.6;
+    // 회전해도 잘리지 않도록 정사각 영역
+    return { minX: -ext, minY: -ext, w: ext * 2, h: ext * 2 };
+  }, [tiles]);
+
+  // 화면 좌표(px) → SVG 단위 비율
+  const unitsPerPx = useCallback(() => {
+    const el = svgRef.current;
+    if (!el) return 1;
+    const r = el.getBoundingClientRect();
+    return bounds.w / Math.min(r.width || 1, r.height || 1);
+  }, [bounds.w]);
+
+  const reset = () => setCam((c) => ({ zoom: baseZoom, panX: 0, panY: 0, rot: initialRotation, tilt: c.tilt }));
+  const zoomBy = (f: number) => setCam((c) => ({ ...c, zoom: clampZoom(c.zoom * f) }));
+  const rotateBy = (d: number) => setCam((c) => ({ ...c, rot: c.rot + d }));
+
+  // 휠: 확대/축소, Shift+휠: 회전 (passive 해제가 필요해 직접 등록)
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return undefined;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (e.shiftKey) {
+        setCam((c) => ({ ...c, rot: c.rot + (e.deltaY > 0 ? 15 : -15) }));
+      } else {
+        setCam((c) => ({ ...c, zoom: clampZoom(c.zoom * (e.deltaY > 0 ? 0.9 : 1.1)) }));
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const pts = [...pointers.current.values()];
+    if (pts.length === 2) {
+      const [a, b] = pts;
+      gesture.current = {
+        moved: 99,
+        startDist: Math.hypot(a.x - b.x, a.y - b.y),
+        startAngle: Math.atan2(b.y - a.y, b.x - a.x),
+        startCam: cam,
+      };
+    } else {
+      const hit = (e.target as Element).closest?.('[data-key]');
+      gesture.current = { moved: 0, tileKey: hit?.getAttribute('data-key') ?? null };
+    }
+  };
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    const prev = pointers.current.get(e.pointerId);
+    if (!prev || !gesture.current) return;
+    const next = { x: e.clientX, y: e.clientY };
+    pointers.current.set(e.pointerId, next);
+    const pts = [...pointers.current.values()];
+    if (pts.length >= 2 && gesture.current.startDist && gesture.current.startCam) {
+      const [a, b] = pts;
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      const ang = Math.atan2(b.y - a.y, b.x - a.x);
+      const sc = gesture.current.startCam;
+      setCam({
+        ...sc,
+        zoom: clampZoom(sc.zoom * (dist / gesture.current.startDist)),
+        rot: sc.rot + ((ang - (gesture.current.startAngle ?? 0)) * 180) / Math.PI,
+      });
+      return;
+    }
+    const dx = next.x - prev.x;
+    const dy = next.y - prev.y;
+    gesture.current.moved += Math.abs(dx) + Math.abs(dy);
+    if (gesture.current.moved > 6) {
+      // 끌기를 시작한 뒤에만 포인터를 붙잡는다 (탭 선택이 SVG로 빼앗기지 않도록)
+      if (!gesture.current.captured) {
+        gesture.current.captured = true;
+        (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+      }
+      const k = unitsPerPx();
+      setCam((c) => ({ ...c, panX: c.panX + dx * k, panY: c.panY + dy * k }));
+    }
+  };
+
+  const endPointer = (e: React.PointerEvent) => {
+    const g = gesture.current;
+    if (e.type === 'pointerup' && pointers.current.size === 1 && g && g.moved <= 6 && g.tileKey) {
+      onTileClick?.(g.tileKey);
+    }
+    pointers.current.delete(e.pointerId);
+    if (pointers.current.size === 0) {
+      window.setTimeout(() => {
+        gesture.current = null;
+      }, 0);
+    }
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === '+' || e.key === '=') zoomBy(1.15);
+    else if (e.key === '-') zoomBy(1 / 1.15);
+    else if (e.key === 'ArrowLeft') rotateBy(-15);
+    else if (e.key === 'ArrowRight') rotateBy(15);
+    else if (e.key === '0') reset();
+    else return;
+    e.preventDefault();
+  };
+
+  const rad = (cam.rot * Math.PI) / 180;
+  // 종이 두께(옆면)는 화면 아래쪽을 향해야 하므로 회전을 되돌린 방향으로 그린다.
+  const sideDx = 7 * Math.sin(rad);
+  const sideDy = 7 * Math.cos(rad);
+  const hex = hexPoints(SIZE - 1.5);
+  const hexInner = hexPoints(SIZE - 7);
+
+  const sorted = useMemo(() => tiles.slice().sort((a, b) => a.r - b.r || a.q - b.q), [tiles]);
+  const markersByTile = useMemo(() => {
+    const m = new Map<string, BoardMarker[]>();
+    for (const mk of markers) {
+      if (!m.has(mk.tileKey)) m.set(mk.tileKey, []);
+      m.get(mk.tileKey)!.push(mk);
+    }
+    return m;
+  }, [markers]);
+
+  return (
+    <div
+      ref={wrapRef}
+      className={`atlas-board ${compact ? 'is-compact' : ''} ${cam.tilt ? 'is-tilted' : ''} ${className ?? ''}`}
+      tabIndex={0}
+      onKeyDown={onKeyDown}
+      aria-label="육각 대륙 보드. 끌어서 이동, 휠로 확대, Shift+휠로 회전"
+      role="application"
+    >
+      <div className="atlas-board-stage">
+        <svg
+          ref={svgRef}
+          viewBox={`${bounds.minX} ${bounds.minY} ${bounds.w} ${bounds.h}`}
+          preserveAspectRatio="xMidYMid meet"
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={endPointer}
+          onPointerCancel={endPointer}
+          style={{ touchAction: 'none' }}
+        >
+          <defs>
+            <pattern id="atlas-ocean" width="256" height="256" patternUnits="userSpaceOnUse">
+              <image onError={svgFallback} href={atlasAsset('board-ocean')} width="256" height="256" />
+            </pattern>
+            <pattern id="pt-diag" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <rect width="5" height="12" fill="#fff" opacity=".22" />
+            </pattern>
+            <pattern id="pt-wave" width="24" height="12" patternUnits="userSpaceOnUse">
+              <path d="M0 8c6-6 12-6 18 0s12 6 18 0" fill="none" stroke="#fff" strokeOpacity=".28" strokeWidth="2.5" />
+            </pattern>
+            <pattern id="pt-dots" width="12" height="12" patternUnits="userSpaceOnUse">
+              <circle cx="6" cy="6" r="2.4" fill="#fff" opacity=".32" />
+            </pattern>
+            <pattern id="pt-check" width="16" height="16" patternUnits="userSpaceOnUse">
+              <rect width="8" height="8" fill="#fff" opacity=".2" />
+              <rect x="8" y="8" width="8" height="8" fill="#fff" opacity=".2" />
+            </pattern>
+            <pattern id="pt-diamond" width="14" height="14" patternUnits="userSpaceOnUse">
+              <path d="M7 1l6 6-6 6-6-6z" fill="#fff" opacity=".24" />
+            </pattern>
+            <filter id="atlas-soft" x="-20%" y="-20%" width="140%" height="140%">
+              <feDropShadow dx="0" dy="3" stdDeviation="3" floodColor="#0f172a" floodOpacity=".25" />
+            </filter>
+          </defs>
+
+          <rect x={bounds.minX * 3} y={bounds.minY * 3} width={bounds.w * 3} height={bounds.h * 3} fill="url(#atlas-ocean)" />
+
+          <g transform={`translate(${cam.panX} ${cam.panY}) rotate(${cam.rot}) scale(${cam.zoom})`}>
+            {/* 대륙 해안선 림 */}
+            {sorted.map((t) => {
+              const { x, y } = toXY(t.q, t.r);
+              return <polygon key={`rim-${t.key}`} points={hexPoints(SIZE + 7)} transform={`translate(${x} ${y})`} fill="#F5EAD6" />;
+            })}
+            {sorted.map((t) => {
+              const { x, y } = toXY(t.q, t.r);
+              const owner = t.owner ? teamById.get(t.owner) : null;
+              const base = owner?.main ?? (t.terrain === 'CRYSTAL' ? '#DBEAFE' : t.terrain === 'CAPITAL' ? '#E2E8F0' : '#E9F0DE');
+              const side = owner?.border ?? '#B9C7A8';
+              const isSel = selectedKey === t.key;
+              const isHi = highlight.has(t.key);
+              const anim = captured.has(t.key) ? 'is-captured' : flipped.has(t.key) ? 'is-flipped' : '';
+              const pattern = owner ? PATTERN_BY_TEAM[owner.id] : null;
+              const img = t.base && t.owner ? hqAsset(t.owner) : terrainAsset(t.terrain);
+              const tileMarkers = markersByTile.get(t.key) ?? [];
+              return (
+                <g
+                  key={t.key}
+                  className={`atlas-tile ${anim} ${isHi ? 'is-legal' : ''} ${onTileClick ? 'is-clickable' : ''}`}
+                  transform={`translate(${x} ${y})`}
+                  data-key={t.key}
+                  onKeyDown={(e) => {
+                    if (onTileClick && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      onTileClick(t.key);
+                    }
+                  }}
+                  tabIndex={onTileClick && isHi ? 0 : undefined}
+                  role={onTileClick ? 'button' : undefined}
+                  aria-label={`${t.label} ${owner ? owner.name : '중립'}`}
+                >
+                  <g className="atlas-tile-body">
+                    <polygon points={hex} transform={`translate(${sideDx} ${sideDy})`} fill={side} />
+                    <polygon points={hex} fill={base} stroke={owner ? owner.border : '#C9D6B8'} strokeWidth={owner ? 3 : 1.5} />
+                    {pattern && <polygon points={hexInner} fill={`url(#pt-${pattern})`} />}
+                    {t.terrain === 'CAPITAL' && <polygon points={hexPoints(SIZE - 12)} fill="#1E293B" opacity={owner ? 0.85 : 0.12} />}
+                    {isHi && (
+                      <>
+                        <polygon points={hexPoints(SIZE - 5)} fill="#fff" opacity=".35" />
+                        <polygon points={hexPoints(SIZE - 5)} fill="none" stroke="#1E293B" strokeWidth="4" strokeDasharray="9 7" className="atlas-legal-ring" />
+                      </>
+                    )}
+                    {anchors.has(t.key) && <polygon points={hexPoints(SIZE - 2)} fill="none" stroke="#1E293B" strokeWidth="7" />}
+                    {isSel && (
+                      <>
+                        <polygon points={hexPoints(SIZE - 3)} fill="none" stroke="#fff" strokeWidth="11" />
+                        <polygon points={hexPoints(SIZE - 3)} fill="none" stroke="#1E293B" strokeWidth="6" className="atlas-selected-ring" />
+                      </>
+                    )}
+                  </g>
+                  {/* 항상 똑바로 서는 레이어 */}
+                  <g transform={`rotate(${-cam.rot}) scale(${cam.zoom < 0.8 ? 1 : 1})`}>
+                    {img && (
+                      <image onError={svgFallback}
+                        href={img}
+                        x={-SIZE * 0.78}
+                        y={-SIZE * 0.98}
+                        width={SIZE * 1.56}
+                        height={SIZE * 1.56}
+                        style={{ pointerEvents: 'none' }}
+                      />
+                    )}
+                    {t.shield && (
+                      <image onError={svgFallback} href={atlasAsset('action-shield')} x={SIZE * 0.22} y={-SIZE * 0.82} width={30} height={30} />
+                    )}
+                    {traps.has(t.key) && (
+                      <image onError={svgFallback} href={atlasAsset('action-ink-trap')} x={-SIZE * 0.82} y={-SIZE * 0.82} width={30} height={30} />
+                    )}
+                    {tileMarkers.slice(0, 4).map((mk, i) => (
+                      <g key={i} transform={`translate(${-24 + i * 16} ${SIZE * 0.1})`}>
+                        <image onError={svgFallback} href={mk.kind === 'CAPTURE' ? emblemAsset(mk.teamId) : atlasAsset(mk.kind === 'SHIELD' ? 'action-shield' : 'action-ink-trap')} x={-13} y={-13} width={26} height={26} filter="url(#atlas-soft)" />
+                      </g>
+                    ))}
+                    {showLabels && (
+                      <g transform={`translate(0 ${SIZE * 0.6})`} style={{ pointerEvents: 'none' }}>
+                        <rect x={-19} y={-11} width={38} height={21} rx={10} fill="#fff" opacity=".92" />
+                        <text textAnchor="middle" y={5} className="atlas-tile-label">
+                          {t.label}
+                        </text>
+                      </g>
+                    )}
+                  </g>
+                </g>
+              );
+            })}
+          </g>
+        </svg>
+      </div>
+
+      <div className="atlas-cam" role="toolbar" aria-label="보드 보기 조절">
+        <button type="button" onClick={() => zoomBy(1.2)} aria-label="확대">＋</button>
+        <button type="button" onClick={() => zoomBy(1 / 1.2)} aria-label="축소">－</button>
+        <span className="atlas-cam-sep" />
+        <button type="button" onClick={() => rotateBy(-30)} aria-label="왼쪽으로 30도 회전">⟲</button>
+        <button type="button" onClick={() => rotateBy(30)} aria-label="오른쪽으로 30도 회전">⟳</button>
+        <button
+          type="button"
+          className={cam.tilt ? 'is-on' : ''}
+          onClick={() => setCam((c) => ({ ...c, tilt: !c.tilt }))}
+          aria-pressed={cam.tilt}
+          aria-label="보드 기울여 보기"
+        >
+          3D
+        </button>
+        <button type="button" onClick={reset} aria-label="처음 보기로 맞춤">
+          맞춤
+        </button>
+        {!compact && <span className="atlas-cam-zoom">{Math.round(cam.zoom * 100)}% · {((Math.round(cam.rot) % 360) + 360) % 360}°</span>}
+      </div>
+    </div>
+  );
+};

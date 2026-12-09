@@ -8,8 +8,8 @@ export function getScalingConfig(studentCount) {
       studentCount: n,
       teamCount: 3,
       hexRadius: 3,
-      targetLandTiles: 31,
-      landmarkCount: 4,
+      targetLandTiles: 37,
+      landmarkCount: 3,
       crystalCount: 3,
       underdogRecipientCount: 1, // Audit #7 fix: 1 underdog out of 3 teams
     };
@@ -20,7 +20,7 @@ export function getScalingConfig(studentCount) {
       teamCount: 4,
       hexRadius: 3,
       targetLandTiles: 37,
-      landmarkCount: 5,
+      landmarkCount: 4,
       crystalCount: 4,
       underdogRecipientCount: 2,
     };
@@ -29,7 +29,7 @@ export function getScalingConfig(studentCount) {
     studentCount: n,
     teamCount: 5,
     hexRadius: 4,
-    targetLandTiles: 49,
+    targetLandTiles: 61,
     landmarkCount: 6,
     crystalCount: 5,
     underdogRecipientCount: 2,
