@@ -49,6 +49,33 @@ def key_out(img: Image.Image, t0=60.0, t1=150.0) -> Image.Image:
     return im
 
 
+def defringe(im: Image.Image, band=3) -> Image.Image:
+    """가장자리 band px의 색을 안쪽 불투명 색으로 바꾼다. 알파는 그대로 둔다.
+
+    크로마키 배경색이 1px 선으로 남은 에셋(보라·초록 테두리)을 재생성 없이 고친다.
+    """
+    im = im.convert("RGBA")
+    arr = np.asarray(im).astype(np.float32)
+    a = arr[..., 3]
+    solid = np.asarray(im.getchannel("A").filter(ImageFilter.MinFilter(band * 2 + 1))) >= 250
+    edge = (a > 0) & ~solid
+    rgb = arr[..., :3].copy()
+    filled = solid.copy()
+    acc = rgb * solid[..., None]
+    w = solid.astype(np.float32)
+    # 안쪽 색을 바깥으로 한 칸씩 번지게 해서 가장자리 픽셀을 채운다
+    for _ in range(band + 3):
+        ws = np.asarray(Image.fromarray((w * 255).astype(np.uint8)).filter(ImageFilter.BoxBlur(1))).astype(np.float32) / 255
+        cs = np.stack([np.asarray(Image.fromarray(np.clip(acc[..., c], 0, 255).astype(np.uint8)).filter(ImageFilter.BoxBlur(1))).astype(np.float32) for c in range(3)], -1)
+        new = (~filled) & (ws > 0.01)
+        col = cs / np.maximum(ws, 1e-3)[..., None]
+        acc = np.where(new[..., None], col, acc)
+        w = np.where(new, 1.0, w)
+        filled |= new
+    rgb = np.where((edge & filled)[..., None], acc, rgb)
+    return Image.fromarray(np.dstack([np.clip(rgb, 0, 255), a]).astype(np.uint8), "RGBA")
+
+
 def fit(im: Image.Image, size: int, bottom_frac=None, pad=0.06) -> Image.Image:
     bbox = im.getchannel("A").point(lambda v: 255 if v > 12 else 0).getbbox()
     obj = im.crop(bbox)
@@ -90,8 +117,12 @@ def main():
     p.add_argument("src"); p.add_argument("dst")
     p.add_argument("--kind", choices=["terrain", "icon", "ocean"], required=True)
     p.add_argument("--outline", action="store_true", help="흰 스티커 테두리 추가")
+    p.add_argument("--defringe-only", action="store_true", help="크기는 그대로 두고 가장자리 색 번짐만 제거")
     a = p.parse_args()
     img = Image.open(a.src)
+    if a.defringe_only:
+        defringe(img).save(a.dst, optimize=True)
+        return
     if a.kind == "ocean":
         out = seamless(img)
     elif a.kind == "terrain":
