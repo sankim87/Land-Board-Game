@@ -6,6 +6,9 @@ import { useRoomConnection } from '../../hooks/useRoomConnection.js';
 import { LazyTransitBoard3D } from '../board/LazyTransitBoard3D.js';
 import { ClockIcon, EmblemGlyph, SoundIcon } from '../icons/GameIcons.js';
 import { GuidedTutorial } from '../tutorial/GuidedTutorial.js';
+import { DisplayLobby } from './DisplayLobby.js';
+import { FinalCountdown, RoundCallouts, useRankFlip, useScoreDeltas } from './DisplayEffects.js';
+import '../junction/junction-polish.css';
 
 interface ClassroomDisplayProps {
   roomCode: string;
@@ -149,7 +152,7 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
     roomCode,
     role: 'display',
   });
-  const { dataUrl: qrUrl } = useRoomJoinQr(roomCode, 240);
+  const { dataUrl: qrUrl } = useRoomJoinQr(roomCode, 420);
   const [muted, setMuted] = useState(soundEngine.isMuted());
   const [rotatePage, setRotatePage] = useState(0);
 
@@ -181,6 +184,11 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
       passContributionsCount: 0,
     }));
   }, [view]);
+
+  // 순위가 바뀌면 행이 미끄러지고, 오른 점수는 +N으로 잠깐 뜬다
+  const rankListRef = useRef<HTMLDivElement | null>(null);
+  useRankFlip(rankListRef, rankedRows.map((r) => r.trainId).join(','));
+  const scoreDeltas = useScoreDeltas(rankedRows);
 
   const topFive = rankedRows.slice(0, 5);
   const restRows = rankedRows.slice(5);
@@ -289,6 +297,9 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
         </div>
 
         {/* Center 4-Step Phase Strip */}
+        {view.phase === 'LOBBY' ? (
+          <span className="jx-topbar-status">입장 받는 중</span>
+        ) : (
         <div className="atelier-segmented" aria-label="라운드 진행 단계">
           {PHASE_STEPS.map((st) => (
             <span
@@ -302,6 +313,7 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
             </span>
           ))}
         </div>
+        )}
 
         {/* Right: Briefing + Round + Clock + Sound + Exit */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -317,9 +329,11 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
           >
             📺 규칙 브리핑
           </button>
-          <span className="badge badge-slate mono" style={{ fontSize: 20, padding: '5px 12px' }}>
-            {view.isPractice ? '연습 R' : `R ${view.round}/${view.totalRounds}`}
-          </span>
+          {view.phase !== 'LOBBY' && (
+            <span className="badge badge-slate mono" style={{ fontSize: 20, padding: '5px 12px' }}>
+              {view.isPractice ? '연습 R' : `R ${view.round}/${view.totalRounds}`}
+            </span>
+          )}
           {view.phase !== 'LOBBY' && view.phase !== 'DEBRIEF' && (
             <span
               className={`badge mono ${isUrgent ? 'badge-red' : 'badge-amber'}`}
@@ -349,77 +363,14 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
 
       {/* BODY: LOBBY / GRAND CHAMPION FINALE / LIVE 3D BOARD + BACK-OF-ROOM LEGIBLE RIGHT RAIL */}
       {view.phase === 'LOBBY' ? (
-        <main style={{ flex: 1, display: 'grid', placeItems: 'center', padding: 24 }}>
-          <div
-            className="editorial-card fx-float-in"
-            style={{
-              maxWidth: 920,
-              width: '100%',
-              padding: 32,
-              display: 'grid',
-              gridTemplateColumns: '260px 1fr',
-              gap: 32,
-              alignItems: 'center',
-            }}
-          >
-            <div style={{ textAlign: 'center', padding: 16, borderRadius: 14, background: '#FAF6EE', border: '1px solid #E4DCCB' }}>
-              {qrUrl ? (
-                <img src={qrUrl} alt="학생 입장 QR" style={{ width: 216, height: 216, display: 'block', margin: '0 auto', borderRadius: 8 }} />
-              ) : (
-                <div style={{ width: 216, height: 216, display: 'grid', placeItems: 'center', color: 'var(--ink-muted)', fontSize: 20 }}>QR 준비 중</div>
-              )}
-              <div className="mono" style={{ fontSize: 40, fontWeight: 900, letterSpacing: '0.09em', color: '#066E50', marginTop: 10 }}>
-                {view.roomCode}
-              </div>
-            </div>
-
-            <div style={{ display: 'grid', gap: 16 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                <img
-                  src="./assets/png/station-grand.png"
-                  alt=""
-                  style={{ width: 78, height: 'auto', filter: 'drop-shadow(0 8px 12px rgba(24,34,45,0.16))' }}
-                />
-                <div>
-                  <h2 style={{ margin: 0, fontSize: 30, fontWeight: 900, letterSpacing: '-0.03em' }}>
-                    QR을 찍고 입장하세요
-                  </h2>
-                  <div style={{ fontSize: 20, color: 'var(--ink-secondary)', marginTop: 6, fontWeight: 700 }}>
-                    {view.csvPackName} · {view.csvQuestionCount}문항
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn btn-agree"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    setLocalBriefingOpen(true);
-                  }}
-                >
-                  📺 입장 대기 중 규칙 모션 브리핑 보기
-                </button>
-              </div>
-
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, paddingTop: 12, borderTop: '1px solid #EBE3D4' }}>
-                {view.trains.length === 0 ? (
-                  <span style={{ color: 'var(--ink-muted)', fontSize: 20, fontWeight: 600 }}>
-                    교사 콘솔에서 게임을 시작하면 3D 열차가 배치됩니다.
-                  </span>
-                ) : (
-                  view.trains.map((t) => (
-                    <span key={t.id} className="badge badge-slate" style={{ fontSize: 20, padding: '6px 12px' }}>
-                      <EmblemGlyph shape={t.emblem} color={t.color} size={16} />
-                      {t.numberLabel}호 {t.displayName}
-                    </span>
-                  ))
-                )}
-              </div>
-            </div>
-          </div>
-        </main>
+        <DisplayLobby
+          view={view}
+          qrUrl={qrUrl}
+          onOpenBriefing={() => {
+            soundEngine.playClick();
+            setLocalBriefingOpen(true);
+          }}
+        />
       ) : view.phase === 'DEBRIEF' ? (
         <main className="champion-finale-scroll">
           {/* GRAND CHAMPION ANIMATED PODIUM STAGE */}
@@ -577,8 +528,10 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
                 ● {connected ? '실시간 동기화' : '재연결 중'}
               </span>
             </div>
-            <div style={{ flex: 1, minHeight: 0 }}>
+            <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
               <LazyTransitBoard3D board={view} animateResolve={true} />
+              <RoundCallouts view={view} />
+              <FinalCountdown view={view} />
             </div>
           </section>
 
@@ -640,7 +593,11 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
             </div>
 
             {/* Card 2: Top 5 + Class Average + Auto-rotating remaining ranks (Fits 12 trains in 720p, zero scroll) */}
-            <div className="editorial-card display-rail-card" style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+            <div
+              ref={rankListRef}
+              className="editorial-card display-rail-card"
+              style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}
+            >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8 }}>
                 <h2 className="editorial-card-title" style={{ margin: 0, fontSize: 20 }}>
                   상위 5열차
@@ -654,9 +611,13 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
                 {topFive.map((row) => (
                   <div
                     key={row.trainId}
-                    className="editorial-score-row display-score-row"
-                    style={{ borderLeftColor: row.color }}
+                    data-flip-id={row.trainId}
+                    className={`editorial-score-row display-score-row ${scoreDeltas[row.trainId] ? 'jx-row-gain' : ''}`}
+                    style={{ borderLeftColor: row.color, position: 'relative' }}
                   >
+                    {scoreDeltas[row.trainId] ? (
+                      <span className="jx-score-pop mono">+{scoreDeltas[row.trainId]}</span>
+                    ) : null}
                     <div className="display-score-name">
                       <span className="mono" style={{ color: 'var(--ink-muted)', marginRight: 6 }}>{row.rank}.</span>
                       {row.numberLabel}호 {row.displayName}
@@ -679,9 +640,13 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
                   {visibleRestRows.map((row) => (
                     <div
                       key={row.trainId}
-                      className="editorial-score-row display-score-row"
-                      style={{ borderLeftColor: row.color, background: '#F6F1E6' }}
+                      data-flip-id={row.trainId}
+                      className={`editorial-score-row display-score-row ${scoreDeltas[row.trainId] ? 'jx-row-gain' : ''}`}
+                      style={{ borderLeftColor: row.color, background: '#F6F1E6', position: 'relative' }}
                     >
+                      {scoreDeltas[row.trainId] ? (
+                        <span className="jx-score-pop mono">+{scoreDeltas[row.trainId]}</span>
+                      ) : null}
                       <div className="display-score-name">
                         <span className="mono" style={{ color: 'var(--ink-muted)', marginRight: 6 }}>{row.rank}.</span>
                         {row.numberLabel}호 {row.displayName}

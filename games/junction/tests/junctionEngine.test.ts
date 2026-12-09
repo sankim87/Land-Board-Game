@@ -746,3 +746,17 @@ describe('Junction v1.4 Core Rules & Edge Cases', () => {
 });
 
 
+
+describe('Display lobby roster (public projection)', () => {
+  it('lists joined names without PINs in LOBBY and clears after the game starts', () => {
+    const engine = new JunctionEngine('654321', 'host-secret');
+    engine.joinParticipant('민지');
+    engine.joinParticipant('서준');
+    const lobby = engine.projectPublicBoard();
+    expect(lobby.lobbyRoster?.map((p) => p.name)).toEqual(['민지', '서준']);
+    expect(JSON.stringify(lobby.lobbyRoster)).not.toMatch(/pin/i);
+
+    expect(engine.startGame({ practice: false, totalRounds: 5 }).ok).toBe(true);
+    expect(engine.projectPublicBoard().lobbyRoster).toEqual([]);
+  });
+});

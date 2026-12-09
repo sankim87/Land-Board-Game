@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { soundEngine } from '../../../platform/audio/soundEngine.js';
 import { ArrowRightIcon } from '../icons/GameIcons.js';
+import '../junction/junction-polish.css';
 
 export interface GuidedTutorialProps {
   open: boolean;
@@ -302,6 +303,8 @@ export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({
   const pointerRafRef = useRef<number>(0);
 
   const isExternallySynced = typeof syncedStepIdx === 'number';
+  /** 전광판 브리핑만 한 문장씩 넘긴다. 개인 화면은 한 장면의 문장을 한 번에 보여 준다. */
+  const beatMode = projectorMode;
   const stepIdx = Math.max(
     0,
     Math.min(TUTORIAL_STEPS.length - 1, isExternallySynced ? syncedStepIdx : localStepIdx),
@@ -356,22 +359,22 @@ export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({
 
   const handleAdvanceBeat = useCallback(() => {
     soundEngine.playClick();
-    if (beatIdx < maxBeat) {
+    if (beatMode && beatIdx < maxBeat) {
       setSceneAndBeat(stepIdx, beatIdx + 1);
     } else if (stepIdx < TUTORIAL_STEPS.length - 1) {
       setSceneAndBeat(stepIdx + 1, 0);
     }
-  }, [beatIdx, maxBeat, setSceneAndBeat, stepIdx]);
+  }, [beatMode, beatIdx, maxBeat, setSceneAndBeat, stepIdx]);
 
   const handlePrevBeat = useCallback(() => {
     soundEngine.playClick();
-    if (beatIdx > 0) {
+    if (beatMode && beatIdx > 0) {
       setSceneAndBeat(stepIdx, beatIdx - 1);
     } else if (stepIdx > 0) {
       const prevStep = stepIdx - 1;
-      setSceneAndBeat(prevStep, TUTORIAL_STEPS[prevStep].beats.length - 1);
+      setSceneAndBeat(prevStep, beatMode ? TUTORIAL_STEPS[prevStep].beats.length - 1 : 0);
     }
-  }, [beatIdx, setSceneAndBeat, stepIdx]);
+  }, [beatMode, beatIdx, setSceneAndBeat, stepIdx]);
 
   // Optional auto-play motion-graphic beat progression
   useEffect(() => {
@@ -381,16 +384,16 @@ export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({
       return;
     }
     const timer = window.setInterval(() => {
-      if (beatIdx < maxBeat) {
+      if (beatMode && beatIdx < maxBeat) {
         setSceneAndBeat(stepIdx, beatIdx + 1);
       } else if (stepIdx < TUTORIAL_STEPS.length - 1) {
         setSceneAndBeat(stepIdx + 1, 0);
       } else {
         setAutoPlay(false);
       }
-    }, 3400);
+    }, beatMode ? 3400 : 7000);
     return () => window.clearInterval(timer);
-  }, [open, autoPlay, activeTab, beatIdx, maxBeat, stepIdx, setSceneAndBeat]);
+  }, [open, autoPlay, activeTab, beatMode, beatIdx, maxBeat, stepIdx, setSceneAndBeat]);
 
   // Remote & keyboard navigation (Space, ArrowRight, PageDown, ArrowLeft, PageUp, Escape)
   useEffect(() => {
@@ -440,12 +443,14 @@ export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({
 
   if (!open) return null;
 
-  const progressPct = (stepIdx / (TUTORIAL_STEPS.length - 1)) * 100;
   const correctQuizCount = CHECK_QUESTIONS.filter(
     (q) => quizPicks[q.id] === q.correctIdx,
   ).length;
   const allQuizMastered = correctQuizCount === CHECK_QUESTIONS.length;
-  const isVeryLastBeat = stepIdx === TUTORIAL_STEPS.length - 1 && beatIdx === maxBeat;
+  /** 그림 무대의 강조 단계: 개인 화면은 모든 카드를 켠 상태로 보여 준다. */
+  const litIdx = beatMode ? beatIdx : maxBeat;
+  const isVeryLastBeat =
+    stepIdx === TUTORIAL_STEPS.length - 1 && (!beatMode || beatIdx === maxBeat);
   const filteredFaq = FAQ_ITEMS.filter((f) => faqFilter === 'all' || f.category === faqFilter);
 
   return (
@@ -462,128 +467,59 @@ export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({
         aria-label="분기점 모션 그래픽 가이드 및 자주 묻는 질문"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* TOP HEADER + MODE SWITCH + MOVING LOCOMOTIVE STEP RAIL */}
-        <div className="tut-header">
-          <div className="tut-header-top">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <span className="badge badge-amber mono" style={{ fontSize: projectorMode ? 14 : 12.5 }}>
-                {activeTab === 'guide'
-                  ? `SCENE ${step.num} / ${TUTORIAL_STEPS.length}`
-                  : `Q&A ${FAQ_ITEMS.length}선`}
-              </span>
-              <strong
-                style={{
-                  fontSize: projectorMode ? 22 : 17,
-                  color: '#FFFFFF',
-                  letterSpacing: '-0.02em',
-                }}
-              >
-                {projectorMode ? '전광판 합동 규칙 브리핑' : '분기점 모션 가이드 & Q&A'}
-              </strong>
-              {!projectorMode && context !== 'portal' && (
-                <span className="badge badge-dark" style={{ border: '1px solid rgba(255,255,255,0.22)' }}>
-                  {context === 'teacher' ? '교사 안내' : '언제든 다시 보기'}
-                </span>
-              )}
-              {projectorMode && (
-                <span className="badge badge-emerald">실시간 교사 동기화</span>
-              )}
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              {!projectorMode && (
-                <div className="tut-mode-tabs" role="tablist" aria-label="안내 보기 전환">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === 'guide'}
-                    className={`tut-mode-tab ${activeTab === 'guide' ? 'is-active' : ''}`}
-                    onClick={() => {
-                      soundEngine.playClick();
-                      setActiveTab('guide');
-                    }}
-                  >
-                    모션 가이드
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === 'faq'}
-                    className={`tut-mode-tab ${activeTab === 'faq' ? 'is-active' : ''}`}
-                    onClick={() => {
-                      soundEngine.playClick();
-                      setActiveTab('faq');
-                      setAutoPlay(false);
-                    }}
-                  >
-                    자주 묻는 질문 (Q&A)
-                  </button>
-                </div>
-              )}
-
-              {activeTab === 'guide' && (
+        {/* CLEAN HEADER — Color Atlas 가이드와 같은 구조: 아이콘 · 단계 표시 · 큰 제목 · 탭 · 닫기 */}
+        <div className="tut-head">
+          <img src="./assets/png/locomotive-icon.png" alt="" className="tut-head-icon" />
+          <div className="tut-head-text">
+            <span className="tut-head-eyebrow">
+              {activeTab === 'guide'
+                ? `${projectorMode ? '전광판 브리핑' : '게임 설명'} ${step.num} / ${TUTORIAL_STEPS.length} · ${step.shortLabel}`
+                : `자주 묻는 질문 ${FAQ_ITEMS.length}개`}
+            </span>
+            <h2 className="tut-head-title">
+              {activeTab === 'guide' ? step.title : '게임하다 헷갈릴 때 바로 찾아보세요'}
+            </h2>
+          </div>
+          <div className="tut-head-actions">
+            {!projectorMode && (
+              <div className="tut-mode-tabs" role="tablist" aria-label="안내 보기 전환">
                 <button
                   type="button"
-                  className={`btn btn-sm ${autoPlay ? 'btn-amber' : 'btn-ghost-dark'}`}
+                  role="tab"
+                  aria-selected={activeTab === 'guide'}
+                  className={`tut-mode-tab ${activeTab === 'guide' ? 'is-active' : ''}`}
                   onClick={() => {
                     soundEngine.playClick();
-                    setAutoPlay((v) => !v);
+                    setActiveTab('guide');
                   }}
-                  style={{ minHeight: 34 }}
-                  title="문장별로 자동 재생하거나 멈춥니다"
                 >
-                  {autoPlay ? '⏸ 자동 재생 중' : '▶ 자동 재생'}
+                  설명
                 </button>
-              )}
-
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost-dark"
-                onClick={onClose}
-                style={{ minHeight: 34 }}
-              >
-                {projectorMode ? '브리핑 스킵 (닫기)' : '닫기'}
-              </button>
-            </div>
-          </div>
-
-          {/* Interactive Step Rail with Sliding Train (Guide mode) */}
-          {activeTab === 'guide' && (
-            <div className="tut-rail-wrap" role="tablist" aria-label="모션 가이드 장면">
-              <div className="tut-rail-track">
-                <div className="tut-rail-fill" style={{ width: `${progressPct}%` }} />
-                <div
-                  className="tut-rail-train"
-                  style={{ left: `${progressPct}%` }}
-                  aria-hidden="true"
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'faq'}
+                  className={`tut-mode-tab ${activeTab === 'faq' ? 'is-active' : ''}`}
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setActiveTab('faq');
+                    setAutoPlay(false);
+                  }}
                 >
-                  🚂
-                </div>
+                  Q&amp;A
+                </button>
               </div>
-              <div className="tut-rail-stops">
-                {TUTORIAL_STEPS.map((s, idx) => {
-                  const isActive = idx === stepIdx;
-                  const isDone = idx < stepIdx;
-                  return (
-                    <button
-                      key={s.num}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      className={`tut-stop-btn ${isActive ? 'is-active' : isDone ? 'is-done' : ''}`}
-                      onClick={() => {
-                        soundEngine.playClick();
-                        setSceneAndBeat(idx, 0);
-                      }}
-                    >
-                      <span className="tut-stop-dot mono">{s.num}</span>
-                      <span className="tut-stop-label">{s.shortLabel}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+            )}
+            <button
+              type="button"
+              className="tut-close"
+              onClick={onClose}
+              aria-label={projectorMode ? '브리핑 건너뛰기' : '닫기'}
+              title={projectorMode ? '브리핑 건너뛰기' : '닫기'}
+            >
+              {projectorMode ? '건너뛰기' : '✕'}
+            </button>
+          </div>
         </div>
 
         {/* BODY CONTENT */}
@@ -666,61 +602,23 @@ export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({
           </div>
         ) : (
           <div className="tut-body" key={`scene-${step.num}`}>
-            {/* SCENE HEADER + KINETIC SENTENCE-BY-SENTENCE NARRATION */}
-            <div className="tut-narration">
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-                <span className="badge badge-teal">{step.tag}</span>
-                <div className="tut-beat-dots" aria-label="문장 진행 순서">
-                  {step.beats.map((_, bIdx) => (
-                    <button
-                      key={bIdx}
-                      type="button"
-                      className={`tut-beat-dot ${
-                        bIdx === beatIdx ? 'is-current' : bIdx < beatIdx ? 'is-seen' : ''
-                      }`}
-                      onClick={() => {
-                        soundEngine.playClick();
-                        setSceneAndBeat(stepIdx, bIdx);
-                      }}
-                      title={`${bIdx + 1}번째 설명 보기`}
-                    />
-                  ))}
-                  <span className="mono" style={{ fontSize: 11.5, color: 'var(--ink-muted)', marginLeft: 4 }}>
-                    {beatIdx + 1} / {step.beats.length}
-                  </span>
-                </div>
-              </div>
-
-              <h2 className="tut-title">{step.title}</h2>
-
-              {/* Sentence-by-sentence sequential kinetic spotlight (korean-plain-instructions) */}
-              <div className="tut-beat-stack" aria-live="polite">
-                {step.beats.map((line, bIdx) => {
-                  const state =
-                    bIdx === beatIdx ? 'is-active' : bIdx < beatIdx ? 'is-past' : 'is-upcoming';
-                  if (bIdx > beatIdx) return null;
-                  return (
-                    <div
-                      key={`${step.num}-${bIdx}`}
-                      className={`tut-beat-line ${state} fx-beat-enter`}
-                      onClick={() => setSceneAndBeat(stepIdx, bIdx)}
-                    >
-                      <span className="tut-beat-num mono">{bIdx + 1}</span>
-                      <span className="tut-beat-text">{line}</span>
-                    </div>
-                  );
-                })}
-                {beatIdx < maxBeat && (
-                  <button
-                    type="button"
-                    className="tut-next-beat-inline"
-                    onClick={handleAdvanceBeat}
+            {/* NARRATION — 개인 보기는 세 문장을 한 번에, 전광판 브리핑은 교사가 한 문장씩 넘긴다 */}
+            <ol className={`tut-beat-list ${beatMode ? 'is-beat-mode' : ''}`} aria-live="polite">
+              {step.beats.map((line, bIdx) => {
+                if (beatMode && bIdx > beatIdx) return null;
+                const state = !beatMode ? 'is-shown' : bIdx === beatIdx ? 'is-active' : 'is-past';
+                return (
+                  <li
+                    key={`${step.num}-${bIdx}`}
+                    className={`tut-beat-item ${state}`}
+                    style={{ ['--i' as string]: beatMode ? 0 : bIdx }}
                   >
-                    다음 문장 보기 ({beatIdx + 2}/{step.beats.length}) ▶
-                  </button>
-                )}
-              </div>
-            </div>
+                    <span className="tut-beat-num mono">{bIdx + 1}</span>
+                    <span>{line}</span>
+                  </li>
+                );
+              })}
+            </ol>
 
             {/* CINEMATIC 2.5D MOTION-GRAPHIC VISUAL STAGE */}
             <div
@@ -744,7 +642,7 @@ export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({
                 {/* STEP 1: SCORE FORMULA WITH LAYERED 3D OBJECTS */}
                 {stepIdx === 0 && (
                   <div className="tut-visual-grid-3">
-                    <div className={`tut-score-card is-gold ${beatIdx >= 0 ? 'is-lit' : ''}`}>
+                    <div className={`tut-score-card is-gold ${litIdx >= 0 ? 'is-lit' : ''}`}>
                       <img
                         src="./assets/png/station-grand.png"
                         alt="목적지 중앙역"
@@ -754,7 +652,7 @@ export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({
                       <strong>목적지 배송 완료</strong>
                       <p>내 열차가 지정 역에 도착하면 바로 +4점!</p>
                     </div>
-                    <div className={`tut-score-card is-emerald ${beatIdx >= 1 ? 'is-lit' : ''}`}>
+                    <div className={`tut-score-card is-emerald ${litIdx >= 1 ? 'is-lit' : ''}`}>
                       <img
                         src="./assets/png/golden-pass-crest.png"
                         alt="통행표 인장"
@@ -764,7 +662,7 @@ export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({
                       <strong>통행 기여 보너스</strong>
                       <p>내 선로로 남이 통과할 때마다 +1점!</p>
                     </div>
-                    <div className={`tut-score-card is-blue ${beatIdx >= 2 ? 'is-lit' : ''}`}>
+                    <div className={`tut-score-card is-blue ${litIdx >= 2 ? 'is-lit' : ''}`}>
                       <img
                         src="./assets/png/coin-ticket.png"
                         alt="크레딧 코인"
@@ -978,17 +876,17 @@ export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({
                 {/* STEP 4: QUIZ TIER LADDER */}
                 {stepIdx === 3 && (
                   <div className="tut-tier-ladder">
-                    <div className={`tut-tier-card ${beatIdx >= 0 ? 'is-lit' : ''}`}>
+                    <div className={`tut-tier-card ${litIdx >= 0 ? 'is-lit' : ''}`}>
                       <span className="badge badge-slate mono">티어 1 · 1~2정답</span>
                       <strong>+1 크레딧 (C)</strong>
                       <p>기본 통행·협상 자금을 확보해요.</p>
                     </div>
-                    <div className={`tut-tier-card is-mid ${beatIdx >= 1 ? 'is-lit' : ''}`}>
+                    <div className={`tut-tier-card is-mid ${litIdx >= 1 ? 'is-lit' : ''}`}>
                       <span className="badge badge-sky mono">티어 2 · 2~3정답</span>
                       <strong>+2 크레딧 (C)</strong>
                       <p>다리 통행표를 바로 협상할 여유가 생겨요.</p>
                     </div>
-                    <div className={`tut-tier-card is-top ${beatIdx >= 1 ? 'is-lit' : ''}`}>
+                    <div className={`tut-tier-card is-top ${litIdx >= 1 ? 'is-lit' : ''}`}>
                       <span className="badge badge-amber mono">티어 3 · 만점</span>
                       <strong>+2C + 우선권 부스트</strong>
                       <p>건설이 겹쳐도 내가 먼저 선로를 따내요!</p>
@@ -1344,16 +1242,41 @@ export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({
               <button
                 type="button"
                 className="btn btn-secondary"
-                disabled={stepIdx === 0 && beatIdx === 0}
+                disabled={stepIdx === 0 && (!beatMode || beatIdx === 0)}
                 onClick={handlePrevBeat}
               >
                 ← 이전
               </button>
 
-              <span className="mono" style={{ fontSize: 12.5, color: 'var(--ink-muted)', fontWeight: 700 }}>
-                장면 {step.num}/{TUTORIAL_STEPS.length} · 문장 {beatIdx + 1}/{step.beats.length}
-                {projectorMode ? ' · Space/→ 다음' : ''}
-              </span>
+              <div className="tut-dots" role="tablist" aria-label="설명 장면">
+                {TUTORIAL_STEPS.map((s, idx) => (
+                  <button
+                    key={s.num}
+                    type="button"
+                    role="tab"
+                    aria-selected={idx === stepIdx}
+                    aria-label={`${s.num}. ${s.shortLabel}`}
+                    title={`${s.num}. ${s.shortLabel}`}
+                    className={`tut-dot ${idx === stepIdx ? 'is-active' : idx < stepIdx ? 'is-done' : ''}`}
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setSceneAndBeat(idx, 0);
+                    }}
+                  />
+                ))}
+                <button
+                  type="button"
+                  className={`tut-autoplay ${autoPlay ? 'is-on' : ''}`}
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setAutoPlay((v) => !v);
+                  }}
+                  aria-label={autoPlay ? '자동 재생 멈추기' : '자동 재생'}
+                  title={autoPlay ? '자동 재생 멈추기' : '자동 재생'}
+                >
+                  {autoPlay ? '❚❚' : '▶'}
+                </button>
+              </div>
 
               {!isVeryLastBeat ? (
                 <button
@@ -1361,15 +1284,7 @@ export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({
                   className="btn btn-primary"
                   onClick={handleAdvanceBeat}
                 >
-                  {beatIdx < maxBeat ? (
-                    <>
-                      다음 문장 <ArrowRightIcon size={16} color="#FFFFFF" />
-                    </>
-                  ) : (
-                    <>
-                      다음 장면 <ArrowRightIcon size={16} color="#FFFFFF" />
-                    </>
-                  )}
+                  다음 <ArrowRightIcon size={16} color="#FFFFFF" />
                 </button>
               ) : (
                 <button

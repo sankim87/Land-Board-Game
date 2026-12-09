@@ -16,6 +16,7 @@ import {
 } from '../icons/GameIcons.js';
 import { TUTORIAL_STEP_BEATS, TUTORIAL_STEP_COUNT } from '../tutorial/GuidedTutorial.js';
 import { CsvUploadModal } from './CsvUploadModal.js';
+import '../junction/junction-polish.css';
 
 interface TeacherConsoleProps {
   roomCode: string;
@@ -598,13 +599,14 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
 
             {/* Right: QR Code & Teacher Tip */}
             <div className="ticket-card" style={{ padding: '26px 26px', textAlign: 'center', display: 'grid', gap: 14 }}>
-              <div>
-                <span className="badge badge-green">학생 스마트폰 입장 QR</span>
-                <div
-                  className="mono"
-                  style={{ fontSize: 42, fontWeight: 900, letterSpacing: '0.1em', color: '#066E50', marginTop: 8, lineHeight: 1.1 }}
-                >
-                  {pub.roomCode}
+              <div style={{ display: 'grid', gap: 12, justifyItems: 'center' }}>
+                <h2 className="jx-teacher-qr-title">휴대폰으로 입장하세요</h2>
+                <div className="jx-code is-compact" aria-label={`방 코드 ${pub.roomCode}`}>
+                  {pub.roomCode.split('').map((d, i) => (
+                    <span key={i} className="jx-code-digit mono" style={{ ['--i' as string]: i }}>
+                      {d}
+                    </span>
+                  ))}
                 </div>
               </div>
               {qrDataUrl && (
@@ -612,9 +614,9 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                   src={qrDataUrl}
                   alt="입장 QR"
                   style={{
-                    width: 214,
-                    height: 214,
-                    borderRadius: 14,
+                    width: 240,
+                    height: 240,
+                    borderRadius: 18,
                     border: '1.5px solid var(--border-light)',
                     margin: '0 auto',
                     display: 'block',
