@@ -154,6 +154,10 @@ describe('WebSocket 3-Role Switching & State Projection Integration', () => {
       }
 
       const allActions = [
+        'teacher:updateSettings',
+        'teacher:setTotalRounds',
+        'student:submitBonusQuiz',
+        'student:secretTap',
         'teacher:setPairingMode',
         'teacher:selectSamplePack',
         'teacher:uploadCsv',
@@ -200,6 +204,12 @@ describe('WebSocket 3-Role Switching & State Projection Integration', () => {
             playerIdB: v,
             practice: v,
             totalRounds: v,
+            rounds: v,
+            mapVariation: v,
+            mysteryBoxes: v,
+            secretMissions: v,
+            quizSec: v,
+            negotiateSec: v,
             deltaSec: v,
             trainId: v,
             creditDelta: v,

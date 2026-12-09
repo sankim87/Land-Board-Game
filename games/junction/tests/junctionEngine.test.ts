@@ -10,6 +10,8 @@ function createStartedEngine(playerNames: string[], pairingMode: 'auto' | 'solo'
   const engine = new JunctionEngine('123456', 'host-secret');
   engine.setPairingMode(pairingMode);
   const players = playerNames.map((n) => engine.joinParticipant(n).participant!);
+  // 규칙 검증은 좌표가 고정된 예전 맵에서, 상자·비밀 미션 없이 한다.
+  engine.updateSettings({ mapVariation: 'classic', mysteryBoxes: 'off', secretMissions: false });
   const started = engine.startGame({ practice: false, totalRounds: 5 });
   expect(started.ok).toBe(true);
   return { engine, players };

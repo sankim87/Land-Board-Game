@@ -1,5 +1,7 @@
 import { runBotActionsForPhase, spawnBots } from '../engine/bots.js';
 import { JunctionEngine } from '../engine/junctionEngine.js';
+import { validateJunctionMap } from '../shared/maps.js';
+import type { JunctionGameSettings } from '../shared/types.js';
 
 function mulberry32(seed: number): () => number {
   let a = seed;
@@ -176,7 +178,8 @@ function runScenario(
     }
   }
 
-  const maxSeatWinRatePct = runEqualArchetypeFairness(students, 60, pairingMode);
+  // 6좌석 60판은 표본 잡음(±5%p)이 커서 기준 25%를 우연히 넘는다. 소규모는 200판으로 잰다.
+  const maxSeatWinRatePct = runEqualArchetypeFairness(students, students <= 6 ? 200 : 60, pairingMode);
 
   return {
     label,
@@ -216,6 +219,90 @@ for (const r of results) {
   }
   if (r.students >= 12 && r.r1TurnSavingDeliveryRatePct < 80) {
     console.error(`R1 TURN-SAVING VIOLATION in ${r.label}: r1TurnSavingDeliveryRatePct=${r.r1TurnSavingDeliveryRatePct}% < 80%`);
+    process.exitCode = 1;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 맵 변형·물음표 상자 비교 (판마다 달라지는 맵이 고정 맵보다 불공정해지지 않는지)
+// ---------------------------------------------------------------------------
+interface VariantSummary {
+  label: string;
+  avgDeliveriesPerTrain: number;
+  zeroDeliveryTrainRatePct: number;
+  avgTopBottomGap: number;
+  boxesOpenedPerGame: number;
+  secretMissionClearPct: number;
+  invalidMaps: number;
+  distinctMaps: number;
+}
+
+function runVariant(label: string, students: number, games: number, patch: Partial<JunctionGameSettings>): VariantSummary {
+  let trains = 0;
+  let deliveries = 0;
+  let zero = 0;
+  let gap = 0;
+  let boxes = 0;
+  let missions = 0;
+  let invalid = 0;
+  const maps = new Set<string>();
+  for (let g = 0; g < games; g += 1) {
+    const rng = mulberry32(7000 * students + g + 3);
+    const engine = new JunctionEngine(`V${g}`, 'host');
+    spawnBots(engine, students);
+    engine.updateSettings(patch);
+    engine.startGame({ practice: false, totalRounds: 5, rng });
+    if (!validateJunctionMap(engine.map).ok) invalid += 1;
+    maps.add(Object.values(engine.map.edges).map((e) => `${e.id}${e.kind[0]}`).sort().join(''));
+    for (let r = 1; r <= 5; r += 1) {
+      runBotActionsForPhase(engine, rng);
+      engine.advancePhase();
+      runBotActionsForPhase(engine, rng);
+      engine.advancePhase();
+      runBotActionsForPhase(engine, rng);
+      engine.advancePhase();
+      boxes += engine.lastResolution?.openedBoxes?.length ?? 0;
+      engine.advancePhase();
+    }
+    const arr = Array.from(engine.trains.values());
+    trains += arr.length;
+    for (const t of arr) {
+      deliveries += t.deliveriesCompleted;
+      if (t.deliveriesCompleted === 0) zero += 1;
+      if (t.secretMission?.completed) missions += 1;
+    }
+    const scores = arr.map((t) => t.score).sort((a, b) => b - a);
+    gap += (scores[0] ?? 0) - (scores[scores.length - 1] ?? 0);
+  }
+  return {
+    label,
+    avgDeliveriesPerTrain: Number((deliveries / Math.max(1, trains)).toFixed(2)),
+    zeroDeliveryTrainRatePct: Number(((zero / Math.max(1, trains)) * 100).toFixed(1)),
+    avgTopBottomGap: Number((gap / games).toFixed(1)),
+    boxesOpenedPerGame: Number((boxes / games).toFixed(1)),
+    secretMissionClearPct: Number(((missions / Math.max(1, trains)) * 100).toFixed(1)),
+    invalidMaps: invalid,
+    distinctMaps: maps.size,
+  };
+}
+
+const variants = [
+  runVariant('고정 맵 · 상자 없음 (예전 방식)', 12, 30, { mapVariation: 'classic', mysteryBoxes: 'off', secretMissions: false }),
+  runVariant('섞인 맵 · 상자 보통 · 비밀 미션 (기본값)', 12, 30, { mapVariation: 'shuffle', mysteryBoxes: 'normal', secretMissions: true }),
+  runVariant('혼돈 맵 · 상자 많이 · 비밀 미션', 12, 30, { mapVariation: 'chaos', mysteryBoxes: 'many', secretMissions: true }),
+];
+console.log(JSON.stringify(variants, null, 2));
+
+const baseline = variants[0];
+for (const v of variants.slice(1)) {
+  if (v.invalidMaps > 0) {
+    console.error(`MAP VALIDATION VIOLATION in ${v.label}: ${v.invalidMaps} invalid maps`);
+    process.exitCode = 1;
+  }
+  if (v.zeroDeliveryTrainRatePct > baseline.zeroDeliveryTrainRatePct + 5) {
+    console.error(
+      `RANDOM MAP FAIRNESS VIOLATION in ${v.label}: zero-delivery ${v.zeroDeliveryTrainRatePct}% vs classic ${baseline.zeroDeliveryTrainRatePct}%`,
+    );
     process.exitCode = 1;
   }
 }

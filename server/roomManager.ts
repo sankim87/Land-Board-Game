@@ -464,6 +464,33 @@ export class RoomManager {
             });
             break;
           }
+          case 'teacher:updateSettings': {
+            const patch: Record<string, unknown> = {};
+            if (typeof msg.mapVariation === 'string') patch.mapVariation = msg.mapVariation;
+            if (typeof msg.mysteryBoxes === 'string') patch.mysteryBoxes = msg.mysteryBoxes;
+            if (typeof msg.secretMissions === 'boolean') patch.secretMissions = msg.secretMissions;
+            for (const key of ['rounds', 'quizSec', 'negotiateSec', 'finalizeSec', 'resolveSec']) {
+              if (msg[key] === undefined) continue;
+              const n = parseFiniteNumber(msg[key]);
+              if (n === null) {
+                patch.__invalid = true;
+                break;
+              }
+              patch[key] = Math.trunc(n);
+            }
+            result = patch.__invalid
+              ? { ok: false, error: '설정 값은 유효한 숫자여야 해요.' }
+              : engine.updateSettings(patch as Parameters<typeof engine.updateSettings>[0]);
+            break;
+          }
+          case 'teacher:setTotalRounds': {
+            const n = parseFiniteNumber(msg.totalRounds);
+            result =
+              n === null
+                ? { ok: false, error: '라운드 수는 유효한 숫자여야 해요.' }
+                : engine.setTotalRounds(Math.trunc(n));
+            break;
+          }
           case 'teacher:setTutorialSync': {
             const active = typeof msg.active === 'boolean' ? msg.active : undefined;
             const stepIdx = msg.stepIdx === undefined ? undefined : parseFiniteNumber(msg.stepIdx) ?? undefined;
@@ -685,6 +712,16 @@ export class RoomManager {
               },
               actionId,
             );
+            break;
+          case 'student:submitBonusQuiz':
+            if (typeof msg.answer !== 'string') {
+              result = { ok: false, error: '답안이 올바르지 않아요.' };
+            } else {
+              result = engine.submitBonusQuiz(pid, msg.answer, actionId);
+            }
+            break;
+          case 'student:secretTap':
+            result = engine.secretTap(pid);
             break;
           case 'student:partnerNote':
             result = engine.sendPartnerNote(pid, typeof msg.note === 'string' ? msg.note : '');

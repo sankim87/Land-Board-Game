@@ -16,6 +16,58 @@ export type MapPresetId = '6x6' | '8x8' | '10x10';
 
 export type EdgeKind = 'public' | 'candidate' | 'private';
 
+/**
+ * 맵 변형 강도.
+ * - classic: 예전과 같은 고정 맵
+ * - shuffle: 다리 위치·광장·랜드마크·구역·공용 선로가 판마다 바뀌고 일부 선로가 끊긴다
+ * - chaos: shuffle보다 끊긴 선로와 섞인 공용 선로가 더 많다
+ */
+export type MapVariation = 'classic' | 'shuffle' | 'chaos';
+export type MysteryBoxMode = 'off' | 'normal' | 'many';
+
+/** 물음표 상자. 내용은 열 때 정하므로 공개 맵에 실어도 아무것도 새지 않는다. */
+export interface MysteryBox {
+  id: string;
+  stationId: string;
+  spawnedRound: number;
+}
+
+export type MysteryBoxEffect =
+  | 'dud'
+  | 'credits'
+  | 'points'
+  | 'quiz'
+  | 'tailwind'
+  | 'headwind'
+  | 'reroute'
+  | 'boost';
+
+export type SecretMissionKind = 'bridge' | 'box' | 'build' | 'pass_give' | 'landmark' | 'quiz';
+
+export interface SecretMissionState {
+  kind: SecretMissionKind;
+  title: string;
+  detail: string;
+  target: number;
+  progress: number;
+  completed: boolean;
+  completedRound: number | null;
+  reward: number;
+}
+
+export interface JunctionGameSettings {
+  /** 본 게임 라운드 수(로비에서 고르고, 게임 중에도 늘리거나 줄일 수 있다) */
+  rounds: number;
+  mapVariation: MapVariation;
+  mysteryBoxes: MysteryBoxMode;
+  secretMissions: boolean;
+  /** 단계별 제한 시간(초) */
+  quizSec: number;
+  negotiateSec: number;
+  finalizeSec: number;
+  resolveSec: number;
+}
+
 export interface StationNode {
   id: string;
   row: number;
@@ -57,6 +109,12 @@ export interface JunctionMapState {
   stations: Record<string, StationNode>;
   edges: Record<string, RailEdge>;
   plazas: PlazaBlock[];
+  /** 맵 생성 방식. 없으면 classic(예전 스냅샷 호환). */
+  variation?: MapVariation;
+  /** 시작 사유 선로를 깔 가로 회랑 행(우선순위 순). 없으면 크기별 고정값을 쓴다. */
+  corridorRows?: number[];
+  /** 아직 열리지 않은 물음표 상자 */
+  mysteryBoxes?: MysteryBox[];
 }
 
 export type OfferType = 'paid_pass' | 'mutual_swap' | 'swap_with_diff';
@@ -190,13 +248,21 @@ export interface PublicResolutionSummary {
   /** Public-only event feed — STRICTLY ZERO private prices or secret deals */
   publicEvents: Array<{
     id: string;
-    kind: 'build' | 'plaza' | 'pass' | 'blocked' | 'delivery' | 'teacher';
+    kind: 'build' | 'plaza' | 'pass' | 'blocked' | 'delivery' | 'teacher' | 'box';
     text: string;
     trainId?: string;
     edgeId?: string;
   }>;
   /** Train IDs that earned +1 pass contribution (suppressed when skipped due to consecutive partner!) */
   passContributionAwardedTrainIds: string[];
+  /** 이번 라운드에 열린 물음표 상자 */
+  openedBoxes?: Array<{
+    boxId: string;
+    stationId: string;
+    trainId: string;
+    effect: MysteryBoxEffect;
+    label: string;
+  }>;
 }
 
 export interface PrivateSettlementReceipt {
@@ -222,6 +288,10 @@ export interface PrivateSettlementReceipt {
   teacherScoreDelta: number;
   walletAfter: number;
   scoreAfter: number;
+  /** 이번 라운드에 연 물음표 상자 결과(없으면 생략) */
+  boxSummary?: string;
+  /** 이번 라운드에 몰래 달성한 비밀 미션 보상 */
+  secretMissionPoints?: number;
 }
 
 export interface TeacherAdjustmentLog {
@@ -269,6 +339,28 @@ export interface AuthoritativeTrain {
   draft: TrainDraft;
   quiz: TrainQuizState;
   lastReceipt: PrivateSettlementReceipt | null;
+  /** 물음표 퀴즈 상자에서 받은 보너스 문제(다음 퀴즈 단계에 풀 수 있다) */
+  bonusQuiz?: {
+    question: CsvQuestion;
+    answered: boolean;
+    correct: boolean | null;
+    /** 다음 퀴즈 라운드 번호. 이 라운드 퀴즈 단계에서만 풀 수 있다. */
+    round: number;
+  } | null;
+  /** 물음표 상자 퀴즈 보상을 기다리는 중(다음 라운드 시작 때 문제로 바뀐다) */
+  pendingBonusQuiz?: boolean;
+  secretMission?: SecretMissionState | null;
+  /** 비밀 미션 진행용 누적 기록 */
+  stats?: {
+    bridgesCrossed: number;
+    boxesOpened: number;
+    edgesBuilt: number;
+    passesGiven: number;
+    landmarksVisited: string[];
+    quizCorrect: number;
+  };
+  /** 학생 폰 숨은 동전(이스터에그)을 이미 찾았는지 */
+  secretCoinFound?: boolean;
 }
 
 /**
@@ -327,6 +419,8 @@ export interface PublicBoardView {
   csvQuestionCount: number;
   /** Synced teacher-controlled classroom display briefing overlay (skippable anytime) */
   tutorialSync?: TutorialSyncState;
+  /** 교사가 고른 게임 설정(맵 변형·물음표 상자·비밀 미션·단계 시간) */
+  settings?: JunctionGameSettings;
   map: JunctionMapState;
   trains: PublicTrainSummary[];
   /** Only voluntarily broadcasted map postings */
@@ -415,6 +509,16 @@ export interface StudentPrivateView {
   /** Strictly filtered to offers involving myTrainId ONLY */
   myOffers: PrivateOffer[];
   myReceipt: PrivateSettlementReceipt | null;
+  /** 물음표 상자 보너스 문제(퀴즈 단계에만, 정답은 빼고) */
+  myBonusQuiz?: {
+    question: QuizQuestionPublicForStudent;
+    answered: boolean;
+    correct: boolean | null;
+  } | null;
+  /** 내 열차만 보는 비밀 미션 */
+  mySecretMission?: SecretMissionState | null;
+  /** 숨은 동전을 이미 찾았는지 */
+  secretCoinFound?: boolean;
 }
 
 /**

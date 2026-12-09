@@ -40,6 +40,19 @@ export function spawnBots(engine: JunctionEngine, count: number): number {
 }
 
 /**
+ * 실제 교실에서는 모든 열차가 동시에 협상한다. 봇이 늘 t_1부터 제안하면 앞 번호 열차가 좋은 거래를
+ * 먼저 차지해 좌석 편향이 생기므로, 단계마다 열차 순서를 섞는다.
+ */
+function shuffledTrains(engine: JunctionEngine, rng: () => number) {
+  const arr = Array.from(engine.trains.values());
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+/**
  * Finds shortest path (array of edge IDs) under an edge predicate.
  */
 function findShortestPathEdges(
@@ -115,7 +128,7 @@ export function runBotActionsForPhase(
 
   if (engine.phase === 'NEGOTIATE') {
     // Pass 1: Build / Maintenance & Create offers/postings
-    for (const train of engine.trains.values()) {
+    for (const train of shuffledTrains(engine, rng)) {
       const driver = engine.participants.get(train.driverPlayerId);
       const stationmaster = engine.participants.get(train.stationmasterPlayerId);
 
@@ -221,7 +234,7 @@ export function runBotActionsForPhase(
     }
 
     // Pass 2: Respond to incoming offers & public postings
-    for (const train of engine.trains.values()) {
+    for (const train of shuffledTrains(engine, rng)) {
       const sm = engine.participants.get(train.stationmasterPlayerId);
       if (!sm?.isBot) continue;
 
@@ -251,7 +264,7 @@ export function runBotActionsForPhase(
   }
 
   if (engine.phase === 'FINALIZE') {
-    for (const train of engine.trains.values()) {
+    for (const train of shuffledTrains(engine, rng)) {
       const sm = engine.participants.get(train.stationmasterPlayerId);
       const driver = engine.participants.get(train.driverPlayerId);
 
@@ -307,7 +320,21 @@ export function runBotActionsForPhase(
         const myBuildEdgeId =
           train.draft.buildChoice.kind === 'build' ? train.draft.buildChoice.edgeId : null;
 
+        // 지난 라운드에 남의 선로 앞에서 막혔으면 이번에는 무료 길(공용·자기 선로)로 돌아간다.
+        // (사람 학생도 두 번 연속 같은 곳에서 막히면 우회하므로, 봇이 5라운드 내내 같은 곳에서 멈추지 않게 한다.)
+        const lastMove = engine.lastResolution?.movements.find((m) => m.trainId === train.id);
+        const wasBlockedByOwner = Boolean(
+          lastMove?.steps.some((st) => st.outcome === 'blocked' && st.ownerTrainId && st.ownerTrainId !== train.id),
+        );
         const path =
+          (wasBlockedByOwner
+            ? findShortestPathEdges(
+                engine,
+                train.stationId,
+                destId,
+                (e) => e.kind === 'public' || e.ownerTrainId === train.id,
+              )
+            : null) ??
           findShortestPathEdges(
             engine,
             train.stationId,
