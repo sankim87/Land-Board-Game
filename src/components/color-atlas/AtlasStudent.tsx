@@ -14,6 +14,7 @@ import type {
 import { joinAtlasRoom, type AtlasStudentClient } from '../../../platform/transport/atlas/atlasTransport.js';
 import { AtlasBoard, type BoardMarker } from './AtlasBoard.js';
 import { atlasAsset, emblemAsset } from './atlasAssets.js';
+import { AtlasGuide } from './AtlasGuide.js';
 import { Timer } from './AtlasHost.js';
 import './atlas.css';
 
@@ -81,6 +82,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const [priv, setPriv] = useState<AtlasPrivateView | null>(null);
   const [toast, setToast] = useState<{ ok: boolean; msg: string; id: number } | null>(null);
   const [online, setOnline] = useState(true);
+  const [guideOpen, setGuideOpen] = useState(false);
   const clientRef = useRef<AtlasStudentClient | null>(null);
 
   // 출격 초안 (확정 전 로컬 상태)
@@ -217,11 +219,15 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
             <span>{priv.me.name}{online ? '' : ' · 연결 끊김'}</span>
           </div>
         </div>
-        <div className="st-paint" aria-label={`보유 물감 ${priv.me.paint}`}>
-          <img src={atlasAsset('ui-paint')} alt="" />
-          <strong>{priv.me.paint}</strong>
+        <div className="st-head-right">
+          <button type="button" className="st-help" onClick={() => setGuideOpen(true)} aria-label="게임 설명 보기">?</button>
+          <div className="st-paint" aria-label={`보유 물감 ${priv.me.paint}`}>
+            <img src={atlasAsset('ui-paint')} alt="" />
+            <strong>{priv.me.paint}</strong>
+          </div>
         </div>
       </header>
+      <AtlasGuide open={guideOpen} onClose={() => setGuideOpen(false)} />
 
       {pub.phase !== 'LOBBY' && pub.phase !== 'RESULT' && (
         <div className="st-status">

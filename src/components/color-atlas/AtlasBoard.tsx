@@ -3,6 +3,7 @@
 // - 마우스: 끌어서 이동, 휠 확대/축소, Shift+휠 회전
 // - 터치: 한 손가락 이동, 두 손가락 확대/축소·회전
 // - 키보드: + / - 확대, ← → 회전, 0 맞춤
+// 3D 보기는 AtlasIsland3D(떠 있는 섬)가 맡는다. 예전 CSS 기울이기는 없앴다.
 // 지형 모형·좌표 라벨은 보드를 돌려도 항상 똑바로 선다.
 // ============================================================================
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -38,6 +39,8 @@ export interface AtlasBoardProps {
   showLabels?: boolean;
   initialRotation?: number;
   className?: string;
+  /** 3D(떠 있는 섬) 보기로 바꾸는 버튼 동작. 없으면 버튼을 숨긴다. */
+  onSwitchTo3D?: () => void;
 }
 
 const SIZE = 50;
@@ -63,7 +66,6 @@ interface Camera {
   panX: number;
   panY: number;
   rot: number;
-  tilt: boolean;
 }
 
 const clampZoom = (z: number) => Math.min(4, Math.max(0.5, z));
@@ -83,9 +85,10 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
   showLabels = true,
   initialRotation = 0,
   className,
+  onSwitchTo3D,
 }) => {
   const baseZoom = compact ? 1.08 : 1;
-  const [cam, setCam] = useState<Camera>({ zoom: baseZoom, panX: 0, panY: 0, rot: initialRotation, tilt: false });
+  const [cam, setCam] = useState<Camera>({ zoom: baseZoom, panX: 0, panY: 0, rot: initialRotation });
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -115,7 +118,7 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
     return bounds.w / Math.min(r.width || 1, r.height || 1);
   }, [bounds.w]);
 
-  const reset = () => setCam((c) => ({ zoom: baseZoom, panX: 0, panY: 0, rot: initialRotation, tilt: c.tilt }));
+  const reset = () => setCam((c) => ({ zoom: baseZoom, panX: 0, panY: 0, rot: initialRotation }));
   const zoomBy = (f: number) => setCam((c) => ({ ...c, zoom: clampZoom(c.zoom * f) }));
   const rotateBy = (d: number) => setCam((c) => ({ ...c, rot: c.rot + d }));
 
@@ -227,7 +230,7 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
   return (
     <div
       ref={wrapRef}
-      className={`atlas-board ${compact ? 'is-compact' : ''} ${cam.tilt ? 'is-tilted' : ''} ${className ?? ''}`}
+      className={`atlas-board ${compact ? 'is-compact' : ''} ${className ?? ''}`}
       tabIndex={0}
       onKeyDown={onKeyDown}
       aria-label="육각 대륙 보드. 끌어서 이동, 휠로 확대, Shift+휠로 회전"
@@ -368,18 +371,15 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
         <span className="atlas-cam-sep" />
         <button type="button" onClick={() => rotateBy(-30)} aria-label="왼쪽으로 30도 회전">⟲</button>
         <button type="button" onClick={() => rotateBy(30)} aria-label="오른쪽으로 30도 회전">⟳</button>
-        <button
-          type="button"
-          className={cam.tilt ? 'is-on' : ''}
-          onClick={() => setCam((c) => ({ ...c, tilt: !c.tilt }))}
-          aria-pressed={cam.tilt}
-          aria-label="보드 기울여 보기"
-        >
-          3D
-        </button>
         <button type="button" onClick={reset} aria-label="처음 보기로 맞춤">
           맞춤
         </button>
+        {onSwitchTo3D && (
+          <>
+            <span className="atlas-cam-sep" />
+            <button type="button" onClick={onSwitchTo3D} aria-label="떠 있는 섬 3D로 보기">3D</button>
+          </>
+        )}
         {!compact && <span className="atlas-cam-zoom">{Math.round(cam.zoom * 100)}% · {((Math.round(cam.rot) % 360) + 360) % 360}°</span>}
       </div>
     </div>
