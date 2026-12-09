@@ -19,9 +19,14 @@ from PIL import Image, ImageFilter
 import numpy as np
 
 
+def needs_keying(img: Image.Image) -> bool:
+    """배경이 불투명해서 크로마키로 지워야 하는 이미지인지 판단한다."""
+    return np.asarray(img.convert("RGBA"))[..., 3].min() >= 250
+
+
 def key_out(img: Image.Image, t0=60.0, t1=150.0) -> Image.Image:
     rgba = np.asarray(img.convert("RGBA")).astype(np.float32)
-    if rgba[..., 3].min() < 250:  # 이미 투명 배경
+    if not needs_keying(img):  # 이미 투명 배경
         return img.convert("RGBA")
     rgb = rgba[..., :3]
     border = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]])
@@ -112,28 +117,44 @@ def seamless(img: Image.Image, size=1024) -> Image.Image:
     return Image.fromarray((a * (1 - w) + b * w).astype(np.uint8), "RGB")
 
 
+def process(img: Image.Image, kind: str, outline=False, defringe_mode="auto") -> Image.Image:
+    """원본 이미지를 규격 에셋으로 만든다. generate_nb3.py도 이 함수를 쓴다.
+
+    defringe_mode:
+      auto  크로마키로 배경을 지운 경우에만 가장자리 정리 (기본값)
+      on    항상 가장자리 정리
+      off   가장자리 정리 안 함
+    투명 PNG를 그대로 받은 경우 auto는 정리를 건너뛴다. 7px보다 가는 디테일(깃대, 얇은 테두리)이
+    주변 색으로 번지는 것을 막기 위해서다.
+    """
+    if kind == "ocean":
+        return seamless(img).quantize(colors=128, method=Image.MEDIANCUT, dither=Image.NONE)
+    keyed = needs_keying(img)
+    clean = key_out(img)
+    if defringe_mode == "on" or (defringe_mode == "auto" and keyed):
+        clean = defringe(clean)
+    if kind == "terrain":
+        return fit(clean, 512, bottom_frac=0.18)
+    out = fit(clean, 256, pad=0.09 if outline else 0.06)
+    return sticker(out) if outline else out
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("src"); p.add_argument("dst")
-    p.add_argument("--kind", choices=["terrain", "icon", "ocean"], required=True)
+    p.add_argument("--kind", choices=["terrain", "icon", "ocean"], help="--defringe-only가 아니면 필수")
     p.add_argument("--outline", action="store_true", help="흰 스티커 테두리 추가")
+    p.add_argument("--defringe", choices=["auto", "on", "off"], default="auto",
+                   help="가장자리 색 번짐 제거 (auto: 크로마키를 한 경우에만)")
     p.add_argument("--defringe-only", action="store_true", help="크기는 그대로 두고 가장자리 색 번짐만 제거")
     a = p.parse_args()
     img = Image.open(a.src)
     if a.defringe_only:
         defringe(img).save(a.dst, optimize=True)
         return
-    if a.kind == "ocean":
-        out = seamless(img)
-    elif a.kind == "terrain":
-        out = fit(key_out(img), 512, bottom_frac=0.18)
-    else:
-        out = fit(key_out(img), 256, pad=0.09 if a.outline else 0.06)
-        if a.outline:
-            out = sticker(out)
-    if a.kind == "ocean":
-        out = out.quantize(colors=128, method=Image.MEDIANCUT, dither=Image.NONE)
-    out.save(a.dst, optimize=True)
+    if not a.kind:
+        p.error("--kind가 필요합니다 (--defringe-only일 때만 생략 가능)")
+    process(img, a.kind, a.outline, a.defringe).save(a.dst, optimize=True)
 
 
 if __name__ == "__main__":

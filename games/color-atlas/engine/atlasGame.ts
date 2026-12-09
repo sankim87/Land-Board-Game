@@ -90,6 +90,8 @@ export interface AtlasPlayer {
   lightningQuestionId: string | null;
   lightningCorrect: boolean | null;
   seenQuestionIds: string[];
+  /** 라운드 안 관문 퀴즈 결과 (타일별 1회). 출격을 취소해도 남아 재시도를 막는다. */
+  gateResults: Record<string, { questionId: string | null; correct: boolean | null }>;
   botNextAt: number;
 }
 
@@ -155,7 +157,8 @@ export interface AtlasPublicView {
   round: number;
   maxRounds: number;
   timerEndsAt: number | null;
-  timerRemainingSec: number;
+  /** 멈췄을 때만 남은 초. 진행 중에는 timerEndsAt으로 기기에서 직접 센다 (매 초 쓰기 방지). */
+  pausedRemainingSec: number | null;
   paused: boolean;
   radius: number;
   tiles: PublicTile[];
@@ -330,6 +333,7 @@ export function addPlayer(s: AtlasState, id: string, name: string, opts: { isBot
     lightningQuestionId: null,
     lightningCorrect: null,
     seenQuestionIds: [],
+    gateResults: {},
     botNextAt: 0,
   };
   s.players[id] = p;
@@ -476,18 +480,21 @@ export function applyAction(
         // 팀원 합산으로 최소량을 채울 수 있으므로 개인 최소는 1로 두고, 판정에서 팀 합계를 검사한다.
         if (cost < 1) return { ok: false, error: `물감을 1 이상 걸어 주세요. (팀 합계 최소 ${min})` };
       }
-      const prevGate = p.deployment && p.deployment.tileKey === tile.key ? p.deployment : null;
       const needsGate = action.action === 'CAPTURE' && (tile.terrain === 'CAPITAL' || tile.terrain === 'CRYSTAL') && !tile.firstCaptured;
       let gateQuestionId: string | null = null;
       let gateCorrect: boolean | null = null;
       if (needsGate) {
-        if (prevGate?.gateQuestionId) {
-          gateQuestionId = prevGate.gateQuestionId;
-          gateCorrect = prevGate.gateCorrect;
+        p.gateResults ??= {};
+        const prev = p.gateResults[tile.key];
+        if (prev) {
+          // 같은 라운드에 이미 받은 관문 문제·결과를 그대로 쓴다 (취소 후 재출격으로 다시 풀 수 없음)
+          gateQuestionId = prev.questionId;
+          gateCorrect = prev.correct;
         } else {
           const q = pickQuestion(s, p, 'hard', rng);
           gateQuestionId = q?.id ?? null;
           if (q) p.seenQuestionIds = [...p.seenQuestionIds.slice(-30), q.id];
+          p.gateResults[tile.key] = { questionId: gateQuestionId, correct: null };
         }
       }
       p.deployment = { tileKey: tile.key, action: action.action, paint: cost, gateQuestionId, gateCorrect, updatedAt: now };
@@ -503,6 +510,8 @@ export function applyAction(
       const correct = gradeAnswer(q, String(action.answer ?? ''));
       recordAttempt(s, q.id, correct);
       d.gateCorrect = correct;
+      p.gateResults ??= {};
+      p.gateResults[d.tileKey] = { questionId: q.id, correct };
       if (correct) p.correct += 1;
       else p.wrong += 1;
       s.seq += 1;
@@ -553,6 +562,8 @@ function contestedTileKeys(s: AtlasState): Set<string> {
 function beginRound(s: AtlasState, now: number) {
   // 이월 상한(30) → 크리스탈 보너스 순환 분배 (감사 #5)
   for (const t of s.teams) {
+    // 이월 상한(30)은 접속 여부와 상관없이 팀원 전원에게 적용한다.
+    for (const m of playersOf(s, t.id)) m.paint = Math.min(Math.max(0, Math.floor(m.paint)), 30);
     const members = playersOf(s, t.id).filter((p) => p.connected || p.isBot);
     if (!members.length) continue;
     const crystals = Object.values(s.tiles).filter((x) => x.terrain === 'CRYSTAL' && x.ownerTeamId === t.id).length;
@@ -563,6 +574,7 @@ function beginRound(s: AtlasState, now: number) {
   }
   for (const p of Object.values(s.players)) {
     p.deployment = null;
+    p.gateResults = {};
     p.lightningQuestionId = null;
     p.lightningCorrect = null;
     p.currentQuestionId = null;
@@ -763,12 +775,21 @@ export function resolveRound(s: AtlasState, now: number) {
   s.tiles = Object.fromEntries(tiles.entries());
   recomputeScores(s);
   // 다음 라운드 동점 판정용 순위
-  const ranked = [...s.teams].sort((a, b) => s.scores[b.id].total - s.scores[a.id].total);
-  ranked.forEach((t, i) => (s.prevRanks[t.id] = i + 1));
+  // 동점 팀은 같은 순위 (경쟁 순위: 1, 1, 3 …) — 배열 순서가 동점 판정에 영향을 주지 않도록
+  s.prevRanks = competitionRanks(s);
 
   if (lines.length === 0) lines.push('이번 라운드는 판세 변화가 없어요.');
   s.lastReveal = { round: s.round, lines, events, capturedKeys, flippedKeys, anchorKeys, routeGains };
   for (const l of lines.slice(0, 6)) pushLog(s, now, l);
+}
+
+export function competitionRanks(s: AtlasState): Record<TeamId, number> {
+  const out: Record<TeamId, number> = {};
+  for (const t of s.teams) {
+    const mine = s.scores[t.id]?.total ?? 0;
+    out[t.id] = 1 + s.teams.filter((o) => (s.scores[o.id]?.total ?? 0) > mine).length;
+  }
+  return out;
 }
 
 export function recomputeScores(s: AtlasState) {
@@ -779,6 +800,8 @@ export function recomputeScores(s: AtlasState) {
       teamId: t.id,
       cumulativeRouteBonus: s.routeTotals[t.id] ?? 0,
       cumulativeEncircleBonus: s.encircleTotals[t.id] ?? 0,
+      // 마지막 라운드(피버)는 황금 수도 40 → 80점
+      capitalFeverDouble: s.round === s.maxRounds && s.phase !== 'LOBBY',
     });
     s.scores[t.id] = {
       tilePoints: sc.tilePoints,
@@ -874,8 +897,7 @@ export function computeAwards(s: AtlasState): AtlasAwards {
 }
 
 export function projectPublic(s: AtlasState, now: number): AtlasPublicView {
-  const ranked = [...s.teams].sort((a, b) => (s.scores[b.id]?.total ?? 0) - (s.scores[a.id]?.total ?? 0));
-  const remainingMs = s.pausedRemainingMs ?? (s.phaseEndsAt !== null ? s.phaseEndsAt - now : 0);
+  const ranks = competitionRanks(s);
   const lobbyMembers = Object.values(s.players).map((p) => ({ id: p.id, name: p.name, connected: p.connected, isBot: p.isBot }));
   return {
     game: 'color-atlas',
@@ -883,7 +905,7 @@ export function projectPublic(s: AtlasState, now: number): AtlasPublicView {
     round: s.round,
     maxRounds: s.maxRounds,
     timerEndsAt: s.phaseEndsAt,
-    timerRemainingSec: Math.max(0, Math.ceil(remainingMs / 1000)),
+    pausedRemainingSec: s.pausedRemainingMs !== null ? Math.ceil(s.pausedRemainingMs / 1000) : null,
     paused: s.pausedRemainingMs !== null,
     radius: s.radius,
     tiles: Object.values(s.tiles).map((t) => ({
@@ -904,7 +926,7 @@ export function projectPublic(s: AtlasState, now: number): AtlasPublicView {
       headerText: t.headerText,
       border: t.border,
       score: s.scores[t.id] ?? { tilePoints: 0, routeBonus: 0, encircleBonus: 0, total: 0, tiles: 0 },
-      rank: ranked.findIndex((x) => x.id === t.id) + 1,
+      rank: ranks[t.id] ?? 1,
       members: playersOf(s, t.id).map((p) => ({ id: p.id, name: p.name, connected: p.connected, isBot: p.isBot })),
       readyCount: playersOf(s, t.id).filter((p) =>
         s.phase === 'DEPLOY' ? Boolean(p.deployment) : s.phase === 'LIGHTNING' ? p.lightningCorrect !== null : false,

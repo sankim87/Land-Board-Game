@@ -14,16 +14,18 @@
 동작:
   1. docs/color-atlas/nano-banana-prompts.md의 공통 스타일 문장 + 객체별 프롬프트로 요청한다.
   2. 모델이 돌려준 투명 PNG를 raw 폴더에 그대로 저장한다.
-  3. chroma_key.py의 규격 맞춤(fit, sticker, seamless)과 가장자리 정리(defringe)를 거쳐
-     같은 파일명·같은 크기로 out-dir에 저장한다.
-  4. 모델이 배경을 불투명하게 준 경우에는 chroma_key.key_out이 단색 배경을 지운다.
+  3. chroma_key.process로 규격 크기(512/256/1024)에 맞춰 같은 파일명으로 out-dir에 저장한다.
+  4. 모델이 배경을 불투명하게 준 경우에만 단색 배경을 지우고 가장자리를 정리한다(--defringe auto).
+     투명 PNG를 받으면 가장자리 정리를 건너뛴다. 강제로 하려면 --defringe on.
 """
 import argparse
 import base64
 import io
 import json
+import mimetypes
 import os
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -85,31 +87,25 @@ def generate(name: str, key: str, ref: Path | None) -> bytes:
     parts = [{"text": build_prompt(name)}]
     if ref:
         parts.append({"text": "Match the object shape of this reference image exactly; change only the team color and symbol."})
-        parts.append({"inlineData": {"mimeType": "image/png", "data": base64.b64encode(ref.read_bytes()).decode()}})
+        mime = mimetypes.guess_type(ref.name)[0] or "image/png"
+        parts.append({"inlineData": {"mimeType": mime, "data": base64.b64encode(ref.read_bytes()).decode()}})
     body = {"contents": [{"parts": parts}], "generationConfig": {"responseModalities": ["IMAGE"]}}
     req = urllib.request.Request(
         ENDPOINT.format(model=MODEL),
         data=json.dumps(body).encode(),
         headers={"Content-Type": "application/json", "x-goog-api-key": key},
     )
-    with urllib.request.urlopen(req, timeout=180) as r:
-        data = json.load(r)
+    try:
+        with urllib.request.urlopen(req, timeout=180) as r:
+            data = json.load(r)
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")[:1000]
+        raise RuntimeError(f"{name}: Gemini API 오류 HTTP {e.code}: {detail}") from None
     for cand in data.get("candidates", []):
         for part in cand.get("content", {}).get("parts", []):
             if "inlineData" in part:
                 return base64.b64decode(part["inlineData"]["data"])
     raise RuntimeError(f"{name}: 응답에 이미지가 없습니다: {json.dumps(data)[:300]}")
-
-
-def postprocess(name: str, raw: Image.Image) -> Image.Image:
-    kind, outline, _ = ASSETS[name]
-    if kind == "ocean":
-        return ck.seamless(raw).quantize(colors=128, method=Image.MEDIANCUT, dither=Image.NONE)
-    keyed = ck.key_out(raw)
-    if kind == "terrain":
-        return ck.defringe(ck.fit(keyed, 512, bottom_frac=0.18))
-    out = ck.defringe(ck.fit(keyed, 256, pad=0.09 if outline else 0.06))
-    return ck.sticker(out) if outline else out
 
 
 def main():
@@ -118,6 +114,8 @@ def main():
     p.add_argument("--list", action="store_true", help="에셋 이름 목록 출력")
     p.add_argument("--ref", type=Path, help="형태를 맞출 참고 이미지 (hq-* 권장: hq-coral.png)")
     p.add_argument("--out-dir", type=Path, default=OUT_DIR)
+    p.add_argument("--defringe", choices=["auto", "on", "off"], default="auto",
+                   help="가장자리 색 번짐 제거 (auto: 모델이 불투명 배경을 줘서 크로마키를 한 경우에만)")
     p.add_argument("--raw-dir", type=Path, default=Path("/tmp/atlas-nb3-raw"))
     a = p.parse_args()
     if a.list or not a.names:
@@ -134,7 +132,8 @@ def main():
     for name in a.names:
         png = generate(name, key, a.ref)
         (a.raw_dir / f"{name}.png").write_bytes(png)
-        out = postprocess(name, Image.open(io.BytesIO(png)))
+        kind, outline, _ = ASSETS[name]
+        out = ck.process(Image.open(io.BytesIO(png)), kind, outline, a.defringe)
         dst = a.out_dir / f"{name}.png"
         out.save(dst, optimize=True)
         print(f"{name}: {out.size[0]}x{out.size[1]} -> {dst}")

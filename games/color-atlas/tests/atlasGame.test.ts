@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { getSamplePackQuestions } from '../../../platform/csv/samples.js';
+import { getNeighbors } from '../shared/hexGrid.js';
 import {
   addBots,
   addPlayer,
+  competitionRanks,
+  recomputeScores,
+  setConnected,
   advancePhase,
   applyAction,
   createAtlasGame,
@@ -64,6 +68,60 @@ describe('color atlas game flow', () => {
     expect(applyAction(g, 'p1', { type: 'deploy:set', tileKey: target, action: 'CAPTURE', paint: 1 }, 1000 + 51_000).ok).toBe(false);
   });
 
+  it('gate quiz cannot be rerolled by cancel and redeploy', () => {
+    const rng = seeded(5);
+    const g = createAtlasGame(questions);
+    addPlayer(g, 'p1', '지우');
+    startGame(g, 0, rng);
+    g.players.p1.paint = 60;
+    // 크리스탈을 출격 가능 칸으로 만든다
+    const crystal = Object.values(g.tiles).find((t) => t.terrain === 'CRYSTAL')!;
+        for (const n of getNeighbors(crystal.q, crystal.r)) if (g.tiles[n.key] && !g.tiles[n.key].isBase) { g.tiles[n.key].ownerTeamId = g.players.p1.teamId; break; }
+    advancePhase(g, 1000, rng); // DEPLOY
+    expect(applyAction(g, 'p1', { type: 'deploy:set', tileKey: crystal.key, action: 'CAPTURE', paint: 25 }, 1100, rng).ok).toBe(true);
+    const firstQ = g.players.p1.deployment!.gateQuestionId;
+    applyAction(g, 'p1', { type: 'deploy:gate', answer: '틀린답' }, 1200, rng);
+    applyAction(g, 'p1', { type: 'deploy:clear' }, 1300, rng);
+    applyAction(g, 'p1', { type: 'deploy:set', tileKey: crystal.key, action: 'CAPTURE', paint: 25 }, 1400, rng);
+    expect(g.players.p1.deployment!.gateQuestionId).toBe(firstQ);
+    expect(g.players.p1.deployment!.gateCorrect).toBe(false);
+    expect(applyAction(g, 'p1', { type: 'deploy:gate', answer: 'x' }, 1500, rng).ok).toBe(false);
+  });
+
+  it('carryover cap 30 applies to disconnected players and ties share a rank', () => {
+    const rng = seeded(9);
+    const g = createAtlasGame(questions);
+    addPlayer(g, 'p1', '지우');
+    addBots(g, 5, 0);
+    startGame(g, 0, rng);
+    g.players.p1.paint = 80;
+    setConnected(g, 'p1', false);
+    for (let i = 0; i < 4; i++) advancePhase(g, 1000 * (i + 1), rng); // → 다음 라운드 CHARGE
+    expect(g.round).toBe(2);
+    expect(g.players.p1.paint).toBeLessThanOrEqual(30 + 30 * 3);
+    expect(g.players.p1.paint).not.toBe(80);
+    const ranks = competitionRanks(g);
+    const totals = g.teams.map((t) => g.scores[t.id].total);
+    for (const t of g.teams) for (const o of g.teams) if (g.scores[t.id].total === g.scores[o.id].total) expect(ranks[t.id]).toBe(ranks[o.id]);
+    expect(totals.length).toBe(3);
+  });
+
+  it('public view has no per-second timer field (no write every second)', () => {
+    const g = createAtlasGame(questions);
+    addPlayer(g, 'p1', '지우');
+    startGame(g, 0);
+    expect(JSON.stringify(projectPublic(g, 1000))).toBe(JSON.stringify(projectPublic(g, 9000)));
+  });
+
+  it('capital is worth 80 in the fever (last) round', () => {
+    const g = createAtlasGame(questions, { maxRounds: 1 });
+    addPlayer(g, 'p1', '지우');
+    startGame(g, 0);
+    g.tiles['0,0'].ownerTeamId = g.players.p1.teamId;
+    recomputeScores(g);
+    expect(g.scores[g.players.p1.teamId].tilePoints).toBe(80 + 10);
+  });
+
   it('quiz reward: medium correct gives 15, second correct adds combo 10', () => {
     const rng = seeded(1);
     const g = createAtlasGame(questions);
@@ -75,7 +133,9 @@ describe('color atlas game flow', () => {
       const answer = questions.find((x) => x.id === q.id)!.answer;
       const before = g.players.p1.paint;
       applyAction(g, 'p1', { type: 'quiz:answer', questionId: q.id, answer }, 20, rng);
-      expect(g.players.p1.paint - before).toBe(expected * (questions.find((x) => x.id === q.id)!.bonus === 'GOLD' ? 1 : 1));
+      const gold = questions.find((x) => x.id === q.id)!.bonus === 'GOLD';
+      // 황금 문제는 기본 보상만 2배 (콤보 +10은 그대로)
+      expect(g.players.p1.paint - before).toBe(gold ? expected + 15 : expected);
     }
   });
 });

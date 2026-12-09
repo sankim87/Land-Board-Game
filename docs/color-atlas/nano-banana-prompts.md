@@ -16,7 +16,10 @@
 4. 실제 교체: `python3 scripts/atlas/generate_nb3.py terrain-meadow` (기본 저장 위치는 `public/color-atlas/assets/v2/`)
 5. 본부 5종은 형태를 맞추려고 참고 이미지를 넣습니다: `python3 scripts/atlas/generate_nb3.py hq-gold --ref public/color-atlas/assets/v2/hq-coral.png`
 6. 스크립트는 원본 PNG를 `/tmp/atlas-nb3-raw/`에 남깁니다.
-7. 스크립트는 아래 규격에 맞게 크기를 맞추고, 가장자리 색 번짐을 지우고(`defringe`), 행동 아이콘에는 흰 테두리를 두릅니다.
+7. 스크립트는 아래 규격에 맞게 크기를 맞추고, 행동 아이콘에는 흰 테두리를 두릅니다.
+10. 가장자리 색 번짐 제거(`defringe`)는 모델이 불투명 배경을 줘서 크로마키를 한 경우에만 자동으로 합니다(`--defringe auto`).
+11. 투명 PNG를 받았는데도 가장자리에 색 선이 보이면 `--defringe on`으로 다시 돌립니다. 7px보다 가는 디테일은 주변 색이 번질 수 있으니 결과를 확인합니다.
+12. `chroma_key.py`도 같은 `--defringe auto|on|off` 옵션을 씁니다.
 8. 프롬프트 원문은 스크립트 안 `STYLE`, `ASSETS`에 있습니다. 이 문서의 프롬프트를 바꾸면 스크립트도 같이 바꿉니다.
 9. 2026-12-09 시험 생성 1장은 약 6.8초 걸렸습니다.
 

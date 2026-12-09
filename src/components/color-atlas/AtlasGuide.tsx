@@ -16,7 +16,7 @@ import {
   SHIELD_COST,
 } from '../../../games/color-atlas/engine/boardResolver.js';
 import { TEAM_PALETTES, TERRAIN_META } from '../../../games/color-atlas/shared/themeTokens.js';
-import { atlasAsset, emblemAsset, hqAsset, terrainAsset } from './atlasAssets.js';
+import { atlasAsset, emblemAsset, hqAsset, terrainAsset, svgFallback } from './atlasAssets.js';
 
 const TEAM = Object.fromEntries(TEAM_PALETTES.map((t) => [t.id, t])) as Record<string, (typeof TEAM_PALETTES)[number]>;
 
@@ -73,7 +73,7 @@ const MiniHexes: React.FC<{ tiles: MiniTile[]; size?: number; label: string }> =
 // ---------------------------------------------------------------------------
 const TERRAIN_ORDER = ['CAPITAL', 'CRYSTAL', 'LANDMARK', 'HARBOR', 'FOG_RUINS', 'MEADOW'] as const;
 const TERRAIN_NOTE: Record<string, string> = {
-  CAPITAL: '섬 한가운데 땅이에요. 처음 차지할 때 관문 퀴즈를 맞혀야 해요.',
+  CAPITAL: `섬 한가운데 땅이에요. 처음 차지할 때 관문 퀴즈를 맞혀야 해요. 마지막 라운드에는 ${TERRAIN_META.CAPITAL.feverPoints}점이에요.`,
   CRYSTAL: '처음 차지할 때 관문 퀴즈를 맞혀야 해요. 1곳마다 다음 라운드에 팀 물감 +30을 나눠 받아요.',
   LANDMARK: '이어진 우리 땅에 2곳 이상 모이면 노선 보너스를 받아요.',
   HARBOR: '바닷가에 있는 땅이에요.',
@@ -101,7 +101,7 @@ function PageGoal() {
           ]}
         />
         <span className="ag-arrow" aria-hidden>→</span>
-        <img className="ag-big-icon" src={atlasAsset('ui-trophy')} alt="우승 트로피" />
+        <img onError={svgFallback} className="ag-big-icon" src={atlasAsset('ui-trophy')} alt="우승 트로피" />
       </div>
       <ol className="ag-list">
         <li>반 친구들이 3~5팀으로 나뉘어요.</li>
@@ -121,7 +121,7 @@ function PageTerrain() {
           const meta = TERRAIN_META[id];
           return (
             <li key={id}>
-              <img src={terrainAsset(id) ?? ''} alt="" />
+              <img onError={svgFallback} src={terrainAsset(id) ?? ''} alt="" />
               <div>
                 <b>{meta.label}</b>
                 <span className="ag-tags">
@@ -134,7 +134,7 @@ function PageTerrain() {
           );
         })}
         <li>
-          <img src={hqAsset('coral')} alt="" />
+          <img onError={svgFallback} src={hqAsset('coral')} alt="" />
           <div>
             <b>{TERRAIN_META.BASE.label}</b>
             <span className="ag-tags"><em>{TERRAIN_META.BASE.points}점</em><em className="is-lock">빼앗을 수 없음</em></span>
@@ -183,7 +183,7 @@ function PageRound() {
         {steps.map((s, i) => (
           <li key={s.title}>
             <span className="ag-step-no">{i + 1}</span>
-            {s.img ? <img src={s.img} alt="" /> : <span className="ag-bolt" aria-hidden>⚡</span>}
+            {s.img ? <img onError={svgFallback} src={s.img} alt="" /> : <span className="ag-bolt" aria-hidden>⚡</span>}
             <b>{s.title}</b>
             <span className="ag-sec">{s.sec}초</span>
             <ul>
@@ -223,7 +223,7 @@ function PageActions() {
       <ul className="ag-actions">
         {acts.map((a) => (
           <li key={a.title}>
-            <img src={a.img} alt="" />
+            <img onError={svgFallback} src={a.img} alt="" />
             <b>{a.title}</b>
             <span className="ag-cost">{a.cost}</span>
             <ul>
@@ -245,9 +245,9 @@ function PageClash() {
   return (
     <div className="ag-page ag-clash">
       <div className="ag-visual">
-        <img className="ag-mid-icon" src={emblemAsset('coral')} alt="코랄 파이어" />
+        <img onError={svgFallback} className="ag-mid-icon" src={emblemAsset('coral')} alt="코랄 파이어" />
         <MiniHexes label="두 팀이 부딪힌 크리스탈 땅" size={44} tiles={[{ q: 0, r: 0, img: terrainAsset('CRYSTAL') }]} />
-        <img className="ag-mid-icon" src={emblemAsset('cobalt')} alt="코발트 웨이브" />
+        <img onError={svgFallback} className="ag-mid-icon" src={emblemAsset('cobalt')} alt="코발트 웨이브" />
       </div>
       <p className="ag-formula">
         전투력 = <b>건 물감</b> + <b>협동 +{COOP_BONUS}</b> + <b>번개 퀴즈 +{LIGHTNING_QUIZ_BONUS}</b>
@@ -389,7 +389,7 @@ export const AtlasGuide: React.FC<{ open: boolean; onClose: () => void; startPag
     <div className="ag-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <section className="ag-modal" role="dialog" aria-modal="true" aria-labelledby="ag-title">
         <header className="ag-head">
-          <img src={atlasAsset('terrain-capital')} alt="" />
+          <img onError={svgFallback} src={atlasAsset('terrain-capital')} alt="" />
           <div>
             <span className="ag-kicker">게임 설명 {page + 1} / {PAGES.length}</span>
             <h2 id="ag-title">{cur.title}</h2>
