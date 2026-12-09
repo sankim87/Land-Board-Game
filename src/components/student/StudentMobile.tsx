@@ -335,7 +335,8 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
               onClick={onOpenTutorial}
               aria-label="규칙 설명과 자주 묻는 질문 열기"
             >
-              <BookIcon size={18} />
+              <BookIcon size={16} />
+              <span>규칙·Q&amp;A</span>
             </button>
           </div>
           {myTrain && (
@@ -1459,6 +1460,9 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
               }}
             />
             {connected ? '실시간 연결됨' : '재연결 중...'}
+            <span style={{ color: 'var(--ink-muted)', fontWeight: 700 }}>
+              · 재입장 PIN <strong className="mono" style={{ color: 'var(--ink-primary)' }}>{me.pin}</strong>
+            </span>
           </span>
           <button
             onClick={onExit}

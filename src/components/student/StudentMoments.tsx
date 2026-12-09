@@ -84,8 +84,11 @@ export const StudentMoments: React.FC<{ view: StudentPrivateView | null }> = ({ 
     if (paid > 0) lines.push(`통행료 −${paid}C`);
     if (receipt.maintenanceCreditEarned > 0) lines.push(`정비 +${receipt.maintenanceCreditEarned}C`);
 
-    // 기차 기적 소리가 먼저 나므로 결과 소리는 조금 늦게 낸다
-    const later = (fn: () => void) => window.setTimeout(fn, 700);
+    // 기차 기적 소리가 먼저 나므로 결과 소리는 조금 늦게 낸다 (화면을 떠나면 취소)
+    let soundTimer: number | undefined;
+    const later = (fn: () => void) => {
+      soundTimer = window.setTimeout(fn, 700);
+    };
     if (receipt.delivered) {
       later(() => soundEngine.playDelivery());
       buzz([40, 60, 40, 60, 120]);
@@ -120,6 +123,9 @@ export const StudentMoments: React.FC<{ view: StudentPrivateView | null }> = ({ 
         lines: lines.length > 0 ? lines : [receipt.movementSummary],
       });
     }
+    return () => {
+      if (soundTimer !== undefined) window.clearTimeout(soundTimer);
+    };
   }, [phase, receipt?.round, receipt?.trainId]);
 
   useEffect(() => {

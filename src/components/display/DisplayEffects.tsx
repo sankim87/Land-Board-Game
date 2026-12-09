@@ -32,14 +32,21 @@ const CALLOUT_MAX = 6;
 
 export const RoundCallouts: React.FC<{ view: PublicBoardView }> = ({ view }) => {
   const [current, setCurrent] = useState<{ ev: PublicEvent; idx: number; total: number } | null>(null);
-  const shownRoundRef = useRef<number | null>(null);
+  /** 이미 띄운 라운드 키. 연습 R1 → 본게임 R1, 로비 복귀 후 새 게임 R1을 서로 다른 라운드로 본다. */
+  const shownKeyRef = useRef<string | null>(null);
   const res = view.lastResolution;
   const active = view.phase === 'RESOLVE' && res !== null;
 
+  const roundKey = res ? `${view.isPractice ? 'P' : 'R'}:${res.round}:${res.publicEvents[0]?.id ?? ''}` : null;
+
   useEffect(() => {
-    if (!active || !res) return;
-    if (shownRoundRef.current === res.round) return;
-    shownRoundRef.current = res.round;
+    if (view.phase === 'LOBBY') shownKeyRef.current = null;
+  }, [view.phase]);
+
+  useEffect(() => {
+    if (!active || !res || !roundKey) return;
+    if (shownKeyRef.current === roundKey) return;
+    shownKeyRef.current = roundKey;
     if (prefersReducedMotion()) return;
 
     const queue = [...res.publicEvents]
@@ -64,7 +71,7 @@ export const RoundCallouts: React.FC<{ view: PublicBoardView }> = ({ view }) => 
       window.setTimeout(() => setCurrent(null), CALLOUT_START_MS + queue.length * CALLOUT_EACH_MS),
     );
     return () => timers.forEach((t) => window.clearTimeout(t));
-  }, [active, res?.round]);
+  }, [active, roundKey]);
 
   useEffect(() => {
     if (!active) setCurrent(null);

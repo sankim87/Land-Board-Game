@@ -774,14 +774,18 @@
 }
 
 .jx-m-help {
-  width: 46px;
-  height: 46px;
-  border-radius: 14px;
+  height: 42px;
+  padding: 0 12px;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+  border-radius: 999px;
   border: 1.5px solid rgba(255, 255, 255, 0.45);
   background: rgba(255, 255, 255, 0.16);
   color: inherit;
-  display: grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
   cursor: pointer;
 }
 
