@@ -4,6 +4,7 @@
 // 이슈 #8 U-2: 출격은 "타일 → 행동 → 물감 → 확정" 4단계를 하단 시트 한 곳에 둔다.
 // ============================================================================
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { WRONG_COOLDOWN_MS } from '../../../games/color-atlas/engine/atlasGame.js';
 import type {
   AskedQuestion,
   AtlasAction,
@@ -13,7 +14,7 @@ import type {
 } from '../../../games/color-atlas/engine/atlasGame.js';
 import { joinAtlasRoom, type AtlasStudentClient } from '../../../platform/transport/atlas/atlasTransport.js';
 import { AtlasBoard, type BoardMarker } from './AtlasBoard.js';
-import { atlasAsset, emblemAsset } from './atlasAssets.js';
+import { atlasAsset, emblemAsset, svgFallback } from './atlasAssets.js';
 import { Timer } from './AtlasHost.js';
 import './atlas.css';
 
@@ -82,6 +83,21 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const [toast, setToast] = useState<{ ok: boolean; msg: string; id: number } | null>(null);
   const [online, setOnline] = useState(true);
   const clientRef = useRef<AtlasStudentClient | null>(null);
+  const privRef = useRef<AtlasPrivateView | null>(null);
+  privRef.current = priv;
+  // 오답 대기 시간은 학생 기기 시계로 센다 (교사 기기와 시계가 달라도 3초 그대로)
+  const [localCooldownUntil, setLocalCooldownUntil] = useState(0);
+  const [, setTick] = useState(0);
+  const lastResultAt = priv?.lastResult?.at ?? null;
+  useEffect(() => {
+    if (priv?.lastResult && !priv.lastResult.correct) {
+      setLocalCooldownUntil(Date.now() + WRONG_COOLDOWN_MS);
+      const id = window.setTimeout(() => setTick((n) => n + 1), WRONG_COOLDOWN_MS + 50);
+      return () => window.clearTimeout(id);
+    }
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastResultAt]);
 
   // 출격 초안 (확정 전 로컬 상태)
   const [selKey, setSelKey] = useState<string | null>(null);
@@ -143,6 +159,9 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
     if (pub?.phase !== 'DEPLOY') {
       setSelKey(null);
       setAct('CAPTURE');
+    } else {
+      // 출격 단계가 시작되면 기본값을 보유 물감 전부로 맞춘다.
+      setPaint(Math.max(1, privRef.current?.me.paint ?? 1));
     }
   }, [pub?.phase, pub?.round]);
   useEffect(() => {
@@ -203,22 +222,25 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const selTile = selKey ? pub.tiles.find((t) => t.key === selKey) ?? null : null;
   const minInvest = selKey ? priv.minInvest[selKey] ?? 10 : 10;
   const teamPaintOnSel = priv.teammates.filter((t) => t.deployment?.tileKey === selKey && t.deployment.action === 'CAPTURE').reduce((a, t) => a + (t.deployment?.paint ?? 0), 0);
-  const cost = act === 'CAPTURE' ? paint : 15;
-  const canConfirm = Boolean(selKey && legalFor.includes(selKey) && cost <= priv.me.paint && (act !== 'CAPTURE' || paint >= 1));
-  const confirmed = priv.deployment && priv.deployment.tileKey === selKey && priv.deployment.action === act && (act !== 'CAPTURE' || priv.deployment.paint === paint);
+  // 슬라이더 값은 보유 물감을 넘을 수 없다. 표시·검사·전송 모두 같은 값을 쓴다.
+  const effectivePaint = Math.max(0, Math.min(paint, priv.me.paint));
+  const cost = act === 'CAPTURE' ? effectivePaint : 15;
+  const canConfirm = Boolean(selKey && legalFor.includes(selKey) && cost <= priv.me.paint && (act !== 'CAPTURE' || effectivePaint >= 1));
+  const confirmed = priv.deployment && priv.deployment.tileKey === selKey && priv.deployment.action === act && (act !== 'CAPTURE' || priv.deployment.paint === effectivePaint);
+  const coolingDown = Date.now() < localCooldownUntil;
 
   return (
     <div className="st-shell" style={teamStyle}>
       <header className="st-head">
         <div className="st-team">
-          {myTeam ? <img src={emblemAsset(myTeam.id)} alt="" /> : null}
+          {myTeam ? <img onError={svgFallback} src={emblemAsset(myTeam.id)} alt="" /> : null}
           <div>
             <b>{myTeam?.name ?? '팀 배정 대기'}</b>
             <span>{priv.me.name}{online ? '' : ' · 연결 끊김'}</span>
           </div>
         </div>
         <div className="st-paint" aria-label={`보유 물감 ${priv.me.paint}`}>
-          <img src={atlasAsset('ui-paint')} alt="" />
+          <img onError={svgFallback} src={atlasAsset('ui-paint')} alt="" />
           <strong>{priv.me.paint}</strong>
         </div>
       </header>
@@ -233,7 +255,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
       <main className="st-main">
         {pub.phase === 'LOBBY' && (
           <div className="st-wait">
-            <img src={atlasAsset('terrain-meadow')} alt="" />
+            <img onError={svgFallback} src={atlasAsset('terrain-meadow')} alt="" />
             <h2>입장 완료!</h2>
             <p>선생님이 시작하면 팀이 정해져요.</p>
             <p className="st-dim">현재 {pub.playerCount}명 입장</p>
@@ -256,7 +278,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                 <h2 className="st-h">난이도를 고르세요</h2>
                 <div className="st-diffs">
                   {DIFFS.map((d) => (
-                    <button key={d.id} type="button" disabled={Date.now() < priv.me.cooldownUntil} onClick={() => send({ type: 'quiz:pick', difficulty: d.id })}>
+                    <button key={d.id} type="button" disabled={coolingDown} onClick={() => send({ type: 'quiz:pick', difficulty: d.id })}>
                       <b>{d.label}</b>
                       <span>+{d.reward}</span>
                     </button>
@@ -297,7 +319,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                       <div className="st-acts" role="radiogroup" aria-label="행동">
                         {ACTIONS.map((a) => (
                           <button key={a.id} type="button" role="radio" aria-checked={act === a.id} className={act === a.id ? 'is-on' : ''} onClick={() => setAct(a.id)}>
-                            <img src={atlasAsset(a.asset)} alt="" />
+                            <img onError={svgFallback} src={atlasAsset(a.asset)} alt="" />
                             <b>{a.label}</b>
                             <small>{a.cost}</small>
                           </button>
@@ -308,12 +330,12 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                       <li className={selKey ? 'is-now' : ''}>
                         <span>3</span>
                         <div className="st-slider">
-                          <input type="range" min={1} max={Math.max(1, priv.me.paint)} value={Math.min(paint, Math.max(1, priv.me.paint))} onChange={(e) => setPaint(Number(e.target.value))} aria-label="걸 물감" />
-                          <b>{Math.min(paint, priv.me.paint)}</b>
+                          <input type="range" min={priv.me.paint > 0 ? 1 : 0} max={Math.max(1, priv.me.paint)} value={effectivePaint} disabled={priv.me.paint <= 1} onChange={(e) => setPaint(Number(e.target.value))} aria-label="걸 물감" />
+                          <b>{effectivePaint}</b>
                         </div>
                         {selKey && (
                           <small className="st-dim">
-                            이 칸 팀 합계 {teamPaintOnSel + Math.min(paint, priv.me.paint)} / 최소 {minInvest}
+                            이 칸 팀 합계 {teamPaintOnSel + effectivePaint} / 최소 {minInvest}
                             {priv.teammates.some((t) => t.deployment?.tileKey === selKey) ? ' · 팀원 합류 +10' : ''}
                           </small>
                         )}
@@ -326,7 +348,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                       type="button"
                       className="atlas-btn is-primary is-xl"
                       disabled={!canConfirm || Boolean(confirmed)}
-                      onClick={() => selKey && send({ type: 'deploy:set', tileKey: selKey, action: act, paint: act === 'CAPTURE' ? Math.min(paint, priv.me.paint) : 15 })}
+                      onClick={() => selKey && send({ type: 'deploy:set', tileKey: selKey, action: act, paint: act === 'CAPTURE' ? effectivePaint : 15 })}
                     >
                       {confirmed ? '출격 확정됨 ✓' : priv.deployment ? '출격 수정' : '출격 확정'}
                     </button>
@@ -358,9 +380,9 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
             <h2 className="st-h">{pub.round}라운드 판정</h2>
             <ul>{pub.lastReveal?.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
             <div className="st-mini-scores">
-              {pub.teams.slice().sort((a, b) => a.rank - b.rank).map((t) => (
+              {(pub.blindRanking ? pub.teams : pub.teams.slice().sort((a, b) => a.rank - b.rank)).map((t) => (
                 <span key={t.id} style={{ ['--team' as string]: t.main }} className={t.id === myTeam?.id ? 'is-me' : ''}>
-                  <img src={emblemAsset(t.id)} alt="" />
+                  <img onError={svgFallback} src={emblemAsset(t.id)} alt="" />
                   {pub.blindRanking ? '???' : t.score.total}
                 </span>
               ))}
@@ -370,7 +392,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
 
         {pub.phase === 'RESULT' && pub.awards && (
           <div className="st-wait">
-            <img src={atlasAsset('ui-trophy')} alt="" />
+            <img onError={svgFallback} src={atlasAsset('ui-trophy')} alt="" />
             <h2>{pub.teams.find((t) => t.id === pub.awards!.winnerTeamId)?.name} 우승!</h2>
             <p>우리 팀 {myTeam?.rank}위 · {myTeam?.score.total}점</p>
             <p className="st-dim">나의 정답 {priv.me.correct}개 · 오답 {priv.me.wrong}개</p>

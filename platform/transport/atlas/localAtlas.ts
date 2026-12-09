@@ -50,7 +50,9 @@ export async function createLocalAtlasHost(h: HostHandlers, opts: { roomCode?: s
   const roomCode = opts.roomCode ?? String(100000 + Math.floor(Math.random() * 900000));
   const ch = new BroadcastChannel(channelName(roomCode));
   let lastPub: AtlasPublicView | null = null;
+  let lastPubText = '';
   let lastPrivs = new Map<string, string>();
+  let lastSnap = '';
   const seen = new Set<string>();
 
   ch.onmessage = (ev: MessageEvent<Msg>) => {
@@ -78,8 +80,10 @@ export async function createLocalAtlasHost(h: HostHandlers, opts: { roomCode?: s
     mode: 'LOCAL',
     roomCode,
     publish(pub, privs, snapshot) {
+      const pubText = JSON.stringify(pub);
+      if (pubText !== lastPubText) ch.postMessage({ t: 'pub', pub } satisfies Msg);
       lastPub = pub;
-      ch.postMessage({ t: 'pub', pub } satisfies Msg);
+      lastPubText = pubText;
       const next = new Map<string, string>();
       for (const [uid, priv] of privs) {
         const text = JSON.stringify(priv);
@@ -87,7 +91,8 @@ export async function createLocalAtlasHost(h: HostHandlers, opts: { roomCode?: s
         if (lastPrivs.get(uid) !== text) ch.postMessage({ t: 'priv', uid, priv } satisfies Msg);
       }
       lastPrivs = next;
-      if (snapshot) {
+      if (snapshot && snapshot !== lastSnap) {
+        lastSnap = snapshot;
         try {
           localStorage.setItem(SNAP_KEY(roomCode), snapshot);
         } catch {

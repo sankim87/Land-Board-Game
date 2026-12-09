@@ -7,7 +7,7 @@
 // ============================================================================
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PublicTile } from '../../../games/color-atlas/engine/atlasGame.js';
-import { atlasAsset, emblemAsset, hqAsset, terrainAsset } from './atlasAssets.js';
+import { atlasAsset, emblemAsset, hqAsset, terrainAsset, svgFallback } from './atlasAssets.js';
 
 export interface BoardTeam {
   id: string;
@@ -246,7 +246,7 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
         >
           <defs>
             <pattern id="atlas-ocean" width="256" height="256" patternUnits="userSpaceOnUse">
-              <image href={atlasAsset('board-ocean')} width="256" height="256" />
+              <image onError={svgFallback} href={atlasAsset('board-ocean')} width="256" height="256" />
             </pattern>
             <pattern id="pt-diag" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
               <rect width="5" height="12" fill="#fff" opacity=".22" />
@@ -326,7 +326,7 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
                   {/* 항상 똑바로 서는 레이어 */}
                   <g transform={`rotate(${-cam.rot}) scale(${cam.zoom < 0.8 ? 1 : 1})`}>
                     {img && (
-                      <image
+                      <image onError={svgFallback}
                         href={img}
                         x={-SIZE * 0.78}
                         y={-SIZE * 0.98}
@@ -336,14 +336,14 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
                       />
                     )}
                     {t.shield && (
-                      <image href={atlasAsset('action-shield')} x={SIZE * 0.22} y={-SIZE * 0.82} width={30} height={30} />
+                      <image onError={svgFallback} href={atlasAsset('action-shield')} x={SIZE * 0.22} y={-SIZE * 0.82} width={30} height={30} />
                     )}
                     {traps.has(t.key) && (
-                      <image href={atlasAsset('action-ink-trap')} x={-SIZE * 0.82} y={-SIZE * 0.82} width={30} height={30} />
+                      <image onError={svgFallback} href={atlasAsset('action-ink-trap')} x={-SIZE * 0.82} y={-SIZE * 0.82} width={30} height={30} />
                     )}
                     {tileMarkers.slice(0, 4).map((mk, i) => (
                       <g key={i} transform={`translate(${-24 + i * 16} ${SIZE * 0.1})`}>
-                        <image href={mk.kind === 'CAPTURE' ? emblemAsset(mk.teamId) : atlasAsset(mk.kind === 'SHIELD' ? 'action-shield' : 'action-ink-trap')} x={-13} y={-13} width={26} height={26} filter="url(#atlas-soft)" />
+                        <image onError={svgFallback} href={mk.kind === 'CAPTURE' ? emblemAsset(mk.teamId) : atlasAsset(mk.kind === 'SHIELD' ? 'action-shield' : 'action-ink-trap')} x={-13} y={-13} width={26} height={26} filter="url(#atlas-soft)" />
                       </g>
                     ))}
                     {showLabels && (

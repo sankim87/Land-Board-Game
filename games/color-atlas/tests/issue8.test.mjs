@@ -89,10 +89,18 @@ test('R-6: ink trap owner still captures after the trap removes the enemy', () =
 });
 
 test('R-8: an encirclement group with any contested tile is not flipped at all', () => {
-  const tiles = blankTiles();
-  // 두 팀이 같은 2칸 묶음을 동시에 둘러싼 상황을 인위적으로 만든다.
-  const comp = ['0,0', '1,0'];
-  for (const t of tiles.values()) if (!t.isBase && !comp.includes(t.key)) t.ownerTeamId = 'coral';
+  // 작은 섬: 코랄의 포위 후보 {-1,-1, 0,-1, -1,0}와 골드의 포위 후보 {-1,-1, 0,-2}가 -1,-1에서 겹친다.
+  const layout = [
+    ['-2,1', 'coral'], ['-1,-1', null], ['-1,0', 'gold'], ['-1,1', 'coral'], ['0,-2', 'coral'],
+    ['0,-1', 'gold'], ['0,0', 'coral'], ['1,-1', 'coral'], ['1,1', 'coral'], ['2,0', 'gold'],
+  ];
+  const tiles = new Map(layout.map(([key, owner]) => {
+    const [q, r] = key.split(',').map(Number);
+    return [key, { key, q, r, label: key, terrain: 'MEADOW', ownerTeamId: owner, isBase: false, shield: null, inkTrap: null }];
+  }));
   const encs = findEncirclements(tiles, ['coral', 'gold']);
-  for (const e of encs) for (const k of e.flippedTileKeys) assert.ok(!encs.some((o) => o !== e && o.flippedTileKeys.includes(k)));
+  // 예전 방식이면 코랄이 겹치지 않은 0,-1과 -1,0 두 칸만 뒤집었다.
+  assert.equal(encs.find((e) => e.teamId === 'coral'), undefined);
+  for (const e of encs) assert.ok(!e.flippedTileKeys.includes('-1,-1'));
+  assert.ok(encs.some((e) => e.teamId === 'gold' && e.flippedTileKeys.length === 4));
 });

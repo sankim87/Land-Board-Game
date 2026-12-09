@@ -9,7 +9,7 @@ import { SAMPLE_CSV_PACKS, getSamplePackQuestions } from '../../../platform/csv/
 import { buildAppUrl } from '../../../platform/shell/joinUrl.js';
 import { teamCountFor, type AtlasPhase, type AtlasPublicView } from '../../../games/color-atlas/engine/atlasGame.js';
 import { AtlasBoard } from './AtlasBoard.js';
-import { atlasAsset, emblemAsset } from './atlasAssets.js';
+import { atlasAsset, emblemAsset, svgFallback } from './atlasAssets.js';
 import { useAtlasHost } from './useAtlasHost.js';
 import './atlas.css';
 
@@ -45,7 +45,7 @@ export const Timer: React.FC<{ pub: AtlasPublicView; big?: boolean }> = ({ pub, 
     const id = window.setInterval(() => setNow((n) => n + 1), 250);
     return () => window.clearInterval(id);
   }, []);
-  const sec = pub.paused || pub.timerEndsAt === null ? pub.timerRemainingSec : Math.max(0, Math.ceil((pub.timerEndsAt - Date.now()) / 1000));
+  const sec = pub.paused || pub.timerEndsAt === null ? pub.pausedRemainingSec ?? 0 : Math.max(0, Math.ceil((pub.timerEndsAt - Date.now()) / 1000));
   const urgent = sec <= 10 && !pub.paused;
   return (
     <div className={`atlas-timer ${big ? 'is-big' : ''} ${urgent ? 'is-urgent' : ''}`} role="timer" aria-live="off">
@@ -80,6 +80,8 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
 
   const teamsForBoard = pub.teams.map((t) => ({ id: t.id, name: t.name, main: t.main, border: t.border }));
   const rankedTeams = pub.teams.slice().sort((a, b) => a.rank - b.rank);
+  // 블라인드 구간(4~5라운드)에는 순위 순서도 숨기고 고정 팀 순서로 보여 준다.
+  const boardTeams = pub.blindRanking ? pub.teams : rankedTeams;
 
   const onCsvFile = async (file: File) => {
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -103,7 +105,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
       <div className="atlas-shell atlas-lobby">
         <header className="atlas-topbar">
           <div className="atlas-brand">
-            <img src={atlasAsset('terrain-capital')} alt="" />
+            <img onError={svgFallback} src={atlasAsset('terrain-capital')} alt="" />
             <div>
               <strong>컬러 아틀라스</strong>
               <span>육각 대륙 팀 영토전 · {host.mode === 'FIREBASE' ? '여러 기기 실시간 연결' : '같은 브라우저 체험 모드'}</span>
@@ -187,7 +189,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
       <div className="atlas-shell atlas-result">
         <header className="atlas-topbar">
           <div className="atlas-brand">
-            <img src={atlasAsset('ui-trophy')} alt="" />
+            <img onError={svgFallback} src={atlasAsset('ui-trophy')} alt="" />
             <div><strong>결산</strong><span>{pub.maxRounds}라운드 종료</span></div>
           </div>
           <div className="atlas-row">
@@ -197,7 +199,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
         </header>
         <main className="atlas-result-grid">
           <section className="atlas-card atlas-winner" style={{ ['--team' as string]: winner?.main ?? '#F59E0B' }}>
-            {winner && <img src={emblemAsset(winner.id)} alt="" />}
+            {winner && <img onError={svgFallback} src={emblemAsset(winner.id)} alt="" />}
             <h1>{winner?.name ?? '-'} 우승!</h1>
             <p>{winner?.score.total ?? 0}점 · 영토 {winner?.score.tiles ?? 0}칸</p>
           </section>
@@ -207,7 +209,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               {rankedTeams.map((t) => (
                 <li key={t.id} style={{ ['--team' as string]: t.main }}>
                   <span className="atlas-rank">{t.rank}</span>
-                  <img src={emblemAsset(t.id)} alt="" />
+                  <img onError={svgFallback} src={emblemAsset(t.id)} alt="" />
                   <b>{t.name}</b>
                   <span className="atlas-final-break">영토 {t.score.tilePoints} · 노선 {t.score.routeBonus} · 포위 {t.score.encircleBonus}</span>
                   <strong>{t.score.total}</strong>
@@ -244,7 +246,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
     <div className="atlas-shell atlas-play">
       <header className="atlas-topbar">
         <div className="atlas-brand">
-          <img src={atlasAsset('terrain-capital')} alt="" />
+          <img onError={svgFallback} src={atlasAsset('terrain-capital')} alt="" />
           <div>
             <strong>{pub.round} / {pub.maxRounds} 라운드{pub.feverRound ? ' · 피버' : ''}</strong>
             <span>방 코드 {host.roomCode}</span>
@@ -286,10 +288,10 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
 
         <aside className="atlas-side">
           <ul className="atlas-scoreboard" aria-label="팀 점수">
-            {rankedTeams.map((t) => (
+            {boardTeams.map((t) => (
               <li key={t.id} style={{ ['--team' as string]: t.main, ['--team-head' as string]: t.header, ['--team-ink' as string]: t.headerText }}>
                 <div className="atlas-team-head">
-                  <img src={emblemAsset(t.id)} alt="" />
+                  <img onError={svgFallback} src={emblemAsset(t.id)} alt="" />
                   <b>{t.name}</b>
                   <strong>{pub.blindRanking ? '???' : t.score.total}</strong>
                 </div>

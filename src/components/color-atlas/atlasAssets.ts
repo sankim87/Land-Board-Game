@@ -53,3 +53,14 @@ export function terrainAsset(terrain: string): string | null {
 
 export const hqAsset = (team: string) => atlasAsset(`hq-${team}` as AtlasAssetKey);
 export const emblemAsset = (team: string) => atlasAsset(`emblem-${team}` as AtlasAssetKey);
+
+/**
+ * PNG를 못 불러오면 같은 이름의 SVG 대체본으로 바꾼다.
+ * (나노바나나 PNG를 교체하는 중이거나 파일이 빠졌을 때도 화면이 비지 않도록)
+ */
+export function svgFallback(e: { currentTarget: Element }): void {
+  const el = e.currentTarget;
+  const attr = el.tagName.toLowerCase() === 'img' ? 'src' : 'href';
+  const url = el.getAttribute(attr);
+  if (url && url.endsWith('.png')) el.setAttribute(attr, url.replace(/\.png$/, '.svg'));
+}
