@@ -464,6 +464,13 @@ export class RoomManager {
             });
             break;
           }
+          case 'teacher:setTutorialSync': {
+            const active = typeof msg.active === 'boolean' ? msg.active : undefined;
+            const stepIdx = msg.stepIdx === undefined ? undefined : parseFiniteNumber(msg.stepIdx) ?? undefined;
+            const beatIdx = msg.beatIdx === undefined ? undefined : parseFiniteNumber(msg.beatIdx) ?? undefined;
+            result = engine.setTutorialSync({ active, stepIdx, beatIdx });
+            break;
+          }
           case 'teacher:returnToLobby':
             room.botActedPhaseKey = null;
             engine.returnToLobby();

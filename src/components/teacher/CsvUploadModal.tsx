@@ -113,15 +113,85 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
             </div>
           </div>
 
-          {/* Custom CSV Upload */}
-          <div style={{ borderTop: '1.5px dashed var(--border-strong)', paddingTop: 20 }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+          {/* Custom CSV Upload + Downloadable Templates */}
+          <div style={{ borderTop: '1.5px dashed var(--border-strong)', paddingTop: 20, display: 'grid', gap: 14 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
               <span style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--ink-primary)' }}>
-                2. 내 교과 CSV 파일 업로드 (UTF-8 / 엑셀 EUC-KR 자동 감지)
+                2. 내 교과 CSV 양식 다운로드 & 업로드 (UTF-8 / 엑셀 EUC-KR 자동 감지)
               </span>
-              <button className="btn btn-sm btn-outline" onClick={downloadTemplate}>
-                빈 양식 CSV 다운로드
+              <button type="button" className="btn btn-sm btn-agree" onClick={downloadTemplate}>
+                ⬇ 빈 양식 CSV 다운로드 (예시 포함)
               </button>
+            </div>
+
+            {/* Editable 30-Question Sample CSV Downloads */}
+            <div className="csv-template-box">
+              <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--ink-secondary)', marginBottom: 8 }}>
+                엑셀·구글 스프레드시트에서 바로 수정해 쓸 수 있는 30문항 샘플 CSV
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                <a
+                  href="./templates/junction-quiz-template.csv"
+                  download="분기점-퀴즈-빈양식.csv"
+                  className="btn btn-sm btn-outline"
+                >
+                  📄 빈 양식 (6예시)
+                </a>
+                <a
+                  href="./templates/junction-sample-science-eco.csv"
+                  download="분기점-샘플-과학기후-30문항.csv"
+                  className="btn btn-sm btn-outline"
+                >
+                  🌱 과학·기후 (30문항)
+                </a>
+                <a
+                  href="./templates/junction-sample-history-social.csv"
+                  download="분기점-샘플-역사사회-30문항.csv"
+                  className="btn btn-sm btn-outline"
+                >
+                  🏛️ 역사·사회 (30문항)
+                </a>
+                <a
+                  href="./templates/junction-sample-logic-general.csv"
+                  download="분기점-샘플-상식논리-30문항.csv"
+                  className="btn btn-sm btn-outline"
+                >
+                  💡 상식·논리 (30문항)
+                </a>
+              </div>
+
+              <div className="csv-col-preview" aria-label="CSV 열 구성 예시">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>문제 (필수)</th>
+                      <th>정답 (필수)</th>
+                      <th>보기1~4 (객관식)</th>
+                      <th>난이도 / 주제</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>광합성이 일어나는 세포 소기관은?</td>
+                      <td><strong>엽록체</strong></td>
+                      <td>엽록체 | 미토콘드리아 | 핵 | 리보솜</td>
+                      <td>하 / 과학</td>
+                    </tr>
+                    <tr>
+                      <td>지구는 태양 주위를 공전한다.</td>
+                      <td><strong>O</strong></td>
+                      <td>(비워두면 자동 OX)</td>
+                      <td>하 / 지구과학</td>
+                    </tr>
+                    <tr>
+                      <td>우리나라 최초의 국가는?</td>
+                      <td><strong>고조선/단군조선</strong></td>
+                      <td>(비워두면 자동 단답 · /로 복수정답)</td>
+                      <td>중 / 역사</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
 
             <label
@@ -145,7 +215,7 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
                 }}
               />
               <div style={{ fontWeight: 800, fontSize: 15.5, color: 'var(--ink-primary)' }}>
-                CSV 파일을 클릭해서 선택하세요
+                작성한 CSV 파일을 클릭해서 업로드하세요
               </div>
               <div style={{ fontSize: 13.5, color: 'var(--ink-secondary)', marginTop: 6 }}>
                 필수 열: <code>문제,정답</code> · 선택 열: <code>보기1~4,난이도,주제,해설</code>

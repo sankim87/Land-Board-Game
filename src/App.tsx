@@ -123,6 +123,47 @@ export const App: React.FC = () => {
   const [displayCode, setDisplayCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const portalStageRef = useRef<HTMLDivElement | null>(null);
+
+  // 8-A Scroll-linked depth parallax (--scroll-p) & subtle opposing pointer tilt (--px, --py)
+  useEffect(() => {
+    if (active.kind !== 'portal' || directStudentRoom) return;
+    const reduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let rafId = 0;
+
+    const updateScroll = () => {
+      rafId = 0;
+      const el = portalStageRef.current;
+      if (!el) return;
+      const p = Math.max(0, Math.min(1, window.scrollY / 420));
+      el.style.setProperty('--scroll-p', p.toFixed(3));
+    };
+
+    const onScroll = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(updateScroll);
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (reduced || !portalStageRef.current) return;
+      const nx = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 2;
+      const ny = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 2;
+      portalStageRef.current.style.setProperty('--px', nx.toFixed(3));
+      portalStageRef.current.style.setProperty('--py', ny.toFixed(3));
+    };
+
+    updateScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    if (!reduced) {
+      window.addEventListener('pointermove', onPointerMove, { passive: true });
+    }
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('pointermove', onPointerMove);
+    };
+  }, [active.kind, directStudentRoom]);
 
   const retryTransportDetect = async () => {
     setRetryingMode(true);
@@ -954,7 +995,7 @@ export const App: React.FC = () => {
             ← 게임 선택
           </button>
           <button className="btn btn-sm btn-agree" onClick={() => setTutorialOpen(true)}>
-            <BookIcon size={16} /> 튜토리얼 · 규칙 배우기
+            <BookIcon size={16} /> 모션 가이드 · Q&A
           </button>
         </div>
       </header>
@@ -962,8 +1003,17 @@ export const App: React.FC = () => {
       {/* Calm Focused Centerpiece — Primary Game #1: 분기점 (PR #6 3D Diorama + Firebase Realtime) */}
       <main className="portal-minimal">
         <div className="portal-hero-box">
-          {/* Transparent-PNG 3D Sculpted Miniature Showcase */}
-          <div className="portal-sculpture-stage" aria-hidden="true">
+          {/* 8-A 4-Layer Object-Separated 2.5D Miniature Diorama (bg < mid < hero < fg) */}
+          <div
+            ref={portalStageRef}
+            className="portal-sculpture-stage is-cinematic-diorama"
+            aria-hidden="true"
+          >
+            <img
+              src={`${import.meta.env.BASE_URL}assets/png/railway-valley-bg.jpg`}
+              alt=""
+              className="portal-bg-plate"
+            />
             <div className="portal-sculpture-glow" />
             <img
               src={`${import.meta.env.BASE_URL}assets/png/stone-bridge.png`}
@@ -979,6 +1029,11 @@ export const App: React.FC = () => {
               src={`${import.meta.env.BASE_URL}assets/png/locomotive-hero.png`}
               alt="분기점 에메랄드 브라스 증기 기관차 미니어처"
               className="portal-png-main"
+            />
+            <img
+              src={`${import.meta.env.BASE_URL}assets/png/golden-pass-crest.png`}
+              alt=""
+              className="portal-png-fg"
             />
           </div>
 

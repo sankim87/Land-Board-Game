@@ -42,6 +42,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
 }) => {
   const uid = useId().replace(/:/g, '');
   const [tilted, setTilted] = useState(!compact && defaultTilted);
+  const [showOwnerTags, setShowOwnerTags] = useState(false);
   const { map, trains, publicPostings, hotspotActive, hotspotEdgeIds, lastResolution, phase } = board;
 
   const cell = compact ? 84 : 98;
@@ -136,18 +137,29 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
       className={`board-25d-wrapper ${compact ? 'is-compact' : ''}`}
       data-phase={phase}
     >
-      {!compact && (
+      <div className="board-25d-controls">
+        {!compact && (
+          <button
+            type="button"
+            className="board-view-toggle"
+            onClick={() => setTilted((v) => !v)}
+            aria-pressed={tilted}
+            title="2.5D 입체 시점과 평면 시점을 전환합니다"
+          >
+            <Cube25dIcon size={15} color={tilted ? '#F2C96B' : '#CBD5E1'} />
+            <span>{tilted ? '2.5D 입체' : '평면 시점'}</span>
+          </button>
+        )}
         <button
           type="button"
-          className="board-view-toggle"
-          onClick={() => setTilted((v) => !v)}
-          aria-pressed={tilted}
-          title="2.5D 입체 시점과 평면 시점을 전환합니다"
+          className={`board-view-toggle ${showOwnerTags ? 'is-active' : ''}`}
+          onClick={() => setShowOwnerTags((v) => !v)}
+          aria-pressed={showOwnerTags}
+          title="선로 위 팀 번호(#1, #5) 표시를 켜거나 끕니다"
         >
-          <Cube25dIcon size={15} color={tilted ? '#F2C96B' : '#CBD5E1'} />
-          <span>{tilted ? '2.5D 입체' : '평면 시점'}</span>
+          <span>선로 번호 {showOwnerTags ? 'ON' : 'OFF'}</span>
         </button>
-      )}
+      </div>
 
       <div className={`board-25d-slab ${tilted && !compact ? 'is-tilted' : ''}`}>
         <div className="board-25d-surface">
@@ -780,77 +792,93 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                     </g>
                   )}
 
-                  {/* PRIVATE ENAMEL RAIL (Pass Required) — Fixed Owner Color + Sculpted Owner Plaque */}
-                  {edge.kind === 'private' && owner && (
-                    <g>
-                      {/* Cast rail shadow */}
-                      <line
-                        x1={p1.x}
-                        y1={p1.y + 3}
-                        x2={p2.x}
-                        y2={p2.y + 3}
-                        stroke="#182B44"
-                        strokeWidth={12.5}
-                        strokeLinecap="round"
-                        opacity={0.16}
-                      />
-                      {/* Ivory ceramic track bed */}
-                      <line
-                        x1={p1.x}
-                        y1={p1.y}
-                        x2={p2.x}
-                        y2={p2.y}
-                        stroke="#FFFDF9"
-                        strokeWidth={12.5}
-                        strokeLinecap="round"
-                      />
-                      {/* Enamel lacquer track color */}
-                      <line
-                        x1={p1.x}
-                        y1={p1.y}
-                        x2={p2.x}
-                        y2={p2.y}
-                        stroke={owner.color}
-                        strokeWidth={8.2}
-                        strokeLinecap="round"
-                      />
-                      {/* Subtle specular gloss line along track top */}
-                      <line
-                        x1={p1.x}
-                        y1={p1.y - (isHoriz ? 1.8 : 0)}
-                        x2={p2.x - (isHoriz ? 0 : 1.8)}
-                        y2={p2.y - (isHoriz ? 1.8 : 0)}
-                        stroke="#FFFFFF"
-                        strokeWidth={1.6}
-                        strokeLinecap="round"
-                        opacity={0.34}
-                      />
-
-                      {/* Fixed Owner Plaque (`12호 소유` on bridges, `#12` on regular segments) */}
-                      <g filter={`url(#${idPlaqueShadow})`}>
-                        <rect
-                          x={mx - (edge.isBridge ? 33 : 18)}
-                          y={edge.isBridge ? my + 14 : my - 10}
-                          width={edge.isBridge ? 66 : 36}
-                          height={20}
-                          rx={10}
-                          fill={edge.isBridge ? '#FDF4DC' : owner.color}
-                          stroke={edge.isBridge ? owner.color : '#FFFDF9'}
-                          strokeWidth={1.8}
+                  {/* PRIVATE ENAMEL RAIL (Pass Required) — Vivid Color-First Territory + Optional Owner Plaque */}
+                  {edge.kind === 'private' && owner && (() => {
+                    const isMine = highlightTrainId === owner.id;
+                    return (
+                      <g>
+                        {/* Outer team-color territory aura so line ownership pops at a glance */}
+                        <line
+                          x1={p1.x}
+                          y1={p1.y}
+                          x2={p2.x}
+                          y2={p2.y}
+                          stroke={owner.color}
+                          strokeWidth={isMine ? 21 : 17.5}
+                          strokeLinecap="round"
+                          opacity={isMine ? 0.34 : 0.24}
                         />
-                        <text
-                          x={mx}
-                          y={edge.isBridge ? my + 27.5 : my + 3.8}
-                          textAnchor="middle"
-                          fontSize={compact ? 10 : 11}
-                          fontWeight={800}
-                          fill={edge.isBridge ? '#18222D' : owner.textOnColor}
-                        >
-                          {edge.isBridge ? `${owner.numberLabel}호 소유` : `#${owner.numberLabel}`}
-                        </text>
+                        {/* Cast rail shadow */}
+                        <line
+                          x1={p1.x}
+                          y1={p1.y + 3}
+                          x2={p2.x}
+                          y2={p2.y + 3}
+                          stroke="#182B44"
+                          strokeWidth={14}
+                          strokeLinecap="round"
+                          opacity={0.18}
+                        />
+                        {/* Crisp ivory ceramic track trim */}
+                        <line
+                          x1={p1.x}
+                          y1={p1.y}
+                          x2={p2.x}
+                          y2={p2.y}
+                          stroke="#FFFDF9"
+                          strokeWidth={14}
+                          strokeLinecap="round"
+                        />
+                        {/* High-saturation enamel lacquer track color */}
+                        <line
+                          x1={p1.x}
+                          y1={p1.y}
+                          x2={p2.x}
+                          y2={p2.y}
+                          stroke={owner.color}
+                          strokeWidth={isMine ? 11.2 : 10.2}
+                          strokeLinecap="round"
+                        />
+                        {/* Subtle specular gloss line along track top */}
+                        <line
+                          x1={p1.x}
+                          y1={p1.y - (isHoriz ? 2 : 0)}
+                          x2={p2.x - (isHoriz ? 0 : 2)}
+                          y2={p2.y - (isHoriz ? 2 : 0)}
+                          stroke="#FFFFFF"
+                          strokeWidth={1.8}
+                          strokeLinecap="round"
+                          opacity={0.4}
+                        />
+
+                        {/* Optional Owner Plaque (`12호 소유` on bridges, `#12` on regular segments) — toggled by user */}
+                        {showOwnerTags && (
+                          <g filter={`url(#${idPlaqueShadow})`}>
+                            <rect
+                              x={mx - (edge.isBridge ? 33 : 18)}
+                              y={edge.isBridge ? my + 14 : my - 10}
+                              width={edge.isBridge ? 66 : 36}
+                              height={20}
+                              rx={10}
+                              fill={edge.isBridge ? '#FDF4DC' : owner.color}
+                              stroke={edge.isBridge ? owner.color : '#FFFDF9'}
+                              strokeWidth={1.8}
+                            />
+                            <text
+                              x={mx}
+                              y={edge.isBridge ? my + 27.5 : my + 3.8}
+                              textAnchor="middle"
+                              fontSize={compact ? 10 : 11}
+                              fontWeight={800}
+                              fill={edge.isBridge ? '#18222D' : owner.textOnColor}
+                            >
+                              {edge.isBridge ? `${owner.numberLabel}호 소유` : `#${owner.numberLabel}`}
+                            </text>
+                          </g>
+                        )}
                       </g>
-                    </g>
-                  )}
+                    );
+                  })()}
 
                   {/* Student Draft Route Animated Marching Trail */}
                   {isDraftRoute && (

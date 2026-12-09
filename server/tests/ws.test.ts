@@ -170,6 +170,7 @@ describe('WebSocket 3-Role Switching & State Projection Integration', () => {
         'teacher:adjustTrain',
         'teacher:toggleTakeover',
         'teacher:returnToLobby',
+        'teacher:setTutorialSync',
         'student:submitQuiz',
         'student:chooseQuizReward',
         'student:upsertPublicPosting',

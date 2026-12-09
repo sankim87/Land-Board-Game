@@ -159,6 +159,11 @@ export class JunctionEngine {
   public csvPackName = '중학 과학 · 생태·대기·지구';
   public questions: CsvQuestion[] = [];
   public questionReuseActive = false;
+  public tutorialSync: { active: boolean; stepIdx: number; beatIdx: number } = {
+    active: false,
+    stepIdx: 0,
+    beatIdx: 0,
+  };
   public map: JunctionMapState;
 
   public participants = new Map<string, RoomParticipant>();
@@ -222,6 +227,32 @@ export class JunctionEngine {
   // =========================================================================
   // LOBBY & SETUP
   // =========================================================================
+
+  public setTutorialSync(patch: {
+    active?: boolean;
+    stepIdx?: number;
+    beatIdx?: number;
+  }): EngineActionResult {
+    const nextActive = typeof patch.active === 'boolean' ? patch.active : this.tutorialSync.active;
+    const rawStep = typeof patch.stepIdx === 'number' && Number.isFinite(patch.stepIdx)
+      ? Math.trunc(patch.stepIdx)
+      : this.tutorialSync.stepIdx;
+    const rawBeat = typeof patch.beatIdx === 'number' && Number.isFinite(patch.beatIdx)
+      ? Math.trunc(patch.beatIdx)
+      : this.tutorialSync.beatIdx;
+
+    this.tutorialSync = {
+      active: nextActive,
+      stepIdx: Math.max(0, Math.min(7, rawStep)),
+      beatIdx: Math.max(0, Math.min(5, rawBeat)),
+    };
+    return {
+      ok: true,
+      notice: nextActive
+        ? `전광판 규칙 브리핑 ${this.tutorialSync.stepIdx + 1}단계로 동기화했어요.`
+        : '전광판 규칙 브리핑을 닫았어요.',
+    };
+  }
 
   public setCsvQuestions(packName: string, questions: CsvQuestion[]): EngineActionResult {
     if (!Array.isArray(questions) || questions.length < 3) {
@@ -609,6 +640,7 @@ export class JunctionEngine {
     });
 
     this.priorityOrder = shuffleArray(trainIds, rng);
+    this.tutorialSync = { active: false, stepIdx: 0, beatIdx: 0 };
     this.startNextRound();
     return {
       ok: true,
@@ -2439,6 +2471,7 @@ export class JunctionEngine {
       pairingMode: this.pairingMode,
       csvPackName: this.csvPackName,
       csvQuestionCount: this.questions.length,
+      tutorialSync: { ...this.tutorialSync },
       map: structuredClone(this.map),
       trains,
       publicPostings: Array.from(this.publicPostings.values()).map((p) => ({ ...p })),

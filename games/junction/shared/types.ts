@@ -301,6 +301,12 @@ export interface PublicTrainSummary {
   connectedCount: number;
 }
 
+export interface TutorialSyncState {
+  active: boolean;
+  stepIdx: number;
+  beatIdx: number;
+}
+
 export interface PublicBoardView {
   viewKind: 'public';
   roomCode: string;
@@ -319,6 +325,8 @@ export interface PublicBoardView {
   pairingMode: PairingMode;
   csvPackName: string;
   csvQuestionCount: number;
+  /** Synced teacher-controlled classroom display briefing overlay (skippable anytime) */
+  tutorialSync?: TutorialSyncState;
   map: JunctionMapState;
   trains: PublicTrainSummary[];
   /** Only voluntarily broadcasted map postings */

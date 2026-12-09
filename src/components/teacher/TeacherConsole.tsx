@@ -14,6 +14,7 @@ import {
   ClockIcon,
   SoundIcon,
 } from '../icons/GameIcons.js';
+import { TUTORIAL_STEP_BEATS, TUTORIAL_STEP_COUNT } from '../tutorial/GuidedTutorial.js';
 import { CsvUploadModal } from './CsvUploadModal.js';
 
 interface TeacherConsoleProps {
@@ -105,6 +106,56 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
   const isPairPreview =
     pub.pairingMode === 'pair' || (pub.pairingMode === 'auto' && view.participants.length >= 16);
 
+  const tutSync = pub.tutorialSync ?? { active: false, stepIdx: 0, beatIdx: 0 };
+  const currentMaxBeat = Math.max(
+    0,
+    (TUTORIAL_STEP_BEATS[Math.min(TUTORIAL_STEP_COUNT - 1, tutSync.stepIdx)] ?? 1) - 1,
+  );
+  const startDisplayBriefing = () => {
+    soundEngine.playClick();
+    send('teacher:setTutorialSync', { active: true, stepIdx: 0, beatIdx: 0 });
+  };
+  const stopDisplayBriefing = () => {
+    soundEngine.playClick();
+    send('teacher:setTutorialSync', { active: false });
+  };
+  const stepBriefingNext = () => {
+    soundEngine.playClick();
+    if (tutSync.beatIdx < currentMaxBeat) {
+      send('teacher:setTutorialSync', {
+        active: true,
+        stepIdx: tutSync.stepIdx,
+        beatIdx: tutSync.beatIdx + 1,
+      });
+    } else if (tutSync.stepIdx < TUTORIAL_STEP_COUNT - 1) {
+      send('teacher:setTutorialSync', {
+        active: true,
+        stepIdx: tutSync.stepIdx + 1,
+        beatIdx: 0,
+      });
+    } else {
+      send('teacher:setTutorialSync', { active: false });
+    }
+  };
+  const stepBriefingPrev = () => {
+    soundEngine.playClick();
+    if (tutSync.beatIdx > 0) {
+      send('teacher:setTutorialSync', {
+        active: true,
+        stepIdx: tutSync.stepIdx,
+        beatIdx: tutSync.beatIdx - 1,
+      });
+    } else if (tutSync.stepIdx > 0) {
+      const prevStep = tutSync.stepIdx - 1;
+      const prevLastBeat = Math.max(0, (TUTORIAL_STEP_BEATS[prevStep] ?? 1) - 1);
+      send('teacher:setTutorialSync', {
+        active: true,
+        stepIdx: prevStep,
+        beatIdx: prevLastBeat,
+      });
+    }
+  };
+
   return (
     <div className="lbg-stage">
       {/* B-7: Prominent LOCAL mode warning banner */}
@@ -169,11 +220,19 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
           <button className="btn btn-sm btn-agree" onClick={() => onOpenDisplayWindow(roomCode)}>
             3D 전광판 열기 ↗
           </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${tutSync.active ? 'btn-amber' : 'btn-outline'}`}
+            onClick={tutSync.active ? stopDisplayBriefing : startDisplayBriefing}
+            title="전광판에 학생과 함께 보는 모션 규칙 브리핑을 켜거나 스킵합니다"
+          >
+            {tutSync.active ? '전광판 브리핑 스킵' : '📺 전광판 브리핑'}
+          </button>
           <button className="btn btn-sm btn-outline" onClick={() => window.open(studentUrl, '_blank')}>
             학생 폰 ↗
           </button>
           <button className="btn btn-sm btn-ghost" onClick={onOpenTutorial}>
-            <BookIcon size={15} /> 규칙
+            <BookIcon size={15} /> 규칙 · Q&A
           </button>
           <button
             className="btn btn-sm btn-outline"
@@ -194,6 +253,43 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
       </header>
 
       <div className="teacher-shell">
+        {/* LIVE CLASSROOM DISPLAY BRIEFING REMOTE (visible whenever active) */}
+        {tutSync.active && (
+          <div className="briefing-remote-bar fx-float-in" role="region" aria-label="전광판 규칙 브리핑 리모컨">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <span className="badge badge-amber">전광판 브리핑 송출 중</span>
+              <strong style={{ color: '#FFFFFF', fontSize: 14.5 }}>
+                장면 {tutSync.stepIdx + 1}/{TUTORIAL_STEP_COUNT} · 문장 {tutSync.beatIdx + 1}/
+                {currentMaxBeat + 1}
+              </strong>
+              <span style={{ fontSize: 12.5, color: '#CBD5E1' }}>
+                학생들과 전광판을 함께 보며 문장 단위로 넘겨주세요
+              </span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost-dark"
+                disabled={tutSync.stepIdx === 0 && tutSync.beatIdx === 0}
+                onClick={stepBriefingPrev}
+              >
+                ◀ 이전
+              </button>
+              <button type="button" className="btn btn-sm btn-agree" onClick={stepBriefingNext}>
+                {tutSync.beatIdx < currentMaxBeat ? '다음 문장 ▶' : '다음 장면 ▶'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline"
+                style={{ background: 'rgba(255,255,255,0.12)', color: '#FFF', borderColor: 'rgba(255,255,255,0.28)' }}
+                onClick={stopDisplayBriefing}
+              >
+                브리핑 스킵 (닫기)
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* LOBBY CONFIGURATION OR LIVE GAME CONTROLS */}
         {pub.phase === 'LOBBY' ? (
           <div className="teacher-layout">
@@ -230,8 +326,48 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                       )}
                     </div>
                   </div>
-                  <button className="btn btn-sm btn-dark" onClick={() => setCsvOpen(true)}>
-                    CSV 업로드 / 변경
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    <a
+                      href="./templates/junction-quiz-template.csv"
+                      download="분기점-퀴즈-양식.csv"
+                      className="btn btn-sm btn-outline"
+                    >
+                      ⬇ 양식 CSV 다운로드
+                    </a>
+                    <button className="btn btn-sm btn-dark" onClick={() => setCsvOpen(true)}>
+                      CSV 업로드 / 변경
+                    </button>
+                  </div>
+                </div>
+
+                {/* Synced Classroom Display Joint Briefing Card */}
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 12,
+                    padding: '13px 16px',
+                    borderRadius: 14,
+                    background: tutSync.active ? '#E8F6EF' : '#F8FAFC',
+                    border: `1.5px solid ${tutSync.active ? '#8AD0B7' : 'var(--border-light)'}`,
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--ink-primary)' }}>
+                      📺 전광판 합동 규칙 브리핑 (선택 · 언제든 스킵 가능)
+                    </div>
+                    <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)', marginTop: 2 }}>
+                      처음 하는 반이라면 게임 시작 전 전광판에 모션 가이드를 띄워 한 문장씩 함께 볼 수 있어요.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${tutSync.active ? 'btn-amber' : 'btn-agree'}`}
+                    onClick={tutSync.active ? stopDisplayBriefing : startDisplayBriefing}
+                  >
+                    {tutSync.active ? '브리핑 스킵 (닫기)' : '전광판에 브리핑 켜기'}
                   </button>
                 </div>
 

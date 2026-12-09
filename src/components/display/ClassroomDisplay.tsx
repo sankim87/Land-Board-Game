@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { PublicBoardView } from '../../../games/junction/shared/types.js';
 import { soundEngine } from '../../../platform/audio/soundEngine.js';
 import { useRoomJoinQr } from '../../../platform/shell/joinUrl.js';
 import { useRoomConnection } from '../../hooks/useRoomConnection.js';
 import { LazyTransitBoard3D } from '../board/LazyTransitBoard3D.js';
 import { ClockIcon, EmblemGlyph, SoundIcon } from '../icons/GameIcons.js';
+import { GuidedTutorial } from '../tutorial/GuidedTutorial.js';
 
 interface ClassroomDisplayProps {
   roomCode: string;
@@ -28,11 +29,120 @@ const PHASE_INDEX: Record<PublicBoardView['phase'], number> = {
   DEBRIEF: 5,
 };
 
+const PHASE_STINGERS: Partial<
+  Record<PublicBoardView['phase'], { badge: string; title: string; subtitle: string; accent: string }>
+> = {
+  QUIZ: {
+    badge: 'PHASE 01 · QUIZ',
+    title: '1단계 · 교과 퀴즈 시작!',
+    subtitle: '스마트폰에서 3문항을 풀어 크레딧과 부스트를 챙기세요',
+    accent: '#38BDF8',
+  },
+  NEGOTIATE: {
+    badge: 'PHASE 02 · NEGOTIATE',
+    title: '2단계 · 협상 및 선로 건설!',
+    subtitle: '내 색깔 철길을 짓고 필요한 다리 통행표를 협상하세요',
+    accent: '#F59E0B',
+  },
+  FINALIZE: {
+    badge: 'PHASE 03 · FINALIZE',
+    title: '3단계 · 최종 경로 & 통행표 확정!',
+    subtitle: '이동 경로를 확정하고 최종 통행표 1장을 발행하세요',
+    accent: '#A78BFA',
+  },
+  RESOLVE: {
+    badge: 'PHASE 04 · ALL ABOARD!',
+    title: '4단계 · 전 열차 동시 출발!',
+    subtitle: '3D 철도 위에서 모든 열차가 동시에 달립니다',
+    accent: '#10B981',
+  },
+  DEBRIEF: {
+    badge: 'GRAND FINALE',
+    title: '최종 결승 · 우승 열차 발표!',
+    subtitle: '5라운드 여정의 영광스러운 우승자를 확인하세요',
+    accent: '#F4C44E',
+  },
+};
+
 function formatClock(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+/** Lightweight celebratory confetti canvas for Grand Champion Podium Finale */
+const ChampionConfettiCanvas: React.FC = () => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    if (prefersReducedMotion()) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let rafId = 0;
+    let width = (canvas.width = canvas.clientWidth || 960);
+    let height = (canvas.height = canvas.clientHeight || 420);
+
+    const colors = ['#F4C44E', '#10B981', '#38BDF8', '#F97316', '#EC4899', '#FFFFFF'];
+    const particles = Array.from({ length: 64 }, (_, i) => ({
+      x: Math.random() * width,
+      y: Math.random() * height - height * 0.4,
+      w: 7 + (i % 4) * 2.5,
+      h: 4 + (i % 3) * 2,
+      vx: (Math.random() - 0.5) * 48,
+      vy: 52 + Math.random() * 72,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 6,
+      color: colors[i % colors.length],
+    }));
+
+    let lastMs = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.008, (now - lastMs) / 1000));
+      lastMs = now;
+      ctx.clearRect(0, 0, width, height);
+
+      for (const p of particles) {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.rot += p.vrot * dt;
+        if (p.y > height + 18) {
+          p.y = -14;
+          p.x = Math.random() * width;
+        }
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = 0.88;
+        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    const ro = new ResizeObserver(() => {
+      width = canvas.width = Math.max(300, canvas.clientWidth);
+      height = canvas.height = Math.max(220, canvas.clientHeight);
+    });
+    ro.observe(canvas);
+    rafId = window.requestAnimationFrame(tick);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, []);
+
+  return <canvas ref={canvasRef} className="champion-confetti-canvas" aria-hidden="true" />;
+};
 
 export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, onExit }) => {
   const { view, connected, error } = useRoomConnection<PublicBoardView>({
@@ -42,6 +152,20 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
   const { dataUrl: qrUrl } = useRoomJoinQr(roomCode, 240);
   const [muted, setMuted] = useState(soundEngine.isMuted());
   const [rotatePage, setRotatePage] = useState(0);
+
+  // Local briefing open / skip override (syncs with teacher tutorialSync)
+  const [localBriefingOpen, setLocalBriefingOpen] = useState(false);
+  const [dismissedSyncKey, setDismissedSyncKey] = useState<string | null>(null);
+
+  // Cinematic Phase Transition Curtain Stinger
+  const prevPhaseKeyRef = useRef<string | null>(null);
+  const [stinger, setStinger] = useState<{
+    key: string;
+    badge: string;
+    title: string;
+    subtitle: string;
+    accent: string;
+  } | null>(null);
 
   const rankedRows = useMemo(() => {
     if (!view) return [];
@@ -74,6 +198,41 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
     }, 5000);
     return () => window.clearInterval(id);
   }, [restRows.length, restPageCount]);
+
+  // Trigger dramatic phase scene curtain stinger on phase/round transitions
+  const phaseRoundKey = view ? `${view.round}:${view.phase}` : null;
+  useEffect(() => {
+    if (!view || !phaseRoundKey) return;
+    if (prevPhaseKeyRef.current === null) {
+      prevPhaseKeyRef.current = phaseRoundKey;
+      return;
+    }
+    if (prevPhaseKeyRef.current === phaseRoundKey) return;
+    prevPhaseKeyRef.current = phaseRoundKey;
+
+    const spec = PHASE_STINGERS[view.phase];
+    if (!spec || prefersReducedMotion()) return;
+
+    if (view.phase === 'DEBRIEF') soundEngine.playDelivery();
+    else if (view.phase === 'RESOLVE') soundEngine.playWhistle();
+
+    setStinger({ key: phaseRoundKey, ...spec });
+    const timer = window.setTimeout(() => {
+      setStinger((cur) => (cur?.key === phaseRoundKey ? null : cur));
+    }, 1450);
+    return () => window.clearTimeout(timer);
+  }, [phaseRoundKey, view]);
+
+  // Reset local skip dismissal whenever teacher restarts briefing
+  const syncActive = Boolean(view?.tutorialSync?.active);
+  const syncStepIdx = view?.tutorialSync?.stepIdx ?? 0;
+  const syncBeatIdx = view?.tutorialSync?.beatIdx ?? 0;
+  const syncKey = syncActive ? `active` : 'inactive';
+  useEffect(() => {
+    if (!syncActive) {
+      setDismissedSyncKey(null);
+    }
+  }, [syncActive]);
 
   if (error) {
     return (
@@ -109,6 +268,14 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
     activeRestPage * restPageSize + restPageSize,
   );
 
+  const showProjectorBriefing =
+    localBriefingOpen || (syncActive && dismissedSyncKey !== syncKey);
+
+  // Grand Champion Podium slots (2nd left, 1st center, 3rd right)
+  const podiumFirst = rankedRows[0] ?? null;
+  const podiumSecond = rankedRows[1] ?? null;
+  const podiumThird = rankedRows[2] ?? null;
+
   return (
     <div className="display-editorial-shell">
       {/* CALM EDITORIAL TOP BAR — Back-of-room legible (>=20px core readouts) */}
@@ -136,8 +303,20 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
           ))}
         </div>
 
-        {/* Right: Round + Clock + Sound + Exit */}
+        {/* Right: Briefing + Round + Clock + Sound + Exit */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <button
+            type="button"
+            className="btn btn-sm btn-outline"
+            style={{ minHeight: 36, fontSize: 15 }}
+            onClick={() => {
+              soundEngine.playClick();
+              setLocalBriefingOpen(true);
+            }}
+            title="학생들과 전광판에서 함께 보는 모션 규칙 브리핑을 엽니다"
+          >
+            📺 규칙 브리핑
+          </button>
           <span className="badge badge-slate mono" style={{ fontSize: 20, padding: '5px 12px' }}>
             {view.isPractice ? '연습 R' : `R ${view.round}/${view.totalRounds}`}
           </span>
@@ -168,13 +347,13 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
         </div>
       </header>
 
-      {/* BODY: LOBBY / DEBRIEF / LIVE 3D BOARD + BACK-OF-ROOM LEGIBLE RIGHT RAIL */}
+      {/* BODY: LOBBY / GRAND CHAMPION FINALE / LIVE 3D BOARD + BACK-OF-ROOM LEGIBLE RIGHT RAIL */}
       {view.phase === 'LOBBY' ? (
         <main style={{ flex: 1, display: 'grid', placeItems: 'center', padding: 24 }}>
           <div
-            className="editorial-card"
+            className="editorial-card fx-float-in"
             style={{
-              maxWidth: 880,
+              maxWidth: 920,
               width: '100%',
               padding: 32,
               display: 'grid',
@@ -211,6 +390,19 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
                 </div>
               </div>
 
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-agree"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setLocalBriefingOpen(true);
+                  }}
+                >
+                  📺 입장 대기 중 규칙 모션 브리핑 보기
+                </button>
+              </div>
+
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, paddingTop: 12, borderTop: '1px solid #EBE3D4' }}>
                 {view.trains.length === 0 ? (
                   <span style={{ color: 'var(--ink-muted)', fontSize: 20, fontWeight: 600 }}>
@@ -229,24 +421,105 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
           </div>
         </main>
       ) : view.phase === 'DEBRIEF' ? (
-        <main style={{ flex: 1, overflowY: 'auto', padding: '22px 28px', maxWidth: 1200, margin: '0 auto', width: '100%', display: 'grid', gap: 20 }}>
-          <div className="editorial-card" style={{ display: 'grid', gap: 18 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
-              <img
-                src="./assets/png/trophy-train.png"
-                alt="분기점 우승 트로피"
-                style={{ width: 92, height: 'auto', filter: 'drop-shadow(0 12px 18px rgba(24,34,45,0.22))' }}
-              />
-              <div>
-                <h2 style={{ margin: 0, fontSize: 32, fontWeight: 900, letterSpacing: '-0.03em' }}>최종 순위</h2>
-                <p style={{ margin: '4px 0 0', fontSize: 20, color: 'var(--ink-secondary)', fontWeight: 700 }}>
-                  배송(+4) · 통행 기여(+1) · 잔여 크레딧 합산 · 반 평균 {avgScore}점
-                </p>
-              </div>
+        <main className="champion-finale-scroll">
+          {/* GRAND CHAMPION ANIMATED PODIUM STAGE */}
+          <section className="champion-stage fx-float-in" aria-label="최종 우승자 시상대">
+            <img
+              src="./assets/png/railway-valley-bg.jpg"
+              alt=""
+              aria-hidden="true"
+              className="champion-bg-plate"
+            />
+            <div className="champion-sunbeams" aria-hidden="true" />
+            <ChampionConfettiCanvas />
+
+            <div className="champion-header">
+              <span className="badge badge-amber mono" style={{ fontSize: 15, padding: '5px 14px' }}>
+                GRAND FINALE · {view.totalRounds} ROUNDS COMPLETE
+              </span>
+              <h1 className="champion-title">분기점 최종 우승자</h1>
+              <p className="champion-sub">
+                배송(+4) · 통행 기여(+1) · 잔여 크레딧 합산 · 반 평균 <strong className="mono">{avgScore}점</strong>
+              </p>
             </div>
 
+            {/* 3-Tier Animated Podium (2nd - 1st - 3rd) */}
+            <div className="champion-podium-grid">
+              {/* 2ND PLACE */}
+              {podiumSecond && (
+                <div className="podium-col is-second">
+                  <div className="podium-card" style={{ borderTopColor: podiumSecond.color }}>
+                    <span className="podium-medal mono">🥈 2위</span>
+                    <div className="podium-name">
+                      {podiumSecond.numberLabel}호 {podiumSecond.displayName}
+                    </div>
+                    <div className="podium-score mono">{podiumSecond.score}점</div>
+                    <div className="podium-meta">
+                      배송 {podiumSecond.deliveriesCompleted} · 기여 {podiumSecond.passContributionsCount}
+                    </div>
+                  </div>
+                  <div className="podium-block is-second-block mono">2</div>
+                </div>
+              )}
+
+              {/* 1ST PLACE CHAMPION */}
+              {podiumFirst && (
+                <div className="podium-col is-first">
+                  <div className="champion-crest-stack">
+                    <span className="fx-gain-ring is-gold" aria-hidden="true" />
+                    <img
+                      src="./assets/png/champion-laurel-crest.png"
+                      alt=""
+                      aria-hidden="true"
+                      className="champion-laurel-img"
+                    />
+                    <img
+                      src="./assets/png/trophy-train.png"
+                      alt="분기점 황금 기관차 트로피"
+                      className="champion-trophy-img"
+                    />
+                    <span className="champion-stamp fx-stamp-pop">우승 기관사!</span>
+                  </div>
+                  <div className="podium-card is-first-card" style={{ borderTopColor: podiumFirst.color }}>
+                    <span className="podium-medal is-gold mono">👑 1위 CHAMPION</span>
+                    <div className="podium-name is-first-name">
+                      {podiumFirst.numberLabel}호 {podiumFirst.displayName}
+                    </div>
+                    <div className="podium-score is-first-score mono">{podiumFirst.score}점</div>
+                    <div className="podium-meta">
+                      배송 {podiumFirst.deliveriesCompleted} · 기여 {podiumFirst.passContributionsCount}
+                    </div>
+                  </div>
+                  <div className="podium-block is-first-block mono">1</div>
+                </div>
+              )}
+
+              {/* 3RD PLACE */}
+              {podiumThird && (
+                <div className="podium-col is-third">
+                  <div className="podium-card" style={{ borderTopColor: podiumThird.color }}>
+                    <span className="podium-medal mono">🥉 3위</span>
+                    <div className="podium-name">
+                      {podiumThird.numberLabel}호 {podiumThird.displayName}
+                    </div>
+                    <div className="podium-score mono">{podiumThird.score}점</div>
+                    <div className="podium-meta">
+                      배송 {podiumThird.deliveriesCompleted} · 기여 {podiumThird.passContributionsCount}
+                    </div>
+                  </div>
+                  <div className="podium-block is-third-block mono">3</div>
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* FULL STANDINGS GRID */}
+          <div className="editorial-card" style={{ display: 'grid', gap: 16 }}>
+            <h2 className="editorial-card-title" style={{ margin: 0, fontSize: 22 }}>
+              전체 열차 최종 순위 ({rankedRows.length}팀)
+            </h2>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
-              {view.leaderboard.map((row) => (
+              {rankedRows.map((row) => (
                 <div
                   key={row.trainId}
                   className="editorial-score-row"
@@ -292,19 +565,20 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
         </main>
       ) : (
         <main className="display-editorial-body display-legible-body">
-          {/* CENTERPIECE: FULL INTERACTIVE 3D THREE.JS DIORAMA BOARD */}
+          {/* CENTERPIECE: FULL INTERACTIVE 3D THREE.JS DIORAMA BOARD WITH REAL MOVING TRAINS */}
           <section className="display-board-frame">
             <div className="display-board-head" style={{ fontSize: 20, padding: '2px 8px 8px' }}>
               <span>
                 철도 지도 · {view.map.preset} · 열차 {view.trains.length}대
                 {view.hotspotActive ? ' · 🔥 핫스팟' : ''}
+                {view.phase === 'RESOLVE' ? ' · 🚂 열차 운행 중' : ''}
               </span>
               <span style={{ fontSize: 18, fontWeight: 800, color: connected ? '#066E50' : '#B87810' }}>
                 ● {connected ? '실시간 동기화' : '재연결 중'}
               </span>
             </div>
             <div style={{ flex: 1, minHeight: 0 }}>
-              <LazyTransitBoard3D board={view} />
+              <LazyTransitBoard3D board={view} animateResolve={true} />
             </div>
           </section>
 
@@ -324,7 +598,7 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
                   view.lastResolution.publicEvents.slice(0, 2).map((ev) => (
                     <div
                       key={ev.id}
-                      className="editorial-verdict-box display-verdict-box"
+                      className="editorial-verdict-box display-verdict-box fx-beat-enter"
                       style={{
                         borderLeftColor:
                           ev.kind === 'delivery'
@@ -423,6 +697,35 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
           </aside>
         </main>
       )}
+
+      {/* CINEMATIC PHASE SCENE CURTAIN STINGER */}
+      {stinger && (
+        <div
+          key={stinger.key}
+          className="phase-stinger-overlay"
+          style={{ ['--stinger-accent' as string]: stinger.accent }}
+          aria-live="assertive"
+        >
+          <div className="phase-stinger-card">
+            <span className="phase-stinger-badge mono">{stinger.badge}</span>
+            <h2 className="phase-stinger-title">{stinger.title}</h2>
+            <p className="phase-stinger-sub">{stinger.subtitle}</p>
+          </div>
+        </div>
+      )}
+
+      {/* FULL-SCREEN SYNCED CLASSROOM DISPLAY MOTION BRIEFING (Skippable Anytime) */}
+      <GuidedTutorial
+        open={showProjectorBriefing}
+        context="display"
+        projectorMode={true}
+        syncedStepIdx={localBriefingOpen ? undefined : syncStepIdx}
+        syncedBeatIdx={localBriefingOpen ? undefined : syncBeatIdx}
+        onClose={() => {
+          setLocalBriefingOpen(false);
+          if (syncActive) setDismissedSyncKey(syncKey);
+        }}
+      />
     </div>
   );
 };
