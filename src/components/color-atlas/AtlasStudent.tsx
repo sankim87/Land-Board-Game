@@ -4,7 +4,7 @@
 // 이슈 #8 U-2: 출격은 "타일 → 행동 → 물감 → 확정" 4단계를 하단 시트 한 곳에 둔다.
 // ============================================================================
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { WRONG_COOLDOWN_MS } from '../../../games/color-atlas/engine/atlasGame.js';
+import { DRONE_MS, WRONG_COOLDOWN_MS, type CardKind } from '../../../games/color-atlas/engine/atlasGame.js';
 import type {
   AskedQuestion,
   AtlasAction,
@@ -13,13 +13,15 @@ import type {
   DeployAction,
 } from '../../../games/color-atlas/engine/atlasGame.js';
 import { joinAtlasRoom, type AtlasStudentClient } from '../../../platform/transport/atlas/atlasTransport.js';
-import { AtlasBoard, type BoardMarker } from './AtlasBoard.js';
+import { AtlasBoard, type BoardMarker, type BoardPing } from './AtlasBoard.js';
+import { useCoordToggle } from './AtlasBoardView.js';
 import { atlasAsset, emblemAsset, svgFallback } from './atlasAssets.js';
 import { AtlasGuide } from './AtlasGuide.js';
 import { Timer } from './AtlasHost.js';
 import './atlas.css';
 
 const NAME_KEY = 'lbg_atlas_student_name';
+type StudentTab = 'now' | 'map' | 'mission' | 'team';
 const ACTIONS: Array<{ id: DeployAction; label: string; cost: string; asset: 'action-capture' | 'action-shield' | 'action-ink-trap'; help: string }> = [
   { id: 'CAPTURE', label: '점령', cost: '물감 걸기', asset: 'action-capture', help: '인접한 빈 땅·상대 땅에 물감을 걸어 차지해요.' },
   { id: 'SHIELD', label: '방어 코팅', cost: '15', asset: 'action-shield', help: '우리 땅 1칸의 공격을 한 번 막아요.' },
@@ -106,6 +108,17 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const [selKey, setSelKey] = useState<string | null>(null);
   const [act, setAct] = useState<DeployAction>('CAPTURE');
   const [paint, setPaint] = useState(10);
+  const [card, setCard] = useState<CardKind | null>(null);
+  const [tab, setTab] = useState<StudentTab>('now');
+  const [peek, setPeek] = useState(false);
+  const [coords, toggleCoords] = useCoordToggle('atlas.coords.student');
+  // 드론 남은 시간은 학생 기기 시계로 센다 (교사 기기와 시계가 달라도 20초 그대로)
+  const [localDroneUntil, setLocalDroneUntil] = useState(0);
+  useEffect(() => {
+    if (localDroneUntil <= Date.now()) return undefined;
+    const id = window.setInterval(() => setTick((n) => n + 1), 500);
+    return () => window.clearInterval(id);
+  }, [localDroneUntil]);
 
   useEffect(() => () => clientRef.current?.close(), []);
   useEffect(() => {
@@ -157,8 +170,10 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
 
   const myTeam = pub?.teams.find((t) => t.id === priv?.me.teamId) ?? null;
 
-  // 단계가 바뀌면 초안 초기화
+  // 단계가 바뀌면 초안 초기화 + "지금" 탭으로
   useEffect(() => {
+    setTab('now');
+    setCard(null);
     if (pub?.phase !== 'DEPLOY') {
       setSelKey(null);
       setAct('CAPTURE');
@@ -171,12 +186,17 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
     if (priv?.deployment && pub?.phase === 'DEPLOY') {
       setSelKey(priv.deployment.tileKey);
       setAct(priv.deployment.action);
+      setCard(priv.deployment.card ?? null);
       if (priv.deployment.action === 'CAPTURE') setPaint(priv.deployment.paint);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [priv?.deployment?.updatedAt]);
 
-  const legalFor = useMemo(() => (priv ? priv.legal[act] : []), [priv, act]);
+  const legalFor = useMemo(() => {
+    if (!priv) return [];
+    if (act === 'CAPTURE' && card === 'EXPRESS') return priv.expressTargets;
+    return priv.legal[act];
+  }, [priv, act, card]);
   const markers: BoardMarker[] = useMemo(() => {
     if (!priv || !myTeam) return [];
     const m: BoardMarker[] = priv.teammates
@@ -185,6 +205,13 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
     if (priv.deployment) m.push({ tileKey: priv.deployment.tileKey, teamId: myTeam.id, kind: priv.deployment.action, label: '나' });
     return m;
   }, [priv, myTeam]);
+  const pings: BoardPing[] = useMemo(
+    () =>
+      (pub?.teams ?? [])
+        .filter((t) => t.diplomacy?.kind === 'TARGET')
+        .map((t) => ({ tileKey: (t.diplomacy as { tileKey: string }).tileKey, color: t.main, text: t.name.split(' ')[0] })),
+    [pub],
+  );
 
   // ------------------------------------------------------------- 입장 화면
   if (!client) {
@@ -228,9 +255,85 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   // 슬라이더 값은 보유 물감을 넘을 수 없다. 표시·검사·전송 모두 같은 값을 쓴다.
   const effectivePaint = Math.max(0, Math.min(paint, priv.me.paint));
   const cost = act === 'CAPTURE' ? effectivePaint : 15;
+  const useCard = act === 'CAPTURE' ? card : null;
   const canConfirm = Boolean(selKey && legalFor.includes(selKey) && cost <= priv.me.paint && (act !== 'CAPTURE' || effectivePaint >= 1));
-  const confirmed = priv.deployment && priv.deployment.tileKey === selKey && priv.deployment.action === act && (act !== 'CAPTURE' || priv.deployment.paint === effectivePaint);
+  const confirmed =
+    priv.deployment &&
+    priv.deployment.tileKey === selKey &&
+    priv.deployment.action === act &&
+    (priv.deployment.card ?? null) === useCard &&
+    (act !== 'CAPTURE' || priv.deployment.paint === effectivePaint);
   const coolingDown = Date.now() < localCooldownUntil;
+  const droneLeft = Math.max(0, Math.ceil((localDroneUntil - Date.now()) / 1000));
+  const inGame = pub.phase !== 'LOBBY' && pub.phase !== 'RESULT';
+  const phaseLabel = ({ CHARGE: '퀴즈 충전', DEPLOY: '비밀 출격', LIGHTNING: '번개 퀴즈', REVEAL: '리빌' } as Record<string, string>)[pub.phase];
+  const otherTeams = pub.teams.filter((t) => t.id !== myTeam?.id);
+  const myAwards = pub.awards?.classAwards.filter((a) => a.name === priv.me.name) ?? [];
+  const myMvp = pub.awards?.mvpTop3.findIndex((m) => m.name === priv.me.name) ?? -1;
+
+  const board = (interactive: boolean) => (
+    <AtlasBoard
+      tiles={pub.tiles}
+      teams={pub.teams.map((t) => ({ id: t.id, name: t.name, main: t.main, border: t.border }))}
+      highlightKeys={interactive ? legalFor : []}
+      selectedKey={interactive ? selKey : null}
+      trapKeys={priv.teamTrapKeys}
+      markers={markers}
+      pings={pings}
+      onTileClick={interactive ? (k) => setSelKey(k) : undefined}
+      showLabels={coords}
+      onToggleLabels={toggleCoords}
+      compact
+    />
+  );
+
+  const missionCard = priv.mission && (
+    <section className={`st-mission ${priv.mission.done ? 'is-done' : ''}`} aria-label="비밀 미션">
+      <header>
+        <span>🔒 나의 비밀 미션</span>
+        <em>+{priv.mission.reward} 개인 점수</em>
+      </header>
+      <button
+        type="button"
+        className={`st-mission-face ${peek ? 'is-open' : ''}`}
+        onPointerDown={() => setPeek(true)}
+        onPointerUp={() => setPeek(false)}
+        onPointerLeave={() => setPeek(false)}
+        onPointerCancel={() => setPeek(false)}
+        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && setPeek((v) => !v)}
+        aria-pressed={peek}
+      >
+        {peek || priv.mission.done ? (
+          <>
+            <b>{priv.mission.title}</b>
+            <span>{priv.mission.text}</span>
+            <small>{priv.mission.done ? '달성 완료 ✓' : `진행 ${priv.mission.progress}`}</small>
+          </>
+        ) : (
+          <>
+            <b>꾹 눌러서 보기</b>
+            <span>옆 친구에게 보이지 않게 가려 두었어요.</span>
+          </>
+        )}
+      </button>
+    </section>
+  );
+
+  const receiptCard = priv.receipt && (
+    <section className={`st-receipt ${priv.receipt.ok ? 'is-ok' : 'is-bad'}`} aria-label="이번 라운드 영수증">
+      <header>
+        <span>{priv.receipt.round}라운드 영수증</span>
+        {priv.receipt.card && <em>{priv.receipt.card === 'EXPRESS' ? '⚡ 급행 점프' : '🌈 물감 폭탄'}</em>}
+      </header>
+      <b>{priv.receipt.headline}</b>
+      {priv.receipt.detail && <p>{priv.receipt.detail}</p>}
+      <dl>
+        <div><dt>쓴 물감</dt><dd>{priv.receipt.paintSpent}</dd></div>
+        <div><dt>남은 물감</dt><dd>{priv.receipt.paintLeft}</dd></div>
+        <div><dt>다음 라운드로</dt><dd>{priv.receipt.carryNext}</dd></div>
+      </dl>
+    </section>
+  );
 
   return (
     <div className="st-shell" style={teamStyle}>
@@ -243,169 +346,342 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
           </div>
         </div>
         <div className="st-head-right">
-          <button type="button" className="st-help" onClick={() => setGuideOpen(true)} aria-label="게임 설명 보기">?</button>
+          <button type="button" className="st-qa" onClick={() => setGuideOpen(true)} aria-label="규칙과 자주 묻는 질문 보기">규칙·Q&amp;A</button>
           <div className="st-paint" aria-label={`보유 물감 ${priv.me.paint}`}>
             <img onError={svgFallback} src={atlasAsset('ui-paint')} alt="" />
-            <strong>{priv.me.paint}</strong>
+            <strong key={priv.me.paint} className="st-paint-num">{priv.me.paint}</strong>
           </div>
         </div>
       </header>
-      <AtlasGuide open={guideOpen} onClose={closeGuide} />
+      <AtlasGuide open={guideOpen} onClose={closeGuide} initialTab="faq" />
 
-      {pub.phase !== 'LOBBY' && pub.phase !== 'RESULT' && (
+      {inGame && (
         <div className="st-status">
-          <span>{pub.round}/{pub.maxRounds}R · {({ CHARGE: '퀴즈 충전', DEPLOY: '비밀 출격', LIGHTNING: '번개 퀴즈', REVEAL: '리빌' } as Record<string, string>)[pub.phase]}</span>
+          <span className="st-phase-chip">{pub.round}/{pub.maxRounds}R · {phaseLabel}{pub.feverRound ? ' · 피버' : ''}</span>
           <Timer pub={pub} />
         </div>
       )}
 
-      <main className="st-main">
-        {pub.phase === 'LOBBY' && (
-          <div className="st-wait">
-            <img onError={svgFallback} src={atlasAsset('terrain-meadow')} alt="" />
-            <h2>입장 완료!</h2>
-            <p>선생님이 시작하면 팀이 정해져요.</p>
-            <p className="st-dim">현재 {pub.playerCount}명 입장</p>
-          </div>
-        )}
-
-        {pub.phase === 'CHARGE' && (
-          <div className="st-charge">
-            {priv.question ? (
-              <QuestionCard q={priv.question} tag={`${DIFFS.find((d) => d.id === priv.question!.difficulty)?.label ?? ''} 문제`} onAnswer={(a) => send({ type: 'quiz:answer', questionId: priv.question!.id, answer: a })} />
-            ) : (
-              <>
-                {priv.lastResult && (
-                  <div className={`st-result ${priv.lastResult.correct ? 'is-ok' : 'is-bad'}`} role="status">
-                    <b>{priv.lastResult.correct ? `정답! +${priv.lastResult.gained}` : '아쉬워요'}</b>
-                    <span>정답: {priv.lastResult.answer}</span>
-                    {priv.lastResult.explanation && <small>{priv.lastResult.explanation}</small>}
-                  </div>
-                )}
-                <h2 className="st-h">난이도를 고르세요</h2>
-                <div className="st-diffs">
-                  {DIFFS.map((d) => (
-                    <button key={d.id} type="button" disabled={coolingDown} onClick={() => send({ type: 'quiz:pick', difficulty: d.id })}>
-                      <b>{d.label}</b>
-                      <span>+{d.reward}</span>
-                    </button>
-                  ))}
-                </div>
-                <p className="st-dim">연속 {priv.me.streak}개 정답 · 2연속마다 +10 · 오답은 3초 대기</p>
-              </>
-            )}
-          </div>
-        )}
-
-        {pub.phase === 'DEPLOY' && (
-          <div className="st-deploy">
-            {priv.deployment?.gateQuestion ? (
-              <QuestionCard q={priv.deployment.gateQuestion} tag="관문 퀴즈 · 첫 점령 조건" onAnswer={(a) => send({ type: 'deploy:gate', answer: a })} />
-            ) : (
-              <>
-                <div className="st-board">
-                  <AtlasBoard
-                    tiles={pub.tiles}
-                    teams={pub.teams.map((t) => ({ id: t.id, name: t.name, main: t.main, border: t.border }))}
-                    highlightKeys={legalFor}
-                    selectedKey={selKey}
-                    trapKeys={priv.teamTrapKeys}
-                    markers={markers}
-                    onTileClick={(k) => setSelKey(k)}
-                    compact
-                  />
-                </div>
-                <section className="st-sheet" aria-label="출격 단계">
-                  <ol className="st-steps">
-                    <li className={selKey ? 'is-done' : 'is-now'}>
-                      <span>1</span>
-                      <div>{selTile ? <b>{selTile.label} 선택</b> : <em>보드에서 점선 칸을 누르세요</em>}</div>
-                    </li>
-                    <li className={selKey ? 'is-now' : ''}>
-                      <span>2</span>
-                      <div className="st-acts" role="radiogroup" aria-label="행동">
-                        {ACTIONS.map((a) => (
-                          <button key={a.id} type="button" role="radio" aria-checked={act === a.id} className={act === a.id ? 'is-on' : ''} onClick={() => setAct(a.id)}>
-                            <img onError={svgFallback} src={atlasAsset(a.asset)} alt="" />
-                            <b>{a.label}</b>
-                            <small>{a.cost}</small>
-                          </button>
-                        ))}
-                      </div>
-                    </li>
-                    {act === 'CAPTURE' && (
-                      <li className={selKey ? 'is-now' : ''}>
-                        <span>3</span>
-                        <div className="st-slider">
-                          <input type="range" min={priv.me.paint > 0 ? 1 : 0} max={Math.max(1, priv.me.paint)} value={effectivePaint} disabled={priv.me.paint <= 1} onChange={(e) => setPaint(Number(e.target.value))} aria-label="걸 물감" />
-                          <b>{effectivePaint}</b>
-                        </div>
-                        {selKey && (
-                          <small className="st-dim">
-                            이 칸 팀 합계 {teamPaintOnSel + effectivePaint} / 최소 {minInvest}
-                            {priv.teammates.some((t) => t.deployment?.tileKey === selKey) ? ' · 팀원 합류 +10' : ''}
-                          </small>
-                        )}
-                      </li>
-                    )}
-                  </ol>
-                  <p className="st-help">{ACTIONS.find((a) => a.id === act)?.help}</p>
-                  <div className="st-confirm">
-                    <button
-                      type="button"
-                      className="atlas-btn is-primary is-xl"
-                      disabled={!canConfirm || Boolean(confirmed)}
-                      onClick={() => selKey && send({ type: 'deploy:set', tileKey: selKey, action: act, paint: act === 'CAPTURE' ? effectivePaint : 15 })}
-                    >
-                      {confirmed ? '출격 확정됨 ✓' : priv.deployment ? '출격 수정' : '출격 확정'}
-                    </button>
-                    {priv.deployment && (
-                      <button type="button" className="atlas-btn is-ghost" onClick={() => send({ type: 'deploy:clear' })}>취소</button>
-                    )}
-                  </div>
-                </section>
-              </>
-            )}
-          </div>
-        )}
-
-        {pub.phase === 'LIGHTNING' && (
-          <div className="st-lightning">
-            {priv.lightningQuestion ? (
-              <QuestionCard q={priv.lightningQuestion} tag="⚡ 번개 퀴즈 · 맞히면 전투력 +20" onAnswer={(a) => send({ type: 'lightning:answer', answer: a })} />
-            ) : (
+      <main className={`st-main is-tab-${tab}`}>
+        {/* ---------------- 지금 탭 ---------------- */}
+        {tab === 'now' && (
+          <>
+            {pub.phase === 'LOBBY' && (
               <div className="st-wait">
-                <h2>{priv.lightningAnswered ? '답을 냈어요!' : '충돌한 칸의 친구들이 풀고 있어요'}</h2>
-                <p className="st-dim">곧 동시에 판정합니다.</p>
+                <img onError={svgFallback} src={atlasAsset('terrain-meadow')} alt="" />
+                <h2>입장 완료!</h2>
+                <p>선생님이 시작하면 팀이 정해져요.</p>
+                <p className="st-dim">현재 {pub.playerCount}명 입장</p>
               </div>
             )}
+
+            {pub.phase === 'CHARGE' && (
+              <div className="st-charge">
+                {priv.sos.teamPing && priv.sos.teamPing.name !== priv.me.name && (
+                  <p className="st-sos-ping" role="status">📣 {priv.sos.teamPing.name} 님이 팀 SOS를 썼어요. 같이 힘내요!</p>
+                )}
+                {priv.question ? (
+                  <>
+                    <QuestionCard
+                      q={priv.question}
+                      tag={`${DIFFS.find((d) => d.id === priv.question!.difficulty)?.label ?? ''} 문제`}
+                      onAnswer={(a) => send({ type: 'quiz:answer', questionId: priv.question!.id, answer: a })}
+                    />
+                    {priv.question.choices.length >= 3 && !priv.sos.usedThisRound && (
+                      <button type="button" className="st-sos" onClick={() => send({ type: 'quiz:sos' })}>
+                        🆘 팀 SOS · 보기 2개 지우기 <small>라운드 1번</small>
+                      </button>
+                    )}
+                  </>
+                ) : priv.drone.flying ? (
+                  <div className="st-drone-fly" role="status">
+                    <span className="st-drone-icon" aria-hidden>🚁</span>
+                    <b>보급 드론 비행 중</b>
+                    <strong>{droneLeft > 0 ? `${droneLeft}초` : '곧 도착'}</strong>
+                    <p>돌아오면 물감 +15</p>
+                  </div>
+                ) : (
+                  <>
+                    {priv.lastResult && (
+                      <div className={`st-result ${priv.lastResult.correct ? 'is-ok' : 'is-bad'}`} role="status">
+                        <b>{priv.lastResult.correct ? `${priv.lastResult.answer === '보급 드론 도착' ? '드론 도착!' : '정답!'} +${priv.lastResult.gained}` : '아쉬워요'}</b>
+                        {priv.lastResult.answer !== '보급 드론 도착' && <span>정답: {priv.lastResult.answer}</span>}
+                        {priv.lastResult.explanation && <small>{priv.lastResult.explanation}</small>}
+                      </div>
+                    )}
+                    <h2 className="st-h">난이도를 고르세요</h2>
+                    <div className="st-diffs">
+                      {DIFFS.map((d) => (
+                        <button key={d.id} type="button" disabled={coolingDown} onClick={() => send({ type: 'quiz:pick', difficulty: d.id })}>
+                          <b>{d.label}</b>
+                          <span>+{d.reward}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <div className="st-streak" aria-label={`연속 정답 ${priv.me.streak}개`}>
+                      <i className={priv.me.streak % 2 === 1 ? 'is-on' : ''} />
+                      <span>{priv.me.streak % 2 === 1 ? '한 번 더 맞히면 콤보 +10!' : '2연속 정답마다 +10'}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="st-drone"
+                      disabled={priv.drone.usedThisRound >= priv.drone.max}
+                      onClick={() => {
+                        setLocalDroneUntil(Date.now() + DRONE_MS);
+                        send({ type: 'drone:send' });
+                      }}
+                    >
+                      <span aria-hidden>🚁</span>
+                      <div>
+                        <b>보급 드론 보내기</b>
+                        <small>퀴즈 대신 20초 기다리면 +15 · {priv.drone.max - priv.drone.usedThisRound}번 남음</small>
+                      </div>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+
+            {pub.phase === 'DEPLOY' && (
+              <div className="st-deploy">
+                {priv.deployment?.gateQuestion ? (
+                  <QuestionCard q={priv.deployment.gateQuestion} tag="관문 퀴즈 · 첫 점령 조건" onAnswer={(a) => send({ type: 'deploy:gate', answer: a })} />
+                ) : (
+                  <>
+                    <div className="st-board">{board(true)}</div>
+                    <section className="st-sheet" aria-label="출격 단계">
+                      <ol className="st-steps">
+                        <li className={selKey ? 'is-done' : 'is-now'}>
+                          <span>1</span>
+                          <div>{selTile ? <b>{selTile.label} 선택</b> : <em>지도에서 점선 칸을 누르세요</em>}</div>
+                        </li>
+                        <li className={selKey ? 'is-now' : ''}>
+                          <span>2</span>
+                          <div className="st-acts" role="radiogroup" aria-label="행동">
+                            {ACTIONS.map((a) => (
+                              <button key={a.id} type="button" role="radio" aria-checked={act === a.id} className={act === a.id ? 'is-on' : ''} onClick={() => setAct(a.id)}>
+                                <img onError={svgFallback} src={atlasAsset(a.asset)} alt="" />
+                                <b>{a.label}</b>
+                                <small>{a.cost}</small>
+                              </button>
+                            ))}
+                          </div>
+                        </li>
+                        {act === 'CAPTURE' && (
+                          <li className={selKey ? 'is-now' : ''}>
+                            <span>3</span>
+                            <div className="st-slider">
+                              <input type="range" min={priv.me.paint > 0 ? 1 : 0} max={Math.max(1, priv.me.paint)} value={effectivePaint} disabled={priv.me.paint <= 1} onChange={(e) => setPaint(Number(e.target.value))} aria-label="걸 물감" />
+                              <b>{effectivePaint}</b>
+                            </div>
+                            {selKey && (
+                              <div className="st-power" aria-label="팀 합계와 최소 물감">
+                                <i style={{ width: `${Math.min(100, ((teamPaintOnSel + effectivePaint) / Math.max(minInvest, 1)) * 100)}%` }} />
+                                <span>
+                                  팀 합계 {teamPaintOnSel + effectivePaint} / 최소 {minInvest}
+                                  {priv.teammates.some((t) => t.deployment?.tileKey === selKey) ? ' · 합류 +10' : ''}
+                                </span>
+                              </div>
+                            )}
+                          </li>
+                        )}
+                      </ol>
+                      <p className="st-hint">{ACTIONS.find((a) => a.id === act)?.help}</p>
+
+                      {(priv.teamCards > 0 || priv.diplomacy.open) && (
+                        <details className="st-extra" open={Boolean(card) || undefined}>
+                          <summary>
+                            {priv.teamCards > 0 && <span>🎁 역전 카드 {priv.teamCards}</span>}
+                            {priv.diplomacy.open && <span>🎯 외교 배지</span>}
+                          </summary>
+                          {priv.teamCards > 0 && (
+                            <div className="st-cards">
+                              {priv.cardReservedBy ? (
+                                <p className="st-dim">{priv.cardReservedBy} 님이 이번 라운드 카드를 쓰기로 했어요.</p>
+                              ) : (
+                                <div className="st-card-pick" role="radiogroup" aria-label="역전 카드">
+                                  {([null, 'EXPRESS', 'BOMB'] as const).map((c) => (
+                                    <button
+                                      key={c ?? 'none'}
+                                      type="button"
+                                      role="radio"
+                                      aria-checked={card === c}
+                                      className={card === c ? 'is-on' : ''}
+                                      disabled={act !== 'CAPTURE'}
+                                      onClick={() => setCard(c)}
+                                    >
+                                      <b>{c === null ? '안 씀' : c === 'EXPRESS' ? '⚡ 급행 점프' : '🌈 물감 폭탄'}</b>
+                                      <small>{c === null ? '아껴 두기' : c === 'EXPRESS' ? '2칸 떨어진 땅도 출격' : '고른 칸 + 이웃 2칸'}</small>
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                          {priv.diplomacy.open && (
+                            <div className="st-diplo">
+                              {priv.diplomacy.mine ? (
+                                <p className="st-dim">
+                                  이번 라운드 우리 팀 배지:{' '}
+                                  {priv.diplomacy.mine.kind === 'TARGET'
+                                    ? `🎯 ${pub.tiles.find((t) => t.key === (priv.diplomacy.mine as { tileKey: string }).tileKey)?.label} 표적`
+                                    : `🤝 ${pub.teams.find((t) => t.id === (priv.diplomacy.mine as { teamId: string }).teamId)?.name} 불가침`}{' '}
+                                  ({priv.diplomacy.mine.byName})
+                                </p>
+                              ) : (
+                                <>
+                                  <button type="button" className="atlas-btn is-ghost" disabled={!selKey} onClick={() => selKey && send({ type: 'diplo:set', kind: 'TARGET', tileKey: selKey })}>
+                                    🎯 {selTile ? `${selTile.label}을 표적으로` : '칸을 먼저 고르세요'}
+                                  </button>
+                                  <div className="st-peace">
+                                    {otherTeams.map((t) => (
+                                      <button key={t.id} type="button" style={{ ['--team' as string]: t.main }} onClick={() => send({ type: 'diplo:set', kind: 'PEACE', teamId: t.id })}>
+                                        🤝 {t.name.split(' ')[0]}
+                                      </button>
+                                    ))}
+                                  </div>
+                                  <p className="st-dim">약속일 뿐이에요. 같은 칸에 가도 전투력은 팀마다 따로예요.</p>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </details>
+                      )}
+
+                      <div className="st-confirm">
+                        <button
+                          type="button"
+                          className="atlas-btn is-primary is-xl"
+                          disabled={!canConfirm || Boolean(confirmed)}
+                          onClick={() => selKey && send({ type: 'deploy:set', tileKey: selKey, action: act, paint: act === 'CAPTURE' ? effectivePaint : 15, card: useCard })}
+                        >
+                          {confirmed ? '출격 확정됨 ✓' : priv.deployment ? '출격 수정' : '출격 확정'}
+                        </button>
+                        {priv.deployment && (
+                          <button type="button" className="atlas-btn is-ghost" onClick={() => send({ type: 'deploy:clear' })}>취소</button>
+                        )}
+                      </div>
+                    </section>
+                  </>
+                )}
+              </div>
+            )}
+
+            {pub.phase === 'LIGHTNING' && (
+              <div className="st-lightning">
+                {priv.lightningQuestion ? (
+                  <QuestionCard q={priv.lightningQuestion} tag="⚡ 번개 퀴즈 · 맞히면 전투력 +20" onAnswer={(a) => send({ type: 'lightning:answer', answer: a })} />
+                ) : (
+                  <div className="st-wait">
+                    <span className="st-big-emoji" aria-hidden>⚡</span>
+                    <h2>{priv.lightningAnswered ? '답을 냈어요!' : '충돌한 칸의 친구들이 풀고 있어요'}</h2>
+                    <p className="st-dim">곧 동시에 판정합니다.</p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {pub.phase === 'REVEAL' && (
+              <div className="st-reveal">
+                {receiptCard}
+                <div className="st-mini-scores">
+                  {(pub.blindRanking ? pub.teams : pub.teams.slice().sort((a, b) => a.rank - b.rank)).map((t) => (
+                    <span key={t.id} style={{ ['--team' as string]: t.main }} className={t.id === myTeam?.id ? 'is-me' : ''}>
+                      <img onError={svgFallback} src={emblemAsset(t.id)} alt="" />
+                      {pub.blindRanking ? '???' : t.score.total}
+                    </span>
+                  ))}
+                </div>
+                <h2 className="st-h">전체 판정</h2>
+                <ul>{pub.lastReveal?.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+              </div>
+            )}
+
+            {pub.phase === 'RESULT' && pub.awards && (
+              <div className="st-final">
+                <img onError={svgFallback} src={atlasAsset('ui-trophy')} alt="" />
+                <h2>{pub.teams.find((t) => t.id === pub.awards!.winnerTeamId)?.name} 우승!</h2>
+                <p className="st-final-team">우리 팀 <b>{myTeam?.rank}위</b> · {myTeam?.score.total}점</p>
+                {myMvp >= 0 && <p className="st-badge">⭐ 개인 MVP {myMvp + 1}위</p>}
+                {myAwards.map((a) => (
+                  <p key={a.id} className="st-badge">{a.icon} {a.title} · {a.value}</p>
+                ))}
+                <dl className="st-stats">
+                  <div><dt>정답</dt><dd>{priv.me.correct}</dd></div>
+                  <div><dt>점령</dt><dd>{priv.stats.captures}</dd></div>
+                  <div><dt>협동</dt><dd>{priv.stats.coop}</dd></div>
+                  <div><dt>미션</dt><dd>{priv.mission?.done ? '✓' : '–'}</dd></div>
+                </dl>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* ---------------- 지도 탭 ---------------- */}
+        {tab === 'map' && (
+          <div className="st-map">
+            <div className="st-map-board">{board(false)}</div>
+            <p className="st-dim st-map-note">점선은 출격할 수 있는 칸이에요. 🎯는 다른 팀의 표적 지정이에요.</p>
           </div>
         )}
 
-        {pub.phase === 'REVEAL' && (
-          <div className="st-reveal">
-            <h2 className="st-h">{pub.round}라운드 판정</h2>
-            <ul>{pub.lastReveal?.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
-            <div className="st-mini-scores">
-              {(pub.blindRanking ? pub.teams : pub.teams.slice().sort((a, b) => a.rank - b.rank)).map((t) => (
-                <span key={t.id} style={{ ['--team' as string]: t.main }} className={t.id === myTeam?.id ? 'is-me' : ''}>
-                  <img onError={svgFallback} src={emblemAsset(t.id)} alt="" />
-                  {pub.blindRanking ? '???' : t.score.total}
-                </span>
+        {/* ---------------- 미션 탭 ---------------- */}
+        {tab === 'mission' && (
+          <div className="st-mission-tab">
+            {missionCard}
+            {receiptCard}
+            {priv.teamCards > 0 && (
+              <section className="st-cardinfo">
+                <b>🎁 우리 팀 역전 카드 {priv.teamCards}장</b>
+                <p>비밀 출격에서 점령을 고르면 쓸 수 있어요. 팀에서 1명만 쓸 수 있어요.</p>
+              </section>
+            )}
+            {!priv.mission && <p className="st-dim st-pad">게임이 시작되면 비밀 미션이 나와요.</p>}
+          </div>
+        )}
+
+        {/* ---------------- 팀 탭 ---------------- */}
+        {tab === 'team' && (
+          <div className="st-team-tab">
+            <h2 className="st-h">우리 팀</h2>
+            <ul className="st-mates">
+              <li className="is-me">
+                <b>{priv.me.name} (나)</b>
+                <span>{priv.deployment ? `${pub.tiles.find((t) => t.key === priv.deployment!.tileKey)?.label} · ${ACTION_LABEL[priv.deployment.action]}` : pub.phase === 'DEPLOY' ? '고르는 중' : `물감 ${priv.me.paint}`}</span>
+              </li>
+              {priv.teammates.map((m) => (
+                <li key={m.id}>
+                  <b>{m.name}</b>
+                  <span>{m.deployment ? `${pub.tiles.find((t) => t.key === m.deployment!.tileKey)?.label} · ${ACTION_LABEL[m.deployment.action]}${m.deployment.action === 'CAPTURE' ? ` ${m.deployment.paint}` : ''}` : pub.phase === 'DEPLOY' ? '고르는 중' : '–'}</span>
+                </li>
               ))}
-            </div>
-          </div>
-        )}
-
-        {pub.phase === 'RESULT' && pub.awards && (
-          <div className="st-wait">
-            <img onError={svgFallback} src={atlasAsset('ui-trophy')} alt="" />
-            <h2>{pub.teams.find((t) => t.id === pub.awards!.winnerTeamId)?.name} 우승!</h2>
-            <p>우리 팀 {myTeam?.rank}위 · {myTeam?.score.total}점</p>
-            <p className="st-dim">나의 정답 {priv.me.correct}개 · 오답 {priv.me.wrong}개</p>
+            </ul>
+            <h2 className="st-h">팀 순위</h2>
+            <ul className="st-ranks">
+              {(pub.blindRanking ? pub.teams : pub.teams.slice().sort((a, b) => a.rank - b.rank)).map((t) => (
+                <li key={t.id} style={{ ['--team' as string]: t.main }} className={t.id === myTeam?.id ? 'is-me' : ''}>
+                  <img onError={svgFallback} src={emblemAsset(t.id)} alt="" />
+                  <b>{t.name}</b>
+                  {pub.bountyTeamId === t.id && <em>💰</em>}
+                  <strong>{pub.blindRanking ? '???' : t.score.total}</strong>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
       </main>
+
+      {inGame && (
+        <nav className="st-tabs" aria-label="화면 바꾸기">
+          {TABS.map((t) => (
+            <button key={t.id} type="button" className={tab === t.id ? 'is-on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
+              <span aria-hidden>{t.icon}</span>
+              {t.label}
+              {t.id === 'mission' && priv.mission?.done && <i className="st-dot" />}
+            </button>
+          ))}
+        </nav>
+      )}
 
       {toast && (
         <div key={toast.id} className={`st-toast ${toast.ok ? 'is-ok' : 'is-bad'}`} role="status">
@@ -415,3 +691,11 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
     </div>
   );
 };
+
+const ACTION_LABEL: Record<DeployAction, string> = { CAPTURE: '점령', SHIELD: '방어', INK_TRAP: '함정' };
+const TABS: Array<{ id: StudentTab; label: string; icon: string }> = [
+  { id: 'now', label: '지금', icon: '▶' },
+  { id: 'map', label: '지도', icon: '🗺️' },
+  { id: 'mission', label: '미션', icon: '🔒' },
+  { id: 'team', label: '팀', icon: '👥' },
+];
