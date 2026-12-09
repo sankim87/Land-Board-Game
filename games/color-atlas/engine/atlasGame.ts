@@ -226,6 +226,8 @@ export interface AtlasState {
   diplomacy: Record<TeamId, DiplomacySignal | null>;
   lastCrate: { round: number; teamIds: TeamId[] } | null;
   sosPings: Record<TeamId, { name: string; at: number } | null>;
+  /** 일시정지를 누른 호스트 시각 (드론 시간 보정용) */
+  pausedAt?: number | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -850,13 +852,27 @@ function grantUnderdogCrates(s: AtlasState, now: number) {
     s.lastCrate = null;
     return;
   }
+  // 3팀이면 1팀, 4·5팀이면 2팀 (shared/scaling.js underdogRecipientCount와 같은 값, 감사 #7)
+  const count = s.teams.length <= 3 ? 1 : 2;
+  const top = Math.max(...s.teams.map((t) => s.scores[t.id]?.total ?? 0));
+  // 단독·공동 1등 팀은 받지 않는다. 같은 점수끼리는 직전 순위가 낮은 팀 → 팀 순서로 정한다.
   const order = s.teams
-    .map((t, i) => ({ id: t.id, total: s.scores[t.id]?.total ?? 0, i }))
-    .sort((a, b) => a.total - b.total || b.i - a.i);
-  const picked = order.slice(0, 2).map((x) => x.id);
+    .map((t, i) => ({ id: t.id, total: s.scores[t.id]?.total ?? 0, rank: s.prevRanks[t.id] ?? 0, i }))
+    .filter((x) => x.total < top)
+    .sort((a, b) => a.total - b.total || b.rank - a.rank || a.i - b.i);
+  const picked = order.slice(0, count).map((x) => x.id);
+  if (picked.length === 0) {
+    s.lastCrate = null;
+    return;
+  }
   for (const id of picked) s.teamCards[id] = (s.teamCards[id] ?? 0) + 1;
   s.lastCrate = { round: s.round, teamIds: picked };
   pushLog(s, now, `언더독 상자! ${picked.map((id) => teamName(s, id)).join('·')}에 역전 카드 1장 (급행 점프 또는 물감 폭탄)`);
+}
+
+/** 이웃한 우리 땅이 있는 칸인지 (급행 점프 없이 갈 수 있는 칸) */
+function isAdjacentCapture(s: AtlasState, tileKey: string, teamId: TeamId) {
+  return legalTargets(s, teamId).CAPTURE.includes(tileKey);
 }
 
 function landDrones(s: AtlasState, now: number, force: boolean) {
@@ -983,12 +999,18 @@ export function advancePhase(s: AtlasState, now: number, rng: () => number = Mat
 
 export function togglePause(s: AtlasState, now: number) {
   if (s.phaseEndsAt === null && s.pausedRemainingMs === null) return;
+  normalize(s);
   if (s.pausedRemainingMs === null) {
     s.pausedRemainingMs = Math.max(0, (s.phaseEndsAt ?? now) - now);
     s.phaseEndsAt = null;
+    s.pausedAt = now;
   } else {
     s.phaseEndsAt = now + s.pausedRemainingMs;
     s.pausedRemainingMs = null;
+    // 멈춘 시간만큼 날고 있던 드론의 도착 시각도 미룬다
+    const paused = Math.max(0, now - (s.pausedAt ?? now));
+    for (const p of Object.values(s.players)) if (p.droneUntil !== null) p.droneUntil += paused;
+    s.pausedAt = null;
   }
   s.seq += 1;
 }
@@ -1061,9 +1083,22 @@ export function resolveRound(s: AtlasState, now: number) {
   const usedCards: Array<{ teamId: TeamId; kind: CardKind; player: AtlasPlayer }> = [];
   const splashOf = new Map<string, string[]>(); // playerId -> 폭탄 이웃 칸
   const deployments: any[] = [];
+  // 급행 점프로 고른 칸이 일반 인접 칸인지는 판정 전 보드로 미리 확인한다
+  const adjacentOk = new Map<string, boolean>();
+  for (const p of players) {
+    const d = p.deployment;
+    if (d?.action === 'CAPTURE' && d.card === 'EXPRESS') adjacentOk.set(p.id, isAdjacentCapture(s, d.tileKey, p.teamId));
+  }
+  const voidExpress = new Set<string>();
   for (const p of players) {
     const d = p.deployment;
     if (!d || d.action !== 'CAPTURE') continue;
+    const cardOk = Boolean(d.card) && (s.teamCards[p.teamId] ?? 0) > 0 && !usedCards.some((c) => c.teamId === p.teamId);
+    // 동시에 들어온 두 번째 급행 점프: 카드를 못 쓰면 인접 칸이 아닌 출격은 무효 (물감도 쓰지 않는다)
+    if (d.card === 'EXPRESS' && !cardOk && !adjacentOk.get(p.id)) {
+      voidExpress.add(p.id);
+      continue;
+    }
     const paint = Math.min(d.paint, p.paint);
     p.paint -= paint;
     const base = {
@@ -1074,7 +1109,7 @@ export function resolveRound(s: AtlasState, now: number) {
       lightningQuizCorrect: p.lightningCorrect === true,
     };
     deployments.push({ ...base, tileKey: d.tileKey, gateQuizCorrect: d.gateCorrect === true });
-    if (d.card && (s.teamCards[p.teamId] ?? 0) > 0 && !usedCards.some((c) => c.teamId === p.teamId)) {
+    if (cardOk && d.card) {
       s.teamCards[p.teamId] -= 1;
       usedCards.push({ teamId: p.teamId, kind: d.card, player: p });
       if (d.card === 'BOMB') {
@@ -1269,8 +1304,17 @@ export function resolveRound(s: AtlasState, now: number) {
       detail = '다른 팀이 둘러싸 뒤집었어요.';
     }
     const splash = splashOf.get(p.id);
-    if (splash?.length) detail += ` 폭탄이 ${splash.map((k) => tiles.get(k)?.label ?? k).join('·')}도 함께 칠했어요.`;
-    p.receipt = { ...base, action: 'CAPTURE', tileLabel: label, ok: Boolean(won), headline, detail: detail.trim() };
+    if (splash?.length) {
+      const painted = splash.filter((k) => tiles.get(k)?.ownerTeamId === p.teamId);
+      const blocked = splash.filter((k) => tiles.get(k)?.ownerTeamId !== p.teamId);
+      if (painted.length) detail += ` 폭탄이 ${painted.map((k) => tiles.get(k)?.label ?? k).join('·')}도 함께 칠했어요.`;
+      if (blocked.length) detail += ` 폭탄이 ${blocked.map((k) => tiles.get(k)?.label ?? k).join('·')}에서는 막혔어요.`;
+    }
+    if (voidExpress.has(p.id)) {
+      headline = `${label} 출격 무효`;
+      detail = '팀 역전 카드를 다른 팀원이 먼저 써서 2칸 점프를 할 수 없었어요. 물감은 그대로예요.';
+    }
+    p.receipt = { ...base, action: 'CAPTURE', tileLabel: label, ok: Boolean(won) && !voidExpress.has(p.id), headline, detail: detail.trim() };
   }
 
   const newlyDone = checkMissions(s, now);

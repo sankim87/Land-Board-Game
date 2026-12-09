@@ -428,10 +428,11 @@
 .atlas-crate-banner b { font-size: 26px; }
 .atlas-crate-banner p { margin: 2px 0 0; font-size: 20px; color: #78350F; font-weight: 700; }
 @keyframes atlas-wiggle { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-10deg); } 75% { transform: rotate(10deg); } }
-.atlas-reveal-reel { position: absolute; z-index: 6; left: 14px; bottom: 80px; max-width: min(640px, 70%); list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
-.atlas-reveal-reel li { padding: 10px 18px; border-radius: 14px; background: rgba(15, 23, 42, .86); color: #fff; font-size: 22px; font-weight: 700; line-height: 1.35;
-  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .6); opacity: 0; animation: atlas-reel-in .5s ease forwards; }
-@keyframes atlas-reel-in { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: none; } }
+.atlas-reveal-callout { position: absolute; z-index: 6; left: 50%; top: 86px; transform: translateX(-50%); max-width: min(720px, 80%); display: flex; align-items: center; gap: 12px; pointer-events: none; }
+.atlas-reveal-callout p { margin: 0; padding: 12px 22px; border-radius: 16px; background: rgba(15, 23, 42, .9); color: #fff; font-size: 26px; font-weight: 800; line-height: 1.3;
+  box-shadow: 0 0 0 3px #FACC15, 0 14px 34px -12px rgba(0, 0, 0, .6); animation: atlas-callout 2.4s ease forwards; }
+.atlas-reveal-count { padding: 4px 10px; border-radius: 999px; background: rgba(255, 255, 255, .9); color: #334155; font-size: 15px; font-weight: 800; }
+@keyframes atlas-callout { 0% { opacity: 0; transform: translateY(12px) scale(.95); } 12% { opacity: 1; transform: none; } 82% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-10px); } }
 
 /* ---------- 점수판 배지 ---------- */
 .atlas-scoreboard li.is-bounty { box-shadow: 0 0 0 3px #F59E0B, 0 10px 24px -12px rgba(245, 158, 11, .8); }
@@ -445,7 +446,7 @@
 .atlas-reveal li { font-size: 19px; }
 
 /* ---------- 결산 (3관왕) ---------- */
-.atlas-result2 { display: grid; grid-template-columns: 1.05fr 1fr 1fr; grid-template-rows: auto auto; gap: 20px; padding: 24px; max-width: 1720px; margin: 0 auto; }
+.atlas-result2 { display: grid; grid-template-columns: 1.05fr 1fr 1fr; grid-template-rows: auto auto; gap: 20px; padding: 24px 24px 112px; max-width: 1720px; margin: 0 auto; }
 .atlas-result2 .atlas-winner { grid-row: span 2; position: relative; overflow: hidden; }
 .atlas-winner > * { position: relative; }
 .atlas-winner-rays { position: absolute !important; inset: -40%; background: repeating-conic-gradient(from 0deg, rgba(251, 191, 36, .22) 0 10deg, transparent 10deg 20deg); animation: atlas-spin 30s linear infinite; }
@@ -554,7 +555,7 @@
 .st-q { font-size: 23px; }
 .st-choices button { font-size: 19px; min-height: 60px; }
 
-.st-board { height: 44vh; }
+.st-board { height: 36vh; min-height: 240px; }
 .st-steps b { font-size: 20px; }
 .st-steps em { font-size: 17px; }
 .st-acts button b { font-size: 16px; }
@@ -631,6 +632,14 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .atlas-stinger { animation-duration: .01s; }
-  .atlas-reveal-reel li { opacity: 1; }
+  .atlas-reveal-callout p { animation: none; }
   .atlas-island-ping { animation: none; }
 }
+
+/* SVG 칸: 마우스 클릭 때 생기는 기본 포커스 사각형 제거, 키보드 포커스는 유지 */
+.atlas-board :focus:not(:focus-visible) { outline: none; }
+.atlas-tile:focus-visible { outline: 3px solid #2563EB; outline-offset: 2px; }
+
+/* 390×844에서도 스크롤 없이 '출격 확정'이 보이게: 버튼 줄을 아래 탭 바로 위에 붙인다 */
+.st-sheet .st-confirm { position: sticky; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 3; background: #fff; margin: 0 -16px; padding: 10px 16px; box-shadow: 0 -10px 18px -14px rgba(15, 23, 42, .45); }
+.st-deploy .st-hint { margin: 8px 0; font-size: 15px; }

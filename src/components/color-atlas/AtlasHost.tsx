@@ -354,11 +354,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
             </div>
           )}
           {reveal && reveal.lines.length > 0 && (
-            <ol className="atlas-reveal-reel" aria-hidden>
-              {reveal.lines.slice(0, 4).map((l, i) => (
-                <li key={`${reveal.round}-${i}`} style={{ animationDelay: `${0.6 + i * 0.9}s` }}>{l}</li>
-              ))}
-            </ol>
+            <RevealCallout key={reveal.round} lines={reveal.lines.slice(0, 4)} />
           )}
           <AtlasBoardView
             tiles={pub.tiles}
@@ -447,3 +443,20 @@ const PhaseStinger: React.FC<{ phase: AtlasPhase; round: number; fever: boolean 
     </div>
   );
 };
+
+/** 결과 한 줄씩: 강조 → 퇴장 → 다음 줄. 옆 점수판과 겹치지 않게 섬 위쪽 가운데에 1줄만 띄운다. */
+function RevealCallout({ lines }: { lines: string[] }) {
+  const [idx, setIdx] = useState(0);
+  useEffect(() => {
+    if (idx >= lines.length) return;
+    const t = window.setTimeout(() => setIdx((i) => i + 1), idx === 0 ? 3000 : 2400);
+    return () => window.clearTimeout(t);
+  }, [idx, lines.length]);
+  if (idx >= lines.length) return null;
+  return (
+    <div className="atlas-reveal-callout" aria-hidden>
+      <p key={idx}>{lines[idx]}</p>
+      <span className="atlas-reveal-count">{idx + 1} / {lines.length}</span>
+    </div>
+  );
+}

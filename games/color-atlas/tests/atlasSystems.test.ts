@@ -19,6 +19,7 @@ import {
   resolveRound,
   startGame,
   tick,
+  togglePause,
   type AtlasState,
 } from '../engine/atlasGame.js';
 
@@ -149,14 +150,87 @@ describe('언더독 상자와 역전 카드', () => {
     return now;
   }
 
-  it('3라운드 시작 때 하위 2팀이 카드 1장씩, 5라운드에는 주지 않는다', () => {
+  it('3팀이면 하위 1팀, 4팀이면 하위 2팀에 카드 1장 · 1등과 공동 1등은 제외 · 5라운드에는 없음', () => {
+    for (const [bots, want] of [[5, 1], [13, 2]] as const) {
+      const { g, rng } = game(bots);
+      g.round = 2;
+      g.phase = 'REVEAL';
+      g.teams.forEach((t, i) => (g.scores[t.id].total = 100 - i * 10));
+      advancePhase(g, 5000, rng); // → 3라운드 시작
+      expect(g.round).toBe(3);
+      expect(g.lastCrate?.teamIds.length).toBe(want);
+      expect(g.lastCrate?.teamIds).not.toContain(g.teams[0].id);
+      expect(g.lastCrate?.teamIds[0]).toBe(g.teams[g.teams.length - 1].id);
+    }
+    const { g, rng } = game(13);
+    g.round = 2;
+    g.phase = 'REVEAL';
+    g.teams.forEach((t, i) => (g.scores[t.id].total = i < 2 ? 80 : 50)); // 공동 1등 2팀
+    advancePhase(g, 5000, rng);
+    expect(g.lastCrate?.teamIds.sort()).toEqual(g.teams.slice(2).map((t) => t.id).sort());
+    const tied = game(13);
+    tied.g.round = 2;
+    tied.g.phase = 'REVEAL';
+    tied.g.teams.forEach((t) => (tied.g.scores[t.id].total = 40)); // 모두 동점 → 아무도 받지 않음
+    advancePhase(tied.g, 5000, tied.rng);
+    expect(tied.g.lastCrate).toBeNull();
+    const last = game();
+    last.g.round = 4;
+    last.g.phase = 'REVEAL';
+    last.g.teams.forEach((t, i) => (last.g.scores[t.id].total = 100 - i * 10));
+    advancePhase(last.g, 5000, last.rng); // → 5라운드
+    expect(last.g.lastCrate).toBeNull();
+  });
+
+  it('동시에 들어온 두 번째 급행 점프는 카드가 없으면 무효이고 물감을 쓰지 않는다', () => {
+    const { g, rng } = game(5);
+    const me = g.players.p1;
+    const mate = Object.values(g.players).find((p) => p.teamId === me.teamId && p.id !== 'p1')!;
+    advancePhase(g, 1000, rng);
+    const priv = projectPrivate(g, 'p1')!;
+    const far = priv.expressTargets.filter((k) => !priv.legal.CAPTURE.includes(k));
+    g.teamCards[me.teamId] = 1;
+    for (const p of Object.values(g.players)) p.deployment = null;
+    me.paint = 20;
+    mate.paint = 20;
+    me.deployment = { tileKey: far[0], action: 'CAPTURE', paint: 20, gateQuestionId: null, gateCorrect: null, updatedAt: 0, card: 'EXPRESS' };
+    mate.deployment = { tileKey: far[1], action: 'CAPTURE', paint: 20, gateQuestionId: null, gateCorrect: null, updatedAt: 0, card: 'EXPRESS' };
+    resolveRound(g, 2000);
+    expect(g.teamCards[me.teamId]).toBe(0);
+    expect(g.tiles[far[1]].ownerTeamId).not.toBe(me.teamId);
+    expect(mate.paint).toBe(20);
+    expect(mate.receipt?.headline).toContain('무효');
+  });
+
+  it('일시정지한 시간만큼 드론 도착이 늦어진다', () => {
     const { g, rng } = game();
-    toRound(g, rng, 3);
-    expect(g.lastCrate?.teamIds.length).toBe(2);
-    const total = Object.values(g.teamCards).reduce((a, b) => a + b, 0);
-    expect(total).toBe(2);
-    toRound(g, rng, 5);
-    expect(g.lastCrate).toBeNull();
+    applyAction(g, 'p1', { type: 'drone:send' }, 1000, rng);
+    togglePause(g, 5000);
+    togglePause(g, 35_000); // 30초 멈춤
+    const before = g.players.p1.paint;
+    tick(g, 1000 + DRONE_MS + 1, rng);
+    expect(g.players.p1.paint).toBe(before);
+    tick(g, 1000 + DRONE_MS + 30_000, rng);
+    expect(g.players.p1.paint).toBe(before + DRONE_REWARD);
+  });
+
+  it('물감 폭탄 영수증은 칠한 칸과 막힌 칸을 나눠 알려 준다', () => {
+    const { g, rng } = game();
+    const me = g.players.p1;
+    g.teamCards[me.teamId] = 1;
+    advancePhase(g, 1000, rng);
+    me.paint = 30;
+    const priv = projectPrivate(g, 'p1')!;
+    const target = priv.legal.CAPTURE.find((k) => g.tiles[k].terrain === 'MEADOW' && bombSplashKeys(g, k, me.teamId).length === 2)!;
+    const [a, b] = bombSplashKeys(g, target, me.teamId);
+    g.tiles[b].inkTrap = { teamId: 'nobody', expiresAfterRound: 99 };
+    for (const p of Object.values(g.players)) p.deployment = null;
+    me.deployment = { tileKey: target, action: 'CAPTURE', paint: 30, gateQuestionId: null, gateCorrect: null, updatedAt: 0, card: 'BOMB' };
+    resolveRound(g, 2000);
+    expect(g.tiles[a].ownerTeamId).toBe(me.teamId);
+    expect(g.tiles[b].ownerTeamId).not.toBe(me.teamId);
+    expect(me.receipt?.detail).toContain(`${g.tiles[a].label}도 함께 칠했어요`);
+    expect(me.receipt?.detail).toContain(`${g.tiles[b].label}에서는 막혔어요`);
   });
 
   it('카드는 팀에서 한 명만 예약할 수 있고, 물감 폭탄은 이웃 2칸도 함께 칠한다', () => {
