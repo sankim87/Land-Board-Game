@@ -22,10 +22,15 @@ import {
   AnchorIcon,
   BoltIcon,
   BookIcon,
+  BulbIcon,
+  ClockIcon,
   CoinIcon,
   CompassIcon,
   DriverCapIcon,
   HandshakeIcon,
+  MapIcon,
+  MonitorIcon,
+  PauseIcon,
   SparkIcon,
   TicketIcon,
   TrainIcon,
@@ -191,14 +196,14 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
     return '게임 끝! 전광판에서 순위를 봐요.';
   })();
 
-  const phaseMeta: Record<string, { step: string; label: string; icon: string }> = {
-    LOBBY: { step: '대기', label: '입장 완료', icon: '🎫' },
-    PRACTICE_INTRO: { step: '연습', label: '연습 안내', icon: '🎫' },
-    QUIZ: { step: '1단계', label: '퀴즈', icon: '💡' },
-    NEGOTIATE: { step: '2단계', label: '협상·건설', icon: '🤝' },
-    FINALIZE: { step: '3단계', label: '경로 확정', icon: '🧭' },
-    RESOLVE: { step: '4단계', label: '동시 출발', icon: '🚂' },
-    DEBRIEF: { step: '종료', label: '최종 결과', icon: '🏆' },
+  const phaseMeta: Record<string, { step: string; label: string; icon: React.ReactNode }> = {
+    LOBBY: { step: '대기', label: '입장 완료', icon: <TicketIcon size={20} color="#066E50" /> },
+    PRACTICE_INTRO: { step: '연습', label: '연습 안내', icon: <TicketIcon size={20} color="#1C5D8F" /> },
+    QUIZ: { step: '1단계', label: '퀴즈', icon: <BulbIcon size={20} color="#D97706" /> },
+    NEGOTIATE: { step: '2단계', label: '협상·건설', icon: <HandshakeIcon size={20} color="#066E50" /> },
+    FINALIZE: { step: '3단계', label: '경로 확정', icon: <CompassIcon size={20} color="#1C5D8F" /> },
+    RESOLVE: { step: '4단계', label: '동시 출발', icon: <TrainIcon size={20} color="#C48417" /> },
+    DEBRIEF: { step: '종료', label: '최종 결과', icon: <TrophyIcon size={20} color="#D97706" /> },
   };
   const phaseInfo = phaseMeta[pub.phase] ?? phaseMeta.LOBBY;
   const showClock = pub.phase !== 'LOBBY' && pub.phase !== 'DEBRIEF';
@@ -267,7 +272,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
           <button
             type="button"
             className="btn btn-sm btn-outline"
-            style={{ minHeight: 32, padding: '4px 10px', fontSize: 13.5 }}
+            style={{ minHeight: 34, padding: '4px 10px', fontSize: 14 }}
             onClick={() => setUse3DBoard((v) => !v)}
           >
             {use3DBoard ? '2D 보드로 보기' : '3D 보드로 보기'}
@@ -288,11 +293,13 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
         {/* B-7: Prominent LOCAL mode warning banner */}
         {transportMode === 'LOCAL' && (
           <div className="local-mode-banner" role="alert" style={{ padding: '10px 14px', fontSize: 14 }}>
-            <span>⚠️ 선생님 화면과 연결되지 않았어요 (로컬 체험)</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <AlertIcon size={16} /> 선생님 화면과 연결되지 않았어요 (로컬 체험)
+            </span>
             <button
               type="button"
               className="btn btn-sm btn-dark"
-              style={{ minHeight: 32, padding: '4px 10px' }}
+              style={{ minHeight: 34, padding: '4px 10px' }}
               onClick={() => {
                 resetTransportModeCache();
                 retryConnection();
@@ -321,7 +328,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
             </div>
           )}
           <div className="jx-m-head-row">
-            <span className="jx-m-num mono">{myTrain ? `${myTrain.numberLabel}호` : <TrainIcon size={22} color="#ffffff" />}</span>
+            <span className="jx-m-num mono">{myTrain ? `${myTrain.numberLabel}호` : <TrainIcon size={22} color="currentColor" />}</span>
             <div className="jx-m-who">
               <strong>{me.playerName}</strong>
               <span>
@@ -383,9 +390,11 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
           </div>
           {showClock && (
             <span className="jx-m-clock mono" aria-label="남은 시간">
-              {pub.paused
-                ? '⏸'
-                : `${Math.floor(pub.timerRemainingSec / 60)}:${String(pub.timerRemainingSec % 60).padStart(2, '0')}`}
+              {pub.paused ? (
+                <PauseIcon size={18} color="currentColor" />
+              ) : (
+                `${Math.floor(pub.timerRemainingSec / 60)}:${String(pub.timerRemainingSec % 60).padStart(2, '0')}`
+              )}
             </span>
           )}
         </div>
@@ -405,22 +414,35 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
               fontSize: 14,
               fontWeight: 800,
               lineHeight: 1.45,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
             }}
           >
-            {me.partnerTakeoverAllowed
-              ? `🤝 대리 입력 활성화됨 · 짝(${me.partnerName})이 오프라인이거나 교사가 허용해 기관사·역장 입력을 모두 할 수 있어요.`
-              : `⏳ 짝(${me.partnerName}) 연결 대기 중 · ${me.partnerTakeoverCountdownSec}초 후 자동 대리 입력이 열려요.`}
+            {me.partnerTakeoverAllowed ? (
+              <>
+                <HandshakeIcon size={18} color="#92400E" />
+                <span>대리 입력 켜짐 · 짝({me.partnerName}) 대신 기관사·역장 모두 입력할 수 있어요.</span>
+              </>
+            ) : (
+              <>
+                <ClockIcon size={18} color="#B45309" />
+                <span>짝({me.partnerName}) 연결 대기 · {me.partnerTakeoverCountdownSec}초 후 대리 입력 열림</span>
+              </>
+            )}
           </div>
         )}
 
         {/* MAIN CONTENT BY PHASE */}
-        <div style={{ padding: '16px 16px 20px', display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
+        <div style={{ padding: '14px 14px 18px', display: 'flex', flexDirection: 'column', gap: 12, flex: 1 }}>
           {/* R-7 #5: Spectator View when latecomer has no open odd-pair slot */}
           {me.isSpectator && pub.phase !== 'LOBBY' && (
             <div style={{ display: 'grid', gap: 12 }}>
               <div className="ticket-card" style={{ padding: '16px 18px', display: 'grid', gap: 8 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <strong style={{ fontSize: 17 }}>👀 관전 모드로 참여 중</strong>
+                  <strong style={{ fontSize: 17, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                    <MonitorIcon size={18} color="#1C5D8F" /> 관전 모드로 참여 중
+                  </strong>
                   <span className="badge badge-amber">R{pub.round}/{pub.totalRounds}</span>
                 </div>
                 <p style={{ margin: 0, fontSize: 14, color: 'var(--ink-secondary)', lineHeight: 1.5 }}>
@@ -645,37 +667,37 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
           {/* PHASE 2 & 3: NEGOTIATION + BUILD + FINAL ROUTE & PASS */}
           {(pub.phase === 'NEGOTIATE' || pub.phase === 'FINALIZE') && myTrain && (
             <>
-              {/* Delivery Distance Shortcut Banner (B2-v1.4: 3칸 vs 5칸) */}
+              {/* Delivery Distance Shortcut Banner */}
               {deliveryComparison && (
                 <div
                   style={{
                     background: 'linear-gradient(135deg, #213040 0%, #16202B 100%)',
                     color: '#FFFFFF',
                     borderRadius: 13,
-                    padding: '11px 15px',
+                    padding: '10px 14px',
                     display: 'flex',
                     flexWrap: 'wrap',
                     justifyContent: 'space-between',
                     alignItems: 'center',
                     gap: 6,
-                    fontSize: 13.5,
+                    fontSize: 14,
                     fontWeight: 700,
                     boxShadow: '0 4px 12px rgba(24,34,45,0.16)',
                   }}
                 >
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    <CompassIcon size={15} color="#FCE49C" />
+                    <CompassIcon size={16} color="#FCE49C" />
                     목적지 <strong style={{ color: '#FCE49C' }}>{myTrain.currentDestinationLabel}</strong>
                   </span>
-                  <span className="mono" style={{ fontSize: 13, color: '#E2E8F0' }}>
-                    지름길 {deliveryComparison.allTracksSteps}칸({deliveryComparison.allTracksTurns}턴) vs 공용 {deliveryComparison.publicSteps}칸({deliveryComparison.publicTurns}턴)
+                  <span className="mono" style={{ fontSize: 14, color: '#E2E8F0' }}>
+                    지름길 {deliveryComparison.allTracksSteps}칸 · 공용 {deliveryComparison.publicSteps}칸
                   </span>
                 </div>
               )}
 
               {myTrain.nextDestinationPreview && (
-                <div className="badge badge-green" style={{ justifyContent: 'center', padding: '8px 12px', fontSize: 13.5 }}>
-                  <SparkIcon size={14} color="#054F39" /> 다음 배송지 미리보기: {myTrain.nextDestinationPreview.label}
+                <div className="badge badge-green" style={{ justifyContent: 'center', padding: '8px 12px', fontSize: 14 }}>
+                  <SparkIcon size={15} color="#054F39" /> 다음 목적지: {myTrain.nextDestinationPreview.label}
                 </div>
               )}
 
@@ -683,9 +705,9 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
               <nav className="jx-m-tabbar" role="tablist" aria-label="할 일 고르기">
                 {(
                   [
-                    { id: 'map', icon: '🗺️', label: '지도·건설' },
-                    { id: 'deals', icon: '🤝', label: '거래함', count: activeDealCount },
-                    { id: 'route', icon: '🧭', label: '경로·통행표' },
+                    { id: 'map', icon: <MapIcon size={20} />, label: '지도·건설' },
+                    { id: 'deals', icon: <HandshakeIcon size={20} />, label: '거래함', count: activeDealCount },
+                    { id: 'route', icon: <CompassIcon size={20} />, label: '경로·통행표' },
                   ] as const
                 ).map((t) => (
                   <button
@@ -711,37 +733,27 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
               {tab !== 'deals' && (
                 <>
                   {renderBoard(true, true)}
-                  <details className="card" style={{ padding: '10px 14px', fontSize: 14 }}>
-                    <summary style={{ cursor: 'pointer', fontWeight: 800, color: 'var(--ink-secondary)' }}>
-                      텍스트로 현재 위치·인접 선로 보기 (접근성 요약)
-                    </summary>
-                    <div style={{ marginTop: 8, display: 'grid', gap: 4, color: 'var(--ink-primary)', lineHeight: 1.5 }}>
-                      <div>
-                        <strong>현재 역:</strong>{' '}
-                        {pub.map.stations[myTrain.stationId]?.name ?? pub.map.stations[myTrain.stationId]?.code ?? myTrain.stationId}{' '}
-                        → <strong>목적지:</strong> {myTrain.currentDestinationLabel}
-                      </div>
-                      <div>
-                        <strong>인접 선로:</strong>{' '}
-                        {getAdjacentEdges(pub.map, myTrain.stationId)
-                          .map((e) => {
-                            const to = getOtherStation(e, myTrain.stationId);
-                            const st = pub.map.stations[to];
-                            const owner = e.ownerTrainId ? pub.trains.find((t) => t.id === e.ownerTrainId) : null;
-                            const label =
-                              e.kind === 'public'
-                                ? '공용(무료)'
-                                : e.kind === 'candidate'
-                                  ? '건설 가능 후보'
-                                  : owner?.id === myTrain.id
-                                    ? '내 선로'
-                                    : `${owner?.numberLabel ?? '?'}호 소유`;
-                            return `${st?.name ?? st?.code ?? to}(${label})`;
-                          })
-                          .join(', ')}
-                      </div>
-                    </div>
-                  </details>
+                  <div className="sr-only">
+                    현재 역:{' '}
+                    {pub.map.stations[myTrain.stationId]?.name ?? pub.map.stations[myTrain.stationId]?.code ?? myTrain.stationId}{' '}
+                    · 목적지: {myTrain.currentDestinationLabel} · 인접 선로:{' '}
+                    {getAdjacentEdges(pub.map, myTrain.stationId)
+                      .map((e) => {
+                        const to = getOtherStation(e, myTrain.stationId);
+                        const st = pub.map.stations[to];
+                        const owner = e.ownerTrainId ? pub.trains.find((t) => t.id === e.ownerTrainId) : null;
+                        const label =
+                          e.kind === 'public'
+                            ? '공용(무료)'
+                            : e.kind === 'candidate'
+                              ? '건설 가능 후보'
+                              : owner?.id === myTrain.id
+                                ? '내 선로'
+                                : `${owner?.numberLabel ?? '?'}호 소유`;
+                        return `${st?.name ?? st?.code ?? to}(${label})`;
+                      })
+                      .join(', ')}
+                  </div>
                 </>
               )}
 

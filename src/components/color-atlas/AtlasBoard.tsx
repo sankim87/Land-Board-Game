@@ -368,8 +368,13 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
                     ))}
                     {(pingByTile.get(t.key) ?? []).slice(0, 2).map((pg, i) => (
                       <g key={`ping-${i}`} transform={`translate(${i * 22} ${-SIZE * 1.02})`} style={{ pointerEvents: 'none' }} className="atlas-ping">
-                        <circle r={17} fill="#1E293B" stroke={pg.color} strokeWidth={5} />
-                        <text textAnchor="middle" y={7} fontSize={19}>🎯</text>
+                        <circle r={17} fill="#0F172A" stroke={pg.color} strokeWidth={4} />
+                        <circle r={9} fill="none" stroke="#FFFFFF" strokeWidth={2} />
+                        <circle r={3.2} fill={pg.color} />
+                        <line x1={0} y1={-12} x2={0} y2={-6} stroke="#FFFFFF" strokeWidth={1.8} strokeLinecap="round" />
+                        <line x1={0} y1={6} x2={0} y2={12} stroke="#FFFFFF" strokeWidth={1.8} strokeLinecap="round" />
+                        <line x1={-12} y1={0} x2={-6} y2={0} stroke="#FFFFFF" strokeWidth={1.8} strokeLinecap="round" />
+                        <line x1={6} y1={0} x2={12} y2={0} stroke="#FFFFFF" strokeWidth={1.8} strokeLinecap="round" />
                       </g>
                     ))}
                     {showLabels && (

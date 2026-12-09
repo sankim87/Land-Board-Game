@@ -1,6 +1,14 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PublicBoardView } from '../../../games/junction/shared/types.js';
 import { soundEngine } from '../../../platform/audio/soundEngine.js';
+import {
+  FountainIcon,
+  MegaphoneIcon,
+  RailIcon,
+  StopGateIcon,
+  TicketIcon,
+  TrophyIcon,
+} from '../icons/GameIcons.js';
 
 /**
  * 전광판 게임 중 연출 모음.
@@ -17,14 +25,25 @@ function prefersReducedMotion(): boolean {
 
 type PublicEvent = NonNullable<PublicBoardView['lastResolution']>['publicEvents'][number];
 
-const EVENT_STYLE: Record<PublicEvent['kind'], { icon: string; tone: string; order: number }> = {
-  delivery: { icon: '🏆', tone: 'gold', order: 0 },
-  plaza: { icon: '⛲', tone: 'amber', order: 1 },
-  blocked: { icon: '⛔', tone: 'crimson', order: 2 },
-  pass: { icon: '🎫', tone: 'emerald', order: 3 },
-  build: { icon: '🛤️', tone: 'blue', order: 4 },
-  teacher: { icon: '📣', tone: 'slate', order: 5 },
+const EVENT_STYLE: Record<PublicEvent['kind'], { tone: string; order: number }> = {
+  delivery: { tone: 'gold', order: 0 },
+  plaza: { tone: 'amber', order: 1 },
+  blocked: { tone: 'crimson', order: 2 },
+  pass: { tone: 'emerald', order: 3 },
+  build: { tone: 'blue', order: 4 },
+  teacher: { tone: 'slate', order: 5 },
 };
+
+function renderEventIcon(kind: PublicEvent['kind']) {
+  switch (kind) {
+    case 'delivery': return <TrophyIcon size={24} color="#FDE68A" />;
+    case 'plaza': return <FountainIcon size={24} color="#FDBA74" />;
+    case 'blocked': return <StopGateIcon size={24} color="#FCA5A5" />;
+    case 'pass': return <TicketIcon size={24} color="#6EE7B7" />;
+    case 'build': return <RailIcon size={24} color="#93C5FD" />;
+    case 'teacher': return <MegaphoneIcon size={24} color="#CBD5E1" />;
+  }
+}
 
 const CALLOUT_START_MS = 1500; // 단계 전환 막(1.45초)이 걷힌 뒤 시작
 const CALLOUT_EACH_MS = 1900;
@@ -89,7 +108,7 @@ export const RoundCallouts: React.FC<{ view: PublicBoardView }> = ({ view }) => 
         style={{ ['--train' as string]: train?.color ?? 'transparent' }}
       >
         <span className="jx-callout-icon" aria-hidden="true">
-          {style.icon}
+          {renderEventIcon(current.ev.kind)}
         </span>
         <span className="jx-callout-text">{current.ev.text}</span>
         <span className="jx-callout-count mono">

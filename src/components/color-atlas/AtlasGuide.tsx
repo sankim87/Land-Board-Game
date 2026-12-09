@@ -31,6 +31,17 @@ import {
 } from '../../../games/color-atlas/engine/boardResolver.js';
 import { TEAM_PALETTES, TERRAIN_META } from '../../../games/color-atlas/shared/themeTokens.js';
 import { atlasAsset, emblemAsset, hqAsset, terrainAsset, svgFallback } from './atlasAssets.js';
+import {
+  BoltIcon,
+  BombIcon,
+  BookIcon,
+  ChatIcon,
+  CoinIcon,
+  DroneIcon,
+  GiftIcon,
+  LockIcon,
+  TargetIcon,
+} from '../icons/GameIcons.js';
 
 const TEAM = Object.fromEntries(TEAM_PALETTES.map((t) => [t.id, t])) as Record<string, (typeof TEAM_PALETTES)[number]>;
 
@@ -197,7 +208,7 @@ function PageRound() {
         {steps.map((s, i) => (
           <li key={s.title}>
             <span className="ag-step-no">{i + 1}</span>
-            {s.img ? <img onError={svgFallback} src={s.img} alt="" /> : <span className="ag-bolt" aria-hidden>⚡</span>}
+            {s.img ? <img onError={svgFallback} src={s.img} alt="" /> : <span className="ag-bolt" aria-hidden><BoltIcon size={24} /></span>}
             <b>{s.title}</b>
             <span className="ag-sec">{s.sec}초</span>
             <ul>
@@ -359,7 +370,7 @@ function PageComeback() {
     <div className="ag-page">
       <ul className="ag-comeback">
         <li>
-          <span className="ag-cb-icon" aria-hidden>🔒</span>
+          <span className="ag-cb-icon" aria-hidden><LockIcon size={22} color="#4F46E5" /></span>
           <div>
             <b>비밀 미션 <em>개인</em></b>
             <p>시작할 때 1장씩 받아요. 내 폰에서만 보여요.</p>
@@ -367,7 +378,7 @@ function PageComeback() {
           </div>
         </li>
         <li>
-          <span className="ag-cb-icon" aria-hidden>💰</span>
+          <span className="ag-cb-icon" aria-hidden><CoinIcon size={22} color="#D97706" /></span>
           <div>
             <b>1등 현상금 <em>2라운드부터</em></b>
             <p>지난 라운드 단독 1등 팀의 땅을 빼앗으면 팀 점수 +{BOUNTY_TILE}.</p>
@@ -375,16 +386,16 @@ function PageComeback() {
           </div>
         </li>
         <li>
-          <span className="ag-cb-icon" aria-hidden>🎁</span>
+          <span className="ag-cb-icon" aria-hidden><GiftIcon size={22} color="#E11D48" /></span>
           <div>
             <b>언더독 상자 <em>{UNDERDOG_FROM_ROUND}·{UNDERDOG_FROM_ROUND + 1}라운드</em></b>
             <p>점수가 낮은 2팀이 역전 카드 1장을 받아요.</p>
-            <p>⚡ 급행 점프: 2칸 떨어진 땅에도 출격해요.</p>
-            <p>🌈 물감 폭탄: 고른 칸 + 이웃 2칸을 한 번에 칠해요.</p>
+            <p className="ag-inline-ic"><BoltIcon size={15} color="#D97706" /> 급행 점프: 2칸 떨어진 땅에도 출격해요.</p>
+            <p className="ag-inline-ic"><BombIcon size={15} color="#7C3AED" /> 물감 폭탄: 고른 칸 + 이웃 2칸을 한 번에 칠해요.</p>
           </div>
         </li>
         <li>
-          <span className="ag-cb-icon" aria-hidden>🎯</span>
+          <span className="ag-cb-icon" aria-hidden><TargetIcon size={22} color="#0284C7" /></span>
           <div>
             <b>공개 외교 배지 <em>{DIPLOMACY_FROM_ROUND}라운드부터</em></b>
             <p>팀마다 라운드에 1번, 전광판에 표적이나 불가침을 띄워요.</p>
@@ -392,7 +403,7 @@ function PageComeback() {
           </div>
         </li>
         <li>
-          <span className="ag-cb-icon" aria-hidden>🚁</span>
+          <span className="ag-cb-icon" aria-hidden><DroneIcon size={22} color="#0D9488" /></span>
           <div>
             <b>보급 드론 · 팀 SOS <em>퀴즈 충전</em></b>
             <p>드론: {DRONE_MS / 1000}초 기다리면 물감 +{DRONE_REWARD}. 라운드에 2번까지.</p>
@@ -578,8 +589,8 @@ export const AtlasGuide: React.FC<{ open: boolean; onClose: () => void; startPag
           <button ref={closeRef} type="button" className="ag-close" onClick={onClose} aria-label="설명 닫기">×</button>
         </header>
         <div className="ag-tabs" role="tablist" aria-label="설명 종류">
-          <button type="button" role="tab" aria-selected={tab === 'guide'} className={tab === 'guide' ? 'is-on' : ''} onClick={() => setTab('guide')}>🖼️ 그림 설명</button>
-          <button type="button" role="tab" aria-selected={tab === 'faq'} className={tab === 'faq' ? 'is-on' : ''} onClick={() => setTab('faq')}>💬 규칙 Q&amp;A</button>
+          <button type="button" role="tab" aria-selected={tab === 'guide'} className={tab === 'guide' ? 'is-on' : ''} onClick={() => setTab('guide')}><BookIcon size={16} /> 그림 설명</button>
+          <button type="button" role="tab" aria-selected={tab === 'faq'} className={tab === 'faq' ? 'is-on' : ''} onClick={() => setTab('faq')}><ChatIcon size={16} /> 규칙 Q&amp;A</button>
         </div>
         {tab === 'faq' ? (
           <div className="ag-body" key="faq"><FaqPanel /></div>

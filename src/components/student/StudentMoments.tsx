@@ -1,6 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { StudentPrivateView } from '../../../games/junction/shared/types.js';
 import { soundEngine } from '../../../platform/audio/soundEngine.js';
+import {
+  CheckCircleIcon,
+  StopGateIcon,
+  TrainIcon,
+  TrophyIcon,
+  XCircleIcon,
+} from '../icons/GameIcons.js';
 
 /**
  * 학생 폰 순간 연출.
@@ -9,16 +16,26 @@ import { soundEngine } from '../../../platform/audio/soundEngine.js';
  * 글 대신 큰 아이콘·숫자·색으로 결과를 먼저 보여 주고, 자세한 영수증은 아래 화면에 그대로 둔다.
  */
 
+type ResultIconKind = 'trophy' | 'blocked' | 'train';
+
 type Moment =
   | { id: number; kind: 'quiz'; correct: boolean; answer?: string }
   | {
       id: number;
       kind: 'result';
       tone: 'gold' | 'emerald' | 'slate' | 'crimson';
-      icon: string;
+      iconKind: ResultIconKind;
       title: string;
       lines: string[];
     };
+
+function renderMomentIcon(kind: ResultIconKind) {
+  switch (kind) {
+    case 'trophy': return <TrophyIcon size={54} color="#D97706" />;
+    case 'blocked': return <StopGateIcon size={54} color="#DC2626" />;
+    case 'train': return <TrainIcon size={54} color="#059669" />;
+  }
+}
 
 function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
@@ -96,7 +113,7 @@ export const StudentMoments: React.FC<{ view: StudentPrivateView | null }> = ({ 
         id: Date.now(),
         kind: 'result',
         tone: 'gold',
-        icon: '🏆',
+        iconKind: 'trophy',
         title: `목적지 도착! +${receipt.deliveryPointsEarned || 4}점`,
         lines,
       });
@@ -107,7 +124,7 @@ export const StudentMoments: React.FC<{ view: StudentPrivateView | null }> = ({ 
         id: Date.now(),
         kind: 'result',
         tone: 'crimson',
-        icon: '🚧',
+        iconKind: 'blocked',
         title: '이번 턴은 멈췄어요',
         lines: [receipt.stoppedReason, ...lines],
       });
@@ -118,7 +135,7 @@ export const StudentMoments: React.FC<{ view: StudentPrivateView | null }> = ({ 
         id: Date.now(),
         kind: 'result',
         tone: lines.length > 0 ? 'emerald' : 'slate',
-        icon: '🚂',
+        iconKind: 'train',
         title: '출발 완료!',
         lines: lines.length > 0 ? lines : [receipt.movementSummary],
       });
@@ -147,7 +164,9 @@ export const StudentMoments: React.FC<{ view: StudentPrivateView | null }> = ({ 
         aria-live="assertive"
         onClick={() => setMoment(null)}
       >
-        <div className="jx-moment-mark">{moment.correct ? '⭕' : '✕'}</div>
+        <div className="jx-moment-mark">
+          {moment.correct ? <CheckCircleIcon size={64} color="#FFFFFF" /> : <XCircleIcon size={64} color="#FFFFFF" />}
+        </div>
         <div className="jx-moment-title">{moment.correct ? '정답!' : '아쉬워요'}</div>
         {!moment.correct && moment.answer && <div className="jx-moment-sub">정답 · {moment.answer}</div>}
       </div>
@@ -170,7 +189,7 @@ export const StudentMoments: React.FC<{ view: StudentPrivateView | null }> = ({ 
         </div>
       )}
       <div className="jx-moment-card">
-        <div className="jx-moment-icon">{moment.icon}</div>
+        <div className="jx-moment-icon">{renderMomentIcon(moment.iconKind)}</div>
         <div className="jx-moment-title">{moment.title}</div>
         {moment.lines.map((l, i) => (
           <div key={i} className="jx-moment-line">

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { soundEngine } from '../../../platform/audio/soundEngine.js';
-import { ArrowRightIcon } from '../icons/GameIcons.js';
+import { ArrowRightIcon, DriverCapIcon, PauseIcon, PlayIcon, WrenchIcon } from '../icons/GameIcons.js';
 import '../junction/junction-polish.css';
 
 export interface GuidedTutorialProps {
@@ -855,8 +855,12 @@ export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({
                       <div className="tut-pair-roles">
                         <div className="tut-role-box">
                           <span className="badge badge-sky">학생 A</span>
-                          <strong style={{ color: '#F8FAFC' }}>
-                            {pairRoundParity === 'odd' ? '🚂 기관사 (이동·제안)' : '🏗️ 역장 (건설·표 발행)'}
+                          <strong style={{ color: '#F8FAFC', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            {pairRoundParity === 'odd' ? (
+                              <><DriverCapIcon size={17} color="#7DD3FC" /> 기관사 (이동·제안)</>
+                            ) : (
+                              <><WrenchIcon size={17} color="#FDE68A" /> 역장 (건설·표 발행)</>
+                            )}
                           </strong>
                         </div>
                         <div className="tut-role-swap mono" aria-hidden="true">
@@ -864,8 +868,12 @@ export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({
                         </div>
                         <div className="tut-role-box">
                           <span className="badge badge-amber">학생 B</span>
-                          <strong style={{ color: '#F8FAFC' }}>
-                            {pairRoundParity === 'odd' ? '🏗️ 역장 (건설·표 발행)' : '🚂 기관사 (이동·제안)'}
+                          <strong style={{ color: '#F8FAFC', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            {pairRoundParity === 'odd' ? (
+                              <><WrenchIcon size={17} color="#FDE68A" /> 역장 (건설·표 발행)</>
+                            ) : (
+                              <><DriverCapIcon size={17} color="#7DD3FC" /> 기관사 (이동·제안)</>
+                            )}
                           </strong>
                         </div>
                       </div>
@@ -947,8 +955,8 @@ export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({
                               />
                               <g transform="translate(333, 44)">
                                 <rect x="-74" y="-14" width="148" height="28" rx="14" fill="#059669" stroke="#D1FAE5" strokeWidth="1.8" />
-                                <text y="4" textAnchor="middle" fontSize="11.5" fontWeight="900" fill="#FFF">
-                                  👆 여기 점선 클릭!
+                                <text y="4" textAnchor="middle" fontSize="12" fontWeight="900" fill="#FFF">
+                                  여기 점선 클릭!
                                 </text>
                               </g>
                             </>
@@ -1274,7 +1282,7 @@ export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({
                   aria-label={autoPlay ? '자동 재생 멈추기' : '자동 재생'}
                   title={autoPlay ? '자동 재생 멈추기' : '자동 재생'}
                 >
-                  {autoPlay ? '❚❚' : '▶'}
+                  {autoPlay ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
                 </button>
               </div>
 

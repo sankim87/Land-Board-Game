@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { decodeCsvBytes, parseCsvText } from '../../../platform/csv/parser.js';
 import { CSV_TEMPLATE_TEXT, SAMPLE_CSV_PACKS } from '../../../platform/csv/samples.js';
 import type { CsvParseResult } from '../../../platform/plugin.js';
+import { AlertIcon, DownloadIcon, FileIcon } from '../icons/GameIcons.js';
 
 interface CsvUploadModalProps {
   open: boolean;
@@ -126,7 +127,7 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
 
             {/* Editable 30-Question Sample CSV Downloads */}
             <div className="csv-template-box">
-              <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--ink-secondary)', marginBottom: 8 }}>
+              <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--ink-secondary)', marginBottom: 10 }}>
                 엑셀·구글 스프레드시트에서 바로 수정해 쓸 수 있는 30문항 샘플 CSV
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -135,28 +136,28 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
                   download="분기점-퀴즈-빈양식.csv"
                   className="btn btn-sm btn-outline"
                 >
-                  📄 빈 양식 (6예시)
+                  <FileIcon size={15} /> 빈 양식 (6예시)
                 </a>
                 <a
                   href="./templates/junction-sample-science-eco.csv"
                   download="분기점-샘플-과학기후-30문항.csv"
                   className="btn btn-sm btn-outline"
                 >
-                  🌱 과학·기후 (30문항)
+                  <DownloadIcon size={15} /> 과학·기후 (30문항)
                 </a>
                 <a
                   href="./templates/junction-sample-history-social.csv"
                   download="분기점-샘플-역사사회-30문항.csv"
                   className="btn btn-sm btn-outline"
                 >
-                  🏛️ 역사·사회 (30문항)
+                  <DownloadIcon size={15} /> 역사·사회 (30문항)
                 </a>
                 <a
                   href="./templates/junction-sample-logic-general.csv"
                   download="분기점-샘플-상식논리-30문항.csv"
                   className="btn btn-sm btn-outline"
                 >
-                  💡 상식·논리 (30문항)
+                  <DownloadIcon size={15} /> 상식·논리 (30문항)
                 </a>
               </div>
 
@@ -214,13 +215,13 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
                   if (file) void handleFile(file);
                 }}
               />
-              <div style={{ fontWeight: 800, fontSize: 15.5, color: 'var(--ink-primary)' }}>
+              <div style={{ fontWeight: 800, fontSize: 16, color: 'var(--ink-primary)' }}>
                 작성한 CSV 파일을 클릭해서 업로드하세요
               </div>
-              <div style={{ fontSize: 13.5, color: 'var(--ink-secondary)', marginTop: 6 }}>
+              <div style={{ fontSize: 14, color: 'var(--ink-secondary)', marginTop: 6 }}>
                 필수 열: <code>문제,정답</code> · 선택 열: <code>보기1~4,난이도,주제,해설</code>
               </div>
-              <div style={{ fontSize: 13, color: '#066E50', fontWeight: 700, marginTop: 4 }}>
+              <div style={{ fontSize: 14, color: '#066E50', fontWeight: 700, marginTop: 4 }}>
                 권장 최소 문항 수: 30문항 (5라운드 2인 1조 페어 기준 · 중복 출제 방지)
               </div>
             </label>
@@ -255,11 +256,15 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
                       background: '#FDF4DC',
                       border: '1px solid #E6C477',
                       color: '#6A4205',
-                      fontSize: 13.5,
+                      fontSize: 14,
                       fontWeight: 700,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
                     }}
                   >
-                    ⚠️ 권장 문항 수(30문항)보다 적어요 ({preview.stats.validCount}문항). 5라운드 페어 수업 중 일부 문항이 재사용될 수 있어요.
+                    <AlertIcon size={17} color="#B45309" />
+                    <span>권장 문항 수(30문항)보다 적어요 ({preview.stats.validCount}문항). 5라운드 페어 수업 중 일부 문항이 재사용될 수 있어요.</span>
                   </div>
                 )}
 
