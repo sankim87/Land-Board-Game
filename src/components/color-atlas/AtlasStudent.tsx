@@ -328,7 +328,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                       disabled={!canConfirm || Boolean(confirmed)}
                       onClick={() => selKey && send({ type: 'deploy:set', tileKey: selKey, action: act, paint: act === 'CAPTURE' ? Math.min(paint, priv.me.paint) : 15 })}
                     >
-                      {confirmed ? '출격 확정됨 · 마감 전까지 수정 가능' : priv.deployment ? '출격 수정' : '출격 확정'}
+                      {confirmed ? '출격 확정됨 ✓' : priv.deployment ? '출격 수정' : '출격 확정'}
                     </button>
                     {priv.deployment && (
                       <button type="button" className="atlas-btn is-ghost" onClick={() => send({ type: 'deploy:clear' })}>취소</button>
