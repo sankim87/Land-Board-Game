@@ -1,0 +1,81 @@
+/* 소리 설정 버튼과 작은 창. 두 게임 화면 어디에 놓여도 읽히게 자체 색을 쓴다. */
+.lbg-audio {
+  position: relative;
+  display: inline-flex;
+}
+.lbg-audio-btn {
+  position: relative;
+}
+.lbg-audio-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #e8590c;
+  box-shadow: 0 0 0 2px #fff;
+  animation: lbg-audio-pulse 1.4s ease-in-out infinite;
+}
+@keyframes lbg-audio-pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.5); opacity: 0.55; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lbg-audio-dot { animation: none; }
+}
+.lbg-audio-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 400;
+  width: 264px;
+  padding: 14px 16px 12px;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #1d2433;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.08);
+  display: grid;
+  gap: 10px;
+  font-size: 15px;
+  text-align: left;
+}
+.lbg-audio-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.lbg-audio-row input {
+  width: 20px;
+  height: 20px;
+  accent-color: #2457d6;
+  cursor: pointer;
+}
+.lbg-audio-slider {
+  display: grid;
+  gap: 4px;
+  font-weight: 600;
+}
+.lbg-audio-slider span {
+  display: flex;
+  justify-content: space-between;
+}
+.lbg-audio-slider b {
+  font-variant-numeric: tabular-nums;
+  color: #2457d6;
+}
+.lbg-audio-slider input {
+  width: 100%;
+  accent-color: #2457d6;
+}
+.lbg-audio-now {
+  margin: 2px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid #e4e7ee;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #4a5468;
+}

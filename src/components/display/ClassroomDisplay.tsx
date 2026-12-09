@@ -11,12 +11,13 @@ import {
   FlameIcon,
   MedalIcon,
   MonitorIcon,
-  SoundIcon,
   TrainIcon,
 } from '../icons/GameIcons.js';
 import { GuidedTutorial } from '../tutorial/GuidedTutorial.js';
 import { DisplayLobby } from './DisplayLobby.js';
 import { FinalCountdown, RoundCallouts, useRankFlip, useScoreDeltas } from './DisplayEffects.js';
+import { AudioControls } from '../../audio/AudioControls.js';
+import { useJunctionAudio } from '../../audio/useJunctionAudio.js';
 import '../junction/junction-polish.css';
 
 interface ClassroomDisplayProps {
@@ -162,7 +163,7 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
     role: 'display',
   });
   const { dataUrl: qrUrl } = useRoomJoinQr(roomCode, 420);
-  const [muted, setMuted] = useState(soundEngine.isMuted());
+  useJunctionAudio(view, 2);
   const [rotatePage, setRotatePage] = useState(0);
 
   // Local briefing open / skip override (syncs with teacher tutorialSync)
@@ -352,18 +353,7 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
               {view.paused ? '일시정지' : formatClock(view.timerRemainingSec)}
             </span>
           )}
-          <button
-            className="btn btn-sm btn-outline"
-            style={{ padding: '5px 9px', minHeight: 38 }}
-            onClick={() => {
-              const next = !muted;
-              soundEngine.setMuted(next);
-              setMuted(next);
-            }}
-            aria-label="소리 켜기/끄기"
-          >
-            <SoundIcon size={16} muted={muted} />
-          </button>
+          <AudioControls buttonStyle={{ padding: '5px 9px', minHeight: 38 }} />
           <button className="btn btn-sm btn-ghost" style={{ minHeight: 38, fontSize: 15 }} onClick={onExit}>
             나가기
           </button>

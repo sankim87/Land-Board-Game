@@ -17,12 +17,13 @@ import {
   MonitorIcon,
   PauseIcon,
   PlayIcon,
-  SoundIcon,
   TrainIcon,
   UsersIcon,
 } from '../icons/GameIcons.js';
 import { TUTORIAL_STEP_BEATS, TUTORIAL_STEP_COUNT } from '../tutorial/GuidedTutorial.js';
 import { CsvUploadModal } from './CsvUploadModal.js';
+import { AudioControls } from '../../audio/AudioControls.js';
+import { useJunctionAudio } from '../../audio/useJunctionAudio.js';
 import '../junction/junction-polish.css';
 
 interface TeacherConsoleProps {
@@ -64,9 +65,9 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
       hostToken,
     });
 
+  useJunctionAudio(view?.publicBoard ?? null, 1);
   const [csvOpen, setCsvOpen] = useState(false);
   const { joinUrl: studentUrl, dataUrl: qrDataUrl } = useRoomJoinQr(roomCode, 220);
-  const [muted, setMuted] = useState(soundEngine.isMuted());
   const [adjustReason, setAdjustReason] = useState('');
   const [confirmKickId, setConfirmKickId] = useState<string | null>(null);
   const [confirmLobbyKickId, setConfirmLobbyKickId] = useState<string | null>(null);
@@ -251,18 +252,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
           <button className="btn btn-sm btn-ghost" onClick={onOpenTutorial}>
             <BookIcon size={15} /> 규칙·Q&amp;A
           </button>
-          <button
-            className="btn btn-sm btn-outline"
-            style={{ padding: '6px 10px', minHeight: 38 }}
-            aria-label="소리 켜기/끄기"
-            onClick={() => {
-              const next = !muted;
-              soundEngine.setMuted(next);
-              setMuted(next);
-            }}
-          >
-            <SoundIcon size={16} muted={muted} />
-          </button>
+          <AudioControls buttonStyle={{ padding: '6px 10px', minHeight: 38 }} />
           <button className="btn btn-sm btn-ghost" onClick={onExit}>
             나가기
           </button>

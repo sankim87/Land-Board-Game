@@ -14,6 +14,8 @@ import { atlasAsset, emblemAsset, svgFallback } from './atlasAssets.js';
 import { useAtlasHost } from './useAtlasHost.js';
 import { AtlasGuide } from './AtlasGuide.js';
 import { AwardIcon } from './AwardIcon.js';
+import { AudioControls } from '../../audio/AudioControls.js';
+import { useAtlasHostAudio } from '../../audio/useAtlasAudio.js';
 import {
   BoltIcon,
   BookIcon,
@@ -78,16 +80,20 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
   const initial = useMemo(() => getSamplePackQuestions(SAMPLE_CSV_PACKS[0].id), []);
   const host = useAtlasHost(initial, resumeRoom);
   const { pub } = host;
+  useAtlasHostAudio(pub);
   const joinUrl = host.roomCode ? atlasStudentUrl(host.roomCode) : null;
   const qr = useQr(joinUrl);
   const [csvNote, setCsvNote] = useState<string | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   const closeGuide = useCallback(() => setGuideOpen(false), []);
   const guideBtn = (
-    <button type="button" className="atlas-btn is-ghost atlas-guide-btn" onClick={() => setGuideOpen(true)}>
-      <img src={atlasAsset('ui-trophy')} alt="" />
-      게임 설명
-    </button>
+    <>
+      <AudioControls buttonClassName="atlas-btn is-ghost" iconSize={18} />
+      <button type="button" className="atlas-btn is-ghost atlas-guide-btn" onClick={() => setGuideOpen(true)}>
+        <img src={atlasAsset('ui-trophy')} alt="" />
+        게임 설명
+      </button>
+    </>
   );
   const guide = <AtlasGuide open={guideOpen} onClose={closeGuide} />;
 
@@ -233,6 +239,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
             <div><strong>아틀라스 리포트</strong><span>{pub.maxRounds}라운드 종료</span></div>
           </div>
           <div className="atlas-row">
+            <AudioControls buttonClassName="atlas-btn is-ghost" iconSize={18} />
             <button type="button" className="atlas-btn is-ghost" onClick={host.restart}>같은 인원으로 다시</button>
             <button type="button" className="atlas-btn is-ghost" onClick={onExit}>← 게임 선택</button>
           </div>
