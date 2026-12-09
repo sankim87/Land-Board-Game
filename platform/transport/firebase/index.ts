@@ -172,3 +172,9 @@ export async function fbSendPlayerAction(
 }
 
 export type { FirebaseHostSession };
+
+/** 컬러 아틀라스 전송 계층용: 같은 Firebase 앱·익명 uid를 공유한다. */
+export async function fbAtlasContext(): Promise<{ db: Database; uid: string }> {
+  const uid = await ensureUid();
+  return { db: ensureApp().db, uid };
+}

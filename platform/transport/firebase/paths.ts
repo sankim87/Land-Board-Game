@@ -28,6 +28,8 @@ export interface RoomMeta {
   /** 교사 기기 시계 보정값 (서버 시각 - 교사 기기 시각, ms) */
   hostClockOffset: number;
   hostLease?: HostLease | null;
+  /** 방이 어떤 게임인지. 없으면 분기점(junction). */
+  game?: 'junction' | 'color-atlas';
   v: number;
 }
 

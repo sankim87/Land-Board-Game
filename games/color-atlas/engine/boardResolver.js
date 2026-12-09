@@ -7,6 +7,74 @@ export const INK_TRAP_COST = 15;
 export const COOP_BONUS = 10;
 export const LIGHTNING_QUIZ_BONUS = 20;
 export const ENCIRCLE_BONUS_PER_TILE = 10;
+/** 이슈 #8 R-3: 지형별 최소 투자 물감 (#1 3.2 퀴즈 보상과 같은 값). 이미 소유한 팀의 수비 출격에는 적용하지 않는다. */
+export const MIN_INVEST_BY_TERRAIN = Object.freeze({
+  MEADOW: 10,
+  HARBOR: 15,
+  FOG_RUINS: 15,
+  LANDMARK: 15,
+  CRYSTAL: 25,
+  CAPITAL: 25,
+});
+export const minInvestFor = (terrain) => MIN_INVEST_BY_TERRAIN[terrain] ?? 10;
+
+/**
+ * 이슈 #8 R-1: 출격 입력 검증. 물감은 0 이상 정수여야 하고 maxPaint(보유량)를 넘지 못한다.
+ * 잘못된 출격은 버리고 사유를 돌려준다.
+ */
+export function sanitizeDeployments(deployments, { maxPaintByTeam } = {}) {
+  const valid = [];
+  const rejected = [];
+  for (const d of Array.isArray(deployments) ? deployments : []) {
+    if (!d || typeof d.tileKey !== 'string' || typeof d.teamId !== 'string') {
+      rejected.push({ deployment: d, reason: 'MALFORMED' });
+      continue;
+    }
+    const paint = d.investedPaint;
+    if (typeof paint !== 'number' || !Number.isFinite(paint) || !Number.isInteger(paint) || paint < 0) {
+      rejected.push({ deployment: d, reason: 'INVALID_PAINT' });
+      continue;
+    }
+    const cap = maxPaintByTeam?.get?.(d.teamId);
+    if (typeof cap === 'number' && paint > cap) {
+      rejected.push({ deployment: d, reason: 'PAINT_OVER_BALANCE' });
+      continue;
+    }
+    const members = Number.isInteger(d.memberCount) && d.memberCount > 0 ? d.memberCount : 1;
+    valid.push({ ...d, memberCount: members });
+  }
+  return { valid, rejected };
+}
+
+/**
+ * 이슈 #8 R-5: 같은 타일·같은 팀 출격을 1건으로 합친다.
+ * 물감 합계, 인원 합계, 번개·관문 퀴즈는 1명 이상 정답이면 정답.
+ */
+export function aggregateTeamDeployments(deployments) {
+  const map = new Map();
+  for (const d of deployments) {
+    const k = `${d.tileKey}|${d.teamId}`;
+    const prev = map.get(k);
+    if (!prev) {
+      map.set(k, {
+        tileKey: d.tileKey,
+        teamId: d.teamId,
+        investedPaint: d.investedPaint,
+        memberCount: d.memberCount ?? 1,
+        lightningQuizCorrect: Boolean(d.lightningQuizCorrect),
+        gateQuizCorrect: Boolean(d.gateQuizCorrect),
+        playerIds: d.playerId ? [d.playerId] : [],
+      });
+    } else {
+      prev.investedPaint += d.investedPaint;
+      prev.memberCount += d.memberCount ?? 1;
+      prev.lightningQuizCorrect ||= Boolean(d.lightningQuizCorrect);
+      prev.gateQuizCorrect ||= Boolean(d.gateQuizCorrect);
+      if (d.playerId) prev.playerIds.push(d.playerId);
+    }
+  }
+  return [...map.values()];
+}
 
 /**
  * Audit #5: Apply 30-paint carryover cap FIRST, then distribute Crystal +30 bonus
@@ -112,7 +180,6 @@ export function findEncirclements(tiles, teamIds) {
       const queue = [start];
       const component = [];
       let touchesBase = false;
-      let touchesOtherNonFriendlyEdge = false;
       const friendlyContacts = new Set();
 
       visited.add(start.key);
@@ -136,7 +203,6 @@ export function findEncirclements(tiles, teamIds) {
 
       if (
         !touchesBase &&
-        !touchesOtherNonFriendlyEdge &&
         component.length >= 1 &&
         component.length <= 4 &&
         friendlyContacts.size >= 2
@@ -156,12 +222,13 @@ export function findEncirclements(tiles, teamIds) {
   const resolved = [];
   for (const [teamId, comps] of teamComponents.entries()) {
     for (const comp of comps) {
-      const uncontested = comp.tileKeys.filter((k) => candidateMap.get(k)?.size === 1);
-      if (uncontested.length > 0) {
+      // 이슈 #8 R-8: 묶음 중 1칸이라도 다른 팀과 겹치면 묶음 전체를 뒤집지 않는다.
+      const contested = comp.tileKeys.some((k) => (candidateMap.get(k)?.size ?? 0) > 1);
+      if (!contested) {
         resolved.push({
           teamId,
-          flippedTileKeys: uncontested,
-          bonusPoints: uncontested.length * ENCIRCLE_BONUS_PER_TILE,
+          flippedTileKeys: comp.tileKeys,
+          bonusPoints: comp.tileKeys.length * ENCIRCLE_BONUS_PER_TILE,
         });
       }
     }
@@ -231,19 +298,33 @@ export function resolvePhase3Round({
   prevRoundRanks, // Map<teamId, rankNumber> (1 = first place, larger = lower rank)
   currentRound,
   teamIds,
+  maxPaintByTeam, // optional Map<teamId, number>: team-level paint cap for validation
 }) {
+  const events = [];
+  const { valid, rejected } = sanitizeDeployments(deployments, { maxPaintByTeam });
+  for (const r of rejected) {
+    events.push({ type: 'DEPLOYMENT_REJECTED', reason: r.reason, tileKey: r.deployment?.tileKey ?? null, teamId: r.deployment?.teamId ?? null });
+  }
   const byTile = new Map();
-  for (const d of deployments) {
+  for (const d of aggregateTeamDeployments(valid)) {
     if (!byTile.has(d.tileKey)) byTile.set(d.tileKey, []);
     byTile.get(d.tileKey).push(d);
   }
 
-  const events = [];
   const lastDecisionTiles = new Map(); // teamId -> tileKey
 
-  for (const [tileKey, entries] of byTile.entries()) {
+  for (const [tileKey, allEntries] of byTile.entries()) {
     const tile = tiles.get(tileKey);
     if (!tile || tile.isBase) continue;
+
+    // 0. 이슈 #8 R-3: 최소 투자량 미달 공격 출격은 무효 (소유 팀 수비 출격은 예외)
+    const minInvest = minInvestFor(tile.terrain);
+    let entries = allEntries.filter((e) => {
+      if (e.teamId === tile.ownerTeamId || e.investedPaint >= minInvest) return true;
+      events.push({ type: 'BELOW_MIN_INVEST', tileKey, tileLabel: tile.label, teamId: e.teamId, investedPaint: e.investedPaint, minInvest });
+      return false;
+    });
+    if (entries.length === 0) continue;
 
     // 1. Check Shield Prism (blocks ALL enemy attacks once, then expires)
     const enemyEntries = entries.filter((e) => e.teamId !== tile.ownerTeamId);
@@ -260,12 +341,12 @@ export function resolvePhase3Round({
       continue;
     }
 
-    // 2. Check Ink Trap (evaporates 50% of enemy paint & fails capture, then expires)
-    if (tile.inkTrap && enemyEntries.some((e) => e.teamId !== tile.inkTrap.teamId)) {
+    // 2. Ink Trap: 설치 팀이 아닌 출격은 실패하고 투자 물감의 50%를 추가로 잃는다.
+    //    이슈 #8 R-6: 피해 팀을 뺀 나머지 출격(설치 팀 포함)으로 판정을 이어 간다.
+    if (tile.inkTrap && entries.some((e) => e.teamId !== tile.inkTrap.teamId && e.teamId !== tile.ownerTeamId)) {
       const trapper = tile.inkTrap.teamId;
-      const victims = enemyEntries
-        .filter((e) => e.teamId !== trapper)
-        .map((e) => ({ teamId: e.teamId, lostPaint: Math.ceil(e.investedPaint * 0.5) }));
+      const victimsEntries = entries.filter((e) => e.teamId !== trapper && e.teamId !== tile.ownerTeamId);
+      const victims = victimsEntries.map((e) => ({ teamId: e.teamId, lostPaint: Math.ceil(e.investedPaint * 0.5), playerIds: e.playerIds }));
       tile.inkTrap = null;
       events.push({
         type: 'INK_TRAP_TRIGGERED',
@@ -274,7 +355,8 @@ export function resolvePhase3Round({
         trapperTeamId: trapper,
         victims,
       });
-      continue;
+      entries = entries.filter((e) => !victimsEntries.includes(e));
+      if (entries.length === 0) continue;
     }
 
     // 3. Capital / Crystal first-capture gate (v1.4: only teams with >=1 correct answer compete)
@@ -317,10 +399,10 @@ export function resolvePhase3Round({
       } else {
         // Tie-breaker 2: Lower previous-round rank (higher rank number) wins
         const sortedByRank = [...tied].sort(
-          (a, b) => (prevRoundRanks.get(b.teamId) ?? 0) - (prevRoundRanks.get(a.teamId) ?? 0)
+          (a, b) => (prevRoundRanks?.get(b.teamId) ?? 0) - (prevRoundRanks?.get(a.teamId) ?? 0)
         );
-        const topRank = prevRoundRanks.get(sortedByRank[0].teamId) ?? 0;
-        const secondRank = prevRoundRanks.get(sortedByRank[1].teamId) ?? 0;
+        const topRank = prevRoundRanks?.get(sortedByRank[0].teamId) ?? 0;
+        const secondRank = sortedByRank[1] ? prevRoundRanks?.get(sortedByRank[1].teamId) ?? 0 : -1;
         if (topRank > secondRank) {
           winnerTeamId = sortedByRank[0].teamId;
           tieReason = 'UNDERDOG_TIEBREAK';
@@ -334,6 +416,8 @@ export function resolvePhase3Round({
 
     if (winnerTeamId && winnerTeamId !== tile.ownerTeamId) {
       tile.ownerTeamId = winnerTeamId;
+      tile.shield = null;
+      tile.inkTrap = null;
       tile.firstCaptured = true;
       lastDecisionTiles.set(winnerTeamId, tileKey);
     }
@@ -356,6 +440,9 @@ export function resolvePhase3Round({
       if (t && !t.isBase) {
         t.ownerTeamId = enc.teamId;
         t.firstCaptured = true;
+        // 이슈 #8 R-4: 포위로 주인이 바뀐 타일의 방어 코팅·먹물 함정은 사라진다.
+        t.shield = null;
+        t.inkTrap = null;
       }
     }
     const anchorKey = lastDecisionTiles.get(enc.teamId) ?? enc.flippedTileKeys[0];
