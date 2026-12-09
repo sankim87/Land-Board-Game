@@ -1,10 +1,9 @@
 {
   "rules": {
     "lbgRoomIndex": {
-      ".read": "auth != null",
-      ".indexOn": ".value",
+      ".read": false,
       "$code": {
-        ".write": "auth != null && ((!data.exists() && newData.isNumber() && newData.val() <= now + 60000 && root.child('lbgRooms').child($code).child('meta/hostUid').val() === auth.uid) || (!newData.exists() && data.val() < now - 86400000))"
+        ".write": "auth != null && ((!data.exists() && newData.isNumber() && newData.val() <= now + 60000 && root.child('lbgRooms').child($code).child('meta/hostUid').val() === auth.uid) || (!newData.exists() && (root.child('lbgRooms').child($code).child('meta/hostUid').val() === auth.uid || data.val() < now - 86400000)))"
       }
     },
     "lbgRooms": {
@@ -14,8 +13,12 @@
 
         "meta": {
           ".read": "auth != null",
-          ".write": "auth != null && !data.exists() && newData.child('hostUid').val() === auth.uid",
-          ".validate": "newData.hasChildren(['hostUid', 'createdAt']) && newData.child('createdAt').isNumber() && newData.child('createdAt').val() <= now + 60000"
+          ".write": "auth != null && ((!data.exists() && newData.child('hostUid').val() === auth.uid) || data.child('hostUid').val() === auth.uid)",
+          ".validate": "newData.hasChildren(['hostUid', 'createdAt']) && newData.child('createdAt').isNumber() && newData.child('createdAt').val() <= now + 60000",
+          "hostLease": {
+            ".write": "auth != null && data.parent().child('hostUid').val() === auth.uid",
+            ".validate": "!newData.exists() || (newData.hasChildren(['tabId', 'expiresAt']) && newData.child('tabId').isString() && newData.child('tabId').val().length <= 64 && newData.child('expiresAt').isNumber())"
+          }
         },
 
         "pub": {
@@ -54,6 +57,7 @@
             ".validate": "!newData.exists() || (newData.hasChildren(['reqId', 'name', 'at']) && newData.child('reqId').isString() && newData.child('reqId').val().length <= 32 && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 16)",
             "pin": { ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}$/)" },
             "playerId": { ".validate": "newData.isString() && newData.val().length <= 32" },
+            "allowLateJoin": { ".validate": "newData.isBoolean()" },
             "reqId": { ".validate": true },
             "name": { ".validate": true },
             "at": { ".validate": "newData.val() === now" },
@@ -64,8 +68,8 @@
         "act": {
           ".read": "auth != null && data.parent().child('meta/hostUid').val() === auth.uid",
           "$uid": {
-            "$id": {
-              ".write": "auth != null && auth.uid === $uid && !data.exists() && newData.exists() && data.parent().parent().parent().child('meta').exists() && data.parent().parent().parent().child('joinRes').child($uid).child('ok').val() === true",
+            "$slot": {
+              ".write": "auth != null && auth.uid === $uid && $slot.matches(/^([0-9]|1[0-9])$/) && !data.exists() && newData.exists() && data.parent().parent().parent().child('meta').exists() && data.parent().parent().parent().child('joinRes').child($uid).child('ok').val() === true",
               ".validate": "newData.hasChildren(['p', 'at']) && newData.child('p').isString() && newData.child('p').val().length <= 4000",
               "at": { ".validate": "newData.val() === now" },
               "p": { ".validate": true },

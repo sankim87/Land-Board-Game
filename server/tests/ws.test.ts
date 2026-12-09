@@ -119,4 +119,129 @@ describe('WebSocket 3-Role Switching & State Projection Integration', () => {
       server.close();
     }
   });
+
+  it('B-1 & B-2 Fuzz: survives null/string/NaN/negative/malformed payloads on every action without crashing or corrupting numeric state', () => {
+    const rm = new RoomManager(false);
+    try {
+      const { roomCode } = rm.createRoom('777777');
+      const room = rm.getRoom(roomCode)!;
+      const p1 = room.engine.joinParticipant('학생1').participant!;
+      spawnBots(room.engine, 5);
+      room.engine.startGame({ practice: false, totalRounds: 5 });
+      room.engine.advancePhase(); // NEGOTIATE
+
+      const received: string[] = [];
+      const mockWs = {
+        readyState: 1,
+        send: (data: string) => received.push(data),
+      };
+      const studentSession: ClientSession = { ws: mockWs, roomCode, role: 'student', playerId: p1.id };
+      const teacherSession: ClientSession = { ws: mockWs, roomCode, role: 'teacher' };
+
+      const malformedRaws = [
+        '',
+        '{bad json',
+        'null',
+        '123',
+        '"hello"',
+        '[]',
+        JSON.stringify({ action: null }),
+        JSON.stringify({ action: 42 }),
+      ];
+      for (const raw of malformedRaws) {
+        expect(() => rm.handleMessage(studentSession, raw)).not.toThrow();
+        expect(() => rm.handleMessage(teacherSession, raw)).not.toThrow();
+      }
+
+      const allActions = [
+        'teacher:setPairingMode',
+        'teacher:selectSamplePack',
+        'teacher:uploadCsv',
+        'teacher:spawnBots',
+        'teacher:kickParticipant',
+        'teacher:unkickParticipant',
+        'teacher:resetPin',
+        'teacher:swapParticipants',
+        'teacher:startGame',
+        'teacher:togglePause',
+        'teacher:adjustTimer',
+        'teacher:advancePhase',
+        'teacher:runBotsNow',
+        'teacher:adjustTrain',
+        'teacher:toggleTakeover',
+        'teacher:returnToLobby',
+        'student:submitQuiz',
+        'student:chooseQuizReward',
+        'student:upsertPublicPosting',
+        'student:createOffer',
+        'student:agreePublicPosting',
+        'student:respondOffer',
+        'student:setBuildChoice',
+        'student:setRoute',
+        'student:setFinalPass',
+        'student:partnerNote',
+      ];
+
+      const fuzzValues: unknown[] = [null, undefined, '', 'NaN', 'abc', -999, 0, 999999, {}, []];
+
+      for (const action of allActions) {
+        const sess = action.startsWith('teacher:') ? teacherSession : studentSession;
+        for (const v of fuzzValues) {
+          const payload = {
+            action,
+            mode: v,
+            packId: v,
+            packName: v,
+            csvText: v,
+            count: v,
+            playerId: v,
+            playerIdA: v,
+            playerIdB: v,
+            practice: v,
+            totalRounds: v,
+            deltaSec: v,
+            trainId: v,
+            creditDelta: v,
+            scoreDelta: v,
+            reason: v,
+            questionId: v,
+            answer: v,
+            choice: v,
+            edgeId: v,
+            intent: v,
+            price: v,
+            targetTrainId: v,
+            type: v,
+            roleAsSeller: v,
+            postingId: v,
+            offerId: v,
+            decision: v,
+            routeEdgeIds: v,
+            lock: v,
+            freePassTrainId: v,
+            note: v,
+          };
+          expect(() => rm.handleMessage(sess, JSON.stringify(payload))).not.toThrow();
+        }
+      }
+
+      // Ensure zero NaN corruption across all trains and timer
+      expect(Number.isFinite(room.engine.timerRemainingSec)).toBe(true);
+      for (const tr of room.engine.trains.values()) {
+        expect(Number.isFinite(tr.credits)).toBe(true);
+        expect(Number.isFinite(tr.score)).toBe(true);
+        expect(tr.credits).toBeGreaterThanOrEqual(0);
+      }
+
+      // B-6 #4: Snapshot export & restore works cleanly
+      const exported = rm.exportAllRooms();
+      expect(exported).toHaveLength(1);
+      const rm2 = new RoomManager(false);
+      expect(rm2.restoreRooms(exported)).toBe(1);
+      expect(rm2.getRoom(roomCode)?.engine.participants.size).toBe(room.engine.participants.size);
+      rm2.destroy();
+    } finally {
+      rm.destroy();
+    }
+  });
 });

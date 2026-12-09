@@ -6,13 +6,110 @@ import QRCode from 'qrcode';
 import { WebSocketServer } from 'ws';
 import { runBotActionsForPhase, spawnBots } from '../games/junction/engine/bots.js';
 import { CSV_TEMPLATE_TEXT, SAMPLE_CSV_PACKS } from '../platform/csv/samples.js';
-import { RoomManager, type ClientSession } from './roomManager.js';
+import { packWire, unpackWire } from '../platform/transport/wireCodec.js';
+import { RoomManager, type ClientSession, type SerializedRoomRecord } from './roomManager.js';
 
 const PORT = Number(process.env.PORT ?? 4100);
+const SNAPSHOT_FILE = process.env.LBG_SNAPSHOT_FILE ?? path.resolve(process.cwd(), '.data', 'rooms-snapshot.json');
+const ROOM_CREATE_WINDOW_MS = 60_000;
+const ROOM_CREATE_MAX_PER_MIN = 5;
+const PIN_FAIL_MAX = 5;
+const PIN_LOCKOUT_MS = 60_000;
+
 const app = express();
 app.use(express.json({ limit: '2mb' }));
 
-const roomManager = new RoomManager();
+// -------------------- SNAPSHOT PERSISTENCE (B-6 #4) --------------------
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+
+function schedulePersistRooms(): void {
+  if (persistTimer) return;
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    try {
+      const dir = path.dirname(SNAPSHOT_FILE);
+      fs.mkdirSync(dir, { recursive: true });
+      const payload = packWire(roomManager.exportAllRooms(), true);
+      const tmp = `${SNAPSHOT_FILE}.tmp`;
+      fs.writeFileSync(tmp, payload, 'utf8');
+      fs.renameSync(tmp, SNAPSHOT_FILE);
+    } catch (err) {
+      console.error('[Snapshot Persist] save failed:', err);
+    }
+  }, 1000);
+}
+
+const roomManager = new RoomManager(true, { onDirty: schedulePersistRooms });
+
+// Restore persisted rooms on server startup if present
+if (fs.existsSync(SNAPSHOT_FILE)) {
+  try {
+    const raw = fs.readFileSync(SNAPSHOT_FILE, 'utf8');
+    const records = unpackWire<SerializedRoomRecord[]>(raw, true);
+    if (Array.isArray(records)) {
+      const restored = roomManager.restoreRooms(records);
+      if (restored > 0) {
+        console.log(`[Snapshot Persist] Restored ${restored} room(s) from disk.`);
+      }
+    }
+  } catch (err) {
+    console.warn('[Snapshot Persist] Failed to load previous snapshot:', err);
+  }
+}
+
+// -------------------- RATE LIMITERS & PIN LOCKOUT (B-3, B-6 #2) --------------------
+const roomCreateLogByIp = new Map<string, number[]>();
+const pinFailuresByKey = new Map<string, { count: number; lockedUntil: number }>();
+
+function getClientIp(req: http.IncomingMessage): string {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    return forwarded.split(',')[0].trim();
+  }
+  return req.socket?.remoteAddress ?? 'unknown';
+}
+
+function checkRoomCreateRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const prev = (roomCreateLogByIp.get(ip) ?? []).filter((ts) => now - ts < ROOM_CREATE_WINDOW_MS);
+  if (prev.length >= ROOM_CREATE_MAX_PER_MIN) {
+    roomCreateLogByIp.set(ip, prev);
+    return false;
+  }
+  prev.push(now);
+  roomCreateLogByIp.set(ip, prev);
+  return true;
+}
+
+function checkPinLocked(roomCode: string, ip: string): number {
+  const key = `${roomCode}:${ip}`;
+  const entry = pinFailuresByKey.get(key);
+  if (!entry) return 0;
+  const remaining = entry.lockedUntil - Date.now();
+  if (remaining > 0) return Math.ceil(remaining / 1000);
+  if (entry.lockedUntil > 0) {
+    pinFailuresByKey.delete(key);
+  }
+  return 0;
+}
+
+function recordPinFailure(roomCode: string, ip: string): { locked: boolean; remainingSec: number } {
+  const key = `${roomCode}:${ip}`;
+  const now = Date.now();
+  const entry = pinFailuresByKey.get(key) ?? { count: 0, lockedUntil: 0 };
+  entry.count += 1;
+  if (entry.count >= PIN_FAIL_MAX) {
+    entry.lockedUntil = now + PIN_LOCKOUT_MS;
+    pinFailuresByKey.set(key, entry);
+    return { locked: true, remainingSec: Math.ceil(PIN_LOCKOUT_MS / 1000) };
+  }
+  pinFailuresByKey.set(key, entry);
+  return { locked: false, remainingSec: 0 };
+}
+
+function clearPinFailures(roomCode: string, ip: string): void {
+  pinFailuresByKey.delete(`${roomCode}:${ip}`);
+}
 
 // -------------------- REST API --------------------
 
@@ -32,7 +129,15 @@ app.get('/api/samples', (_req, res) => {
   });
 });
 
-app.post('/api/rooms', (_req, res) => {
+app.post('/api/rooms', (req, res) => {
+  const ip = getClientIp(req);
+  if (!checkRoomCreateRateLimit(ip)) {
+    res.status(429).json({
+      ok: false,
+      error: '방 생성 요청이 너무 많아요. 1분 뒤 다시 시도해 주세요.',
+    });
+    return;
+  }
   const { roomCode, hostToken } = roomManager.createRoom();
   res.status(201).json({ roomCode, hostToken });
 });
@@ -42,17 +147,27 @@ app.post('/api/rooms', (_req, res) => {
  * so the teacher can test Teacher Console + Public Display + Student Mobile immediately!
  */
 app.post('/api/rooms/demo', (req, res) => {
+  const ip = getClientIp(req);
+  if (!checkRoomCreateRateLimit(ip)) {
+    res.status(429).json({
+      ok: false,
+      error: '체험 방 생성 요청이 너무 많아요. 1분 뒤 다시 시도해 주세요.',
+    });
+    return;
+  }
   const { roomCode, hostToken } = roomManager.createRoom();
   const room = roomManager.getRoom(roomCode)!;
   const studentName =
     typeof req.body?.studentName === 'string' && req.body.studentName.trim()
       ? req.body.studentName.trim()
       : '지우(나)';
-  const botCount = Math.max(3, Math.min(23, Number(req.body?.botCount ?? 5)));
+  const rawBotCount = Number(req.body?.botCount ?? 5);
+  const botCount = Number.isFinite(rawBotCount) ? Math.max(3, Math.min(23, Math.trunc(rawBotCount))) : 5;
   const pairMode = req.body?.pairingMode === 'pair' ? 'pair' : 'auto';
   room.engine.setPairingMode(pairMode);
 
-  const me = room.engine.joinParticipant(studentName, { pin: '1234' });
+  // B-3: Generate random cryptographic PIN instead of hardcoded '1234'
+  const me = room.engine.joinParticipant(studentName);
   spawnBots(room.engine, botCount);
   if (req.body?.autoStart !== false) {
     room.engine.startGame({ practice: false, totalRounds: 5 });
@@ -62,6 +177,7 @@ app.post('/api/rooms/demo', (req, res) => {
       runBotActionsForPhase(room.engine);
     }
   }
+  schedulePersistRooms();
 
   res.status(201).json({
     roomCode,
@@ -91,13 +207,37 @@ app.post('/api/rooms/:code/join', (req, res) => {
     res.status(404).json({ ok: false, error: '방을 찾을 수 없어요. 6자리 코드를 확인해 주세요.' });
     return;
   }
-  const name = String(req.body?.name ?? '');
+  const ip = getClientIp(req);
   const pin = typeof req.body?.pin === 'string' && req.body.pin.trim() ? req.body.pin.trim() : undefined;
-  const joined = room.engine.joinParticipant(name, { pin });
+  if (pin) {
+    const lockSec = checkPinLocked(room.engine.roomCode, ip);
+    if (lockSec > 0) {
+      res.status(429).json({
+        ok: false,
+        error: `PIN 입력 오류가 5회 누적되어 ${lockSec}초 동안 잠겼어요.`,
+      });
+      return;
+    }
+  }
+
+  const name = typeof req.body?.name === 'string' ? req.body.name : '';
+  const allowLateJoin = Boolean(req.body?.allowLateJoin);
+  const joined = room.engine.joinParticipant(name, { pin, allowLateJoin });
   if (!joined.ok || !joined.participant) {
+    if (pin) {
+      const fail = recordPinFailure(room.engine.roomCode, ip);
+      if (fail.locked) {
+        res.status(429).json({
+          ok: false,
+          error: `PIN 입력 오류가 5회 누적되어 ${fail.remainingSec}초 동안 잠겼어요.`,
+        });
+        return;
+      }
+    }
     res.status(400).json({ ok: false, error: joined.error ?? '입장에 실패했어요.' });
     return;
   }
+  if (pin) clearPinFailures(room.engine.roomCode, ip);
   roomManager.broadcastRoomState(room);
   res.status(200).json({
     ok: true,
@@ -114,13 +254,32 @@ app.post('/api/rooms/:code/reconnect', (req, res) => {
     res.status(404).json({ ok: false, error: '방을 찾을 수 없어요.' });
     return;
   }
-  const playerId = String(req.body?.playerId ?? '');
-  const pin = String(req.body?.pin ?? '');
+  const ip = getClientIp(req);
+  const lockSec = checkPinLocked(room.engine.roomCode, ip);
+  if (lockSec > 0) {
+    res.status(429).json({
+      ok: false,
+      error: `PIN 입력 오류가 5회 누적되어 ${lockSec}초 동안 잠겼어요.`,
+    });
+    return;
+  }
+
+  const playerId = typeof req.body?.playerId === 'string' ? req.body.playerId : '';
+  const pin = typeof req.body?.pin === 'string' ? req.body.pin : '';
   const reconnected = room.engine.reconnectParticipant(playerId, pin);
   if (!reconnected.ok || !reconnected.participant) {
+    const fail = recordPinFailure(room.engine.roomCode, ip);
+    if (fail.locked) {
+      res.status(429).json({
+        ok: false,
+        error: `PIN 입력 오류가 5회 누적되어 ${fail.remainingSec}초 동안 잠겼어요.`,
+      });
+      return;
+    }
     res.status(401).json({ ok: false, error: reconnected.error ?? '재접속 실패' });
     return;
   }
+  clearPinFailures(room.engine.roomCode, ip);
   roomManager.broadcastRoomState(room);
   res.json({
     ok: true,
@@ -164,7 +323,8 @@ app.use('/api', (_req, res, next) => {
 
 /**
  * Authenticated initial state snapshot endpoint (strictly role-projected,
- * identical filtering to WebSocket so initial render is instant even on slow school Wi-Fi).
+ * B-6 #1: uses read-only verifyParticipant so HTTP polling never fakes online presence;
+ * B-6 #3: prefers X-Host-Token / X-Player-Id / X-Student-Pin headers over query strings).
  */
 app.get('/api/rooms/:code/snapshot', (req, res) => {
   const room = roomManager.getRoom(req.params.code);
@@ -173,9 +333,10 @@ app.get('/api/rooms/:code/snapshot', (req, res) => {
     return;
   }
   const role = String(req.query.role ?? 'display');
-  console.log(`[API SNAPSHOT] role=${role} room=${req.params.code}`);
+  const ip = getClientIp(req);
   if (role === 'teacher') {
-    if (String(req.query.hostToken ?? '') !== room.engine.hostToken) {
+    const hostToken = String(req.header('x-host-token') ?? req.query.hostToken ?? '');
+    if (hostToken !== room.engine.hostToken) {
       res.status(401).json({ ok: false, error: '교사 인증이 필요해요.' });
       return;
     }
@@ -183,13 +344,23 @@ app.get('/api/rooms/:code/snapshot', (req, res) => {
     return;
   }
   if (role === 'student') {
-    const pid = String(req.query.playerId ?? '');
-    const pin = String(req.query.pin ?? '');
-    const auth = room.engine.reconnectParticipant(pid, pin);
-    if (!auth.ok) {
-      res.status(401).json({ ok: false, error: '학생 인증이 필요해요.' });
+    const lockSec = checkPinLocked(room.engine.roomCode, ip);
+    if (lockSec > 0) {
+      res.status(429).json({
+        ok: false,
+        error: `PIN 입력 오류가 5회 누적되어 ${lockSec}초 동안 잠겼어요.`,
+      });
       return;
     }
+    const pid = String(req.header('x-player-id') ?? req.query.playerId ?? '');
+    const pin = String(req.header('x-student-pin') ?? req.query.pin ?? '');
+    const auth = room.engine.verifyParticipant(pid, pin);
+    if (!auth.ok) {
+      recordPinFailure(room.engine.roomCode, ip);
+      res.status(401).json({ ok: false, error: auth.error ?? '학생 인증이 필요해요.' });
+      return;
+    }
+    clearPinFailures(room.engine.roomCode, ip);
     res.json({ ok: true, view: room.engine.projectStudentPrivate(pid) });
     return;
   }
@@ -199,6 +370,7 @@ app.get('/api/rooms/:code/snapshot', (req, res) => {
 /**
  * HTTP action fallback endpoint (identical authorization & engine dispatch to WebSocket)
  * guarantees zero dropped clicks while WS is connecting or behind restrictive school Wi-Fi.
+ * B-6 #1: uses read-only verifyParticipant without toggling connected=true.
  */
 app.post('/api/rooms/:code/action', (req, res) => {
   const room = roomManager.getRoom(req.params.code);
@@ -206,18 +378,32 @@ app.post('/api/rooms/:code/action', (req, res) => {
     res.status(404).json({ ok: false, error: '방을 찾을 수 없어요.' });
     return;
   }
+  const ip = getClientIp(req);
   const role = String(req.body?.role ?? 'display');
-  const hostToken = String(req.body?.hostToken ?? '');
-  const playerId = String(req.body?.playerId ?? '');
-  const pin = String(req.body?.pin ?? '');
+  const hostToken = String(req.header('x-host-token') ?? req.body?.hostToken ?? '');
+  const playerId = String(req.header('x-player-id') ?? req.body?.playerId ?? '');
+  const pin = String(req.header('x-student-pin') ?? req.body?.pin ?? '');
 
   if (role === 'teacher' && hostToken !== room.engine.hostToken) {
     res.status(401).json({ ok: false, error: '교사 인증이 필요해요.' });
     return;
   }
-  if (role === 'student' && !room.engine.reconnectParticipant(playerId, pin).ok) {
-    res.status(401).json({ ok: false, error: '학생 인증이 필요해요.' });
-    return;
+  if (role === 'student') {
+    const lockSec = checkPinLocked(room.engine.roomCode, ip);
+    if (lockSec > 0) {
+      res.status(429).json({
+        ok: false,
+        error: `PIN 입력 오류가 5회 누적되어 ${lockSec}초 동안 잠겼어요.`,
+      });
+      return;
+    }
+    const auth = room.engine.verifyParticipant(playerId, pin);
+    if (!auth.ok) {
+      recordPinFailure(room.engine.roomCode, ip);
+      res.status(401).json({ ok: false, error: auth.error ?? '학생 인증이 필요해요.' });
+      return;
+    }
+    clearPinFailures(room.engine.roomCode, ip);
   }
 
   let capturedResult: Record<string, unknown> = { ok: false, error: '처리 결과 없음' };
@@ -291,56 +477,142 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 
 wss.on('connection', (ws, req) => {
   const url = new URL(req.url ?? '/ws', `http://${req.headers.host ?? 'localhost'}`);
-  const roomCode = url.searchParams.get('room') ?? '';
-  const role = (url.searchParams.get('role') ?? 'display') as ClientSession['role'];
-  const hostToken = url.searchParams.get('hostToken') ?? '';
-  const playerId = url.searchParams.get('playerId') ?? '';
-  const pin = url.searchParams.get('pin') ?? '';
+  const ip = getClientIp(req);
+  let session: ClientSession | null = null;
+  let authTimeout: ReturnType<typeof setTimeout> | null = null;
 
-  console.log(`[WS CONNECT] role=${role} room=${roomCode} playerId=${playerId || '-'}`);
-
-  const room = roomManager.getRoom(roomCode);
-  if (!room) {
-    ws.send(JSON.stringify({ type: 'error', message: '존재하지 않는 방 코드예요.' }));
-    ws.close(4004, 'ROOM_NOT_FOUND');
-    return;
-  }
-
-  if (role === 'teacher') {
-    if (hostToken !== room.engine.hostToken) {
-      ws.send(JSON.stringify({ type: 'error', message: '교사 인증 토큰이 올바르지 않아요.' }));
-      ws.close(4001, 'UNAUTHORIZED_HOST');
-      return;
+  const completeAuth = (params: {
+    roomCode: string;
+    role: ClientSession['role'];
+    hostToken: string;
+    playerId: string;
+    pin: string;
+  }): boolean => {
+    const room = roomManager.getRoom(params.roomCode);
+    if (!room) {
+      ws.send(JSON.stringify({ type: 'error', message: '존재하지 않는 방 코드예요.' }));
+      ws.close(4004, 'ROOM_NOT_FOUND');
+      return false;
     }
-  } else if (role === 'student') {
-    const auth = room.engine.reconnectParticipant(playerId, pin);
-    if (!auth.ok) {
-      ws.send(JSON.stringify({ type: 'error', message: '학생 세션 인증에 실패했어요.' }));
-      ws.close(4001, 'UNAUTHORIZED_STUDENT');
-      return;
-    }
-  }
 
-  const session: ClientSession = {
-    ws,
-    roomCode,
-    role: role === 'teacher' || role === 'student' ? role : 'display',
-    playerId: role === 'student' ? playerId : undefined,
+    if (params.role === 'teacher') {
+      if (params.hostToken !== room.engine.hostToken) {
+        ws.send(JSON.stringify({ type: 'error', message: '교사 인증 토큰이 올바르지 않아요.' }));
+        ws.close(4001, 'UNAUTHORIZED_HOST');
+        return false;
+      }
+    } else if (params.role === 'student') {
+      const lockSec = checkPinLocked(room.engine.roomCode, ip);
+      if (lockSec > 0) {
+        ws.send(
+          JSON.stringify({
+            type: 'error',
+            message: `PIN 입력 오류가 5회 누적되어 ${lockSec}초 동안 잠겼어요.`,
+          }),
+        );
+        ws.close(4001, 'PIN_LOCKED');
+        return false;
+      }
+      const auth = room.engine.verifyParticipant(params.playerId, params.pin);
+      if (!auth.ok) {
+        recordPinFailure(room.engine.roomCode, ip);
+        ws.send(JSON.stringify({ type: 'error', message: auth.error ?? '학생 세션 인증에 실패했어요.' }));
+        ws.close(4001, 'UNAUTHORIZED_STUDENT');
+        return false;
+      }
+      clearPinFailures(room.engine.roomCode, ip);
+    }
+
+    session = {
+      ws,
+      roomCode: room.engine.roomCode,
+      role: params.role === 'teacher' || params.role === 'student' ? params.role : 'display',
+      playerId: params.role === 'student' ? params.playerId : undefined,
+    };
+
+    if (authTimeout) {
+      clearTimeout(authTimeout);
+      authTimeout = null;
+    }
+    roomManager.attachClient(session);
+    return true;
   };
 
-  roomManager.attachClient(session);
+  // B-6 #3: Support clean first-message `{ type: 'auth', ... }` handshake so secrets stay out of URLs,
+  // while keeping display / legacy query-string connections working seamlessly.
+  const qRoom = url.searchParams.get('room') ?? '';
+  const qRole = (url.searchParams.get('role') ?? 'display') as ClientSession['role'];
+  const qHostToken = url.searchParams.get('hostToken') ?? '';
+  const qPlayerId = url.searchParams.get('playerId') ?? '';
+  const qPin = url.searchParams.get('pin') ?? '';
+  const needsFirstMessageAuth =
+    (qRole === 'teacher' && !qHostToken) || (qRole === 'student' && (!qPlayerId || !qPin));
+
+  if (qRoom && !needsFirstMessageAuth) {
+    completeAuth({
+      roomCode: qRoom,
+      role: qRole,
+      hostToken: qHostToken,
+      playerId: qPlayerId,
+      pin: qPin,
+    });
+  } else {
+    authTimeout = setTimeout(() => {
+      if (!session) {
+        ws.send(JSON.stringify({ type: 'error', message: '인증 시간이 초과되었어요.' }));
+        ws.close(4001, 'AUTH_TIMEOUT');
+      }
+    }, 8000);
+  }
 
   ws.on('message', (data) => {
-    roomManager.handleMessage(session, data.toString());
+    try {
+      const raw = data.toString();
+      if (!session) {
+        let msg: Record<string, unknown>;
+        try {
+          msg = JSON.parse(raw) as Record<string, unknown>;
+        } catch {
+          ws.send(JSON.stringify({ type: 'error', message: '잘못된 인증 메시지 형식이에요.' }));
+          ws.close(4001, 'INVALID_AUTH');
+          return;
+        }
+        if (msg?.type === 'auth') {
+          completeAuth({
+            roomCode: typeof msg.room === 'string' ? msg.room : qRoom,
+            role:
+              msg.role === 'teacher' || msg.role === 'student' || msg.role === 'display'
+                ? msg.role
+                : qRole,
+            hostToken: typeof msg.hostToken === 'string' ? msg.hostToken : '',
+            playerId: typeof msg.playerId === 'string' ? msg.playerId : '',
+            pin: typeof msg.pin === 'string' ? msg.pin : '',
+          });
+        } else {
+          ws.send(JSON.stringify({ type: 'error', message: '먼저 인증 메시지를 보내야 해요.' }));
+          ws.close(4001, 'AUTH_REQUIRED');
+        }
+        return;
+      }
+      roomManager.handleMessage(session, raw);
+    } catch (err) {
+      console.error('[WS MESSAGE ERROR]:', err);
+      if (ws.readyState === 1) {
+        ws.send(JSON.stringify({ type: 'error', message: '메시지 처리 중 오류가 발생했어요.' }));
+      }
+    }
   });
 
   ws.on('error', (err) => {
-    console.error(`[WS ERROR] role=${role} room=${roomCode}:`, err);
+    console.error(`[WS ERROR] room=${qRoom}:`, err);
   });
 
   ws.on('close', (code) => {
-    console.log(`[WS CLOSE] role=${role} room=${roomCode} code=${code}`);
-    roomManager.detachClient(session);
+    if (authTimeout) clearTimeout(authTimeout);
+    if (session) {
+      console.log(`[WS CLOSE] role=${session.role} room=${session.roomCode} code=${code}`);
+      roomManager.detachClient(session);
+    }
   });
 });
 

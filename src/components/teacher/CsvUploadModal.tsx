@@ -150,6 +150,9 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
               <div style={{ fontSize: 13.5, color: 'var(--ink-secondary)', marginTop: 6 }}>
                 필수 열: <code>문제,정답</code> · 선택 열: <code>보기1~4,난이도,주제,해설</code>
               </div>
+              <div style={{ fontSize: 13, color: '#066E50', fontWeight: 700, marginTop: 4 }}>
+                권장 최소 문항 수: 30문항 (5라운드 2인 1조 페어 기준 · 중복 출제 방지)
+              </div>
             </label>
 
             {preview && (
@@ -172,6 +175,23 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
                     <span className="badge badge-red">오류 행 {preview.issues.length}건</span>
                   )}
                 </div>
+
+                {preview.stats.validCount < 30 && (
+                  <div
+                    style={{
+                      marginTop: 10,
+                      padding: '10px 12px',
+                      borderRadius: 10,
+                      background: '#FDF4DC',
+                      border: '1px solid #E6C477',
+                      color: '#6A4205',
+                      fontSize: 13.5,
+                      fontWeight: 700,
+                    }}
+                  >
+                    ⚠️ 권장 문항 수(30문항)보다 적어요 ({preview.stats.validCount}문항). 5라운드 페어 수업 중 일부 문항이 재사용될 수 있어요.
+                  </div>
+                )}
 
                 {preview.issues.length > 0 && (
                   <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 13.5, color: 'var(--accent-crimson-ink)' }}>

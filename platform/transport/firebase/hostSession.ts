@@ -16,8 +16,11 @@ import {
   onChildAdded,
   onChildChanged,
   onChildRemoved,
+  onDisconnect,
   onValue,
   ref,
+  runTransaction,
+  set,
   update,
 } from 'firebase/database';
 import {
@@ -38,6 +41,7 @@ import {
 import { packWire, unpackWire } from '../wireCodec.js';
 import {
   roomPath,
+  type HostLease,
   type JoinRequest,
   type JoinResponse,
   type RoomMeta,
@@ -69,6 +73,19 @@ const PER_MESSAGE_OVERHEAD = 120;
 const FLUSH_DELAY_MS = 80;
 const SNAPSHOT_EVERY_MS = 1000;
 const STALE_ACTION_MS = 60_000;
+const HOST_LEASE_TTL_MS = 25_000;
+const HOST_LEASE_RENEW_MS = 10_000;
+const PIN_FAIL_MAX = 5;
+const PIN_LOCKOUT_MS = 60_000;
+
+/** Tracks tabIds explicitly released in this JS runtime so immediate reload/reopen never races async null write */
+const releasedTabIds = new Set<string>();
+
+function makeTabId(): string {
+  const bytes = new Uint8Array(8);
+  globalThis.crypto.getRandomValues(bytes);
+  return `tab_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
 
 class VirtualSocket implements RoomSocket {
   readyState = 1;
@@ -107,15 +124,19 @@ export class FirebaseHostSession {
   private toastSeq = 0;
   private usageBytes = 0;
   private hostToken = '';
+  public readonly tabId = makeTabId();
 
   private listeners = new Set<HostListener>();
   private hostSocket: VirtualSocket;
   private hostClientSession!: ClientSession;
   private playerSessions = new Map<string, ClientSession>();
   private presentUids = new Set<string>();
-  private processedActions = new Set<string>();
+  private processedActionIds = new Set<string>();
   private handledJoinReqs = new Set<string>();
+  private pinFailuresByUid = new Map<string, { count: number; lockedUntil: number }>();
   private unsubs: Unsubscribe[] = [];
+  private leaseRenewTimer: ReturnType<typeof setInterval> | null = null;
+  private leaseChannel: BroadcastChannel | null = null;
 
   private pendingPub: PublicBoardView | null = null;
   private pendingPriv = new Map<string, StudentPrivateWirePayload>();
@@ -139,7 +160,7 @@ export class FirebaseHostSession {
     this.hostSocket = new VirtualSocket((msg) => this.onHostSocketMessage(msg));
   }
 
-  /** 저장된 방 스냅숏을 읽어 교사 권위 세션을 연다. 방이 없거나 교사 기기가 아니면 오류를 던진다. */
+  /** 저장된 방 스냅숏을 읽어 교사 권위 세션을 연다. 방이 없거나 교사 기기가 아니거나 다른 탭이 진행 중이면 오류를 던진다. */
   static async open(
     db: Database,
     uid: string,
@@ -147,8 +168,24 @@ export class FirebaseHostSession {
     hostToken: string,
   ): Promise<FirebaseHostSession> {
     const s = new FirebaseHostSession(db, uid, code);
-    await s.load(hostToken);
+    try {
+      await s.load(hostToken);
+    } catch (err) {
+      s.cleanupOnOpenFailure();
+      throw err;
+    }
     return s;
+  }
+
+  private cleanupOnOpenFailure(): void {
+    this.destroyed = true;
+    if (this.leaseRenewTimer) clearInterval(this.leaseRenewTimer);
+    this.leaseRenewTimer = null;
+    this.leaseChannel?.close();
+    this.leaseChannel = null;
+    for (const u of this.unsubs) u();
+    this.unsubs = [];
+    this.manager.destroy();
   }
 
   private path(sub: string): string {
@@ -157,6 +194,96 @@ export class FirebaseHostSession {
 
   private serverNow(): number {
     return Date.now() + this.clockOffset;
+  }
+
+  /**
+   * B-4: Acquires an exclusive `meta/hostLease = { tabId, expiresAt }` via RTDB transaction
+   * so opening two teacher tabs in the same browser NEVER splits the room into two competing engines!
+   */
+  private async acquireHostLease(): Promise<void> {
+    const leaseRef = ref(this.db, this.path('meta/hostLease'));
+    const now = this.serverNow();
+    const desired: HostLease = {
+      tabId: this.tabId,
+      expiresAt: now + HOST_LEASE_TTL_MS,
+    };
+
+    const tx = await runTransaction(
+      leaseRef,
+      (cur: HostLease | null) => {
+        if (
+          cur &&
+          typeof cur.tabId === 'string' &&
+          cur.tabId !== this.tabId &&
+          !releasedTabIds.has(cur.tabId) &&
+          typeof cur.expiresAt === 'number' &&
+          cur.expiresAt > now
+        ) {
+          // Another active tab currently holds the lease -> abort!
+          return undefined;
+        }
+        return desired;
+      },
+      { applyLocally: false },
+    );
+
+    if (!tx.committed) {
+      throw new Error(
+        '다른 탭에서 교사 콘솔이 이미 진행 중이에요. 기존 교사 탭을 사용하거나 닫은 뒤 다시 시도해 주세요.',
+      );
+    }
+
+    // Auto-clear lease when tab closes or loses connection
+    onDisconnect(leaseRef)
+      .remove()
+      .catch(() => undefined);
+
+    // Renew lease every 10s while tab is alive
+    this.leaseRenewTimer = setInterval(() => {
+      if (this.destroyed) return;
+      const renew: HostLease = {
+        tabId: this.tabId,
+        expiresAt: this.serverNow() + HOST_LEASE_TTL_MS,
+      };
+      void runTransaction(
+        leaseRef,
+        (cur: HostLease | null) => {
+          if (cur && cur.tabId !== this.tabId && !releasedTabIds.has(cur.tabId) && cur.expiresAt > this.serverNow()) {
+            return undefined;
+          }
+          return renew;
+        },
+        { applyLocally: false },
+      )
+        .then((res) => {
+          if (!res.committed && !this.destroyed) {
+            for (const fn of this.listeners) {
+              fn({
+                type: 'error',
+                message: '다른 탭에서 교사 권한을 가져갔어요. 중복 실행 방지를 위해 이 탭을 중단합니다.',
+              });
+            }
+            this.destroy();
+          }
+        })
+        .catch(() => undefined);
+    }, HOST_LEASE_RENEW_MS);
+
+    // Same-browser instant duplicate detection via BroadcastChannel
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        const ch = new BroadcastChannel(`lbg_fb_host_lease_${this.code}`);
+        ch.onmessage = (ev) => {
+          const d = ev.data as { kind?: string; tabId?: string } | null;
+          if (d?.kind === 'LEASE_PING' && d.tabId !== this.tabId && !this.destroyed) {
+            ch.postMessage({ kind: 'LEASE_ALIVE', tabId: this.tabId });
+          }
+        };
+        this.leaseChannel = ch;
+      } catch {
+        // ignore BroadcastChannel unavailability
+      }
+    }
   }
 
   private async load(hostToken: string): Promise<void> {
@@ -173,6 +300,9 @@ export class FirebaseHostSession {
     if (snap.hostToken !== hostToken) {
       throw new Error('교사 방 인증 토큰이 일치하지 않아요. 새 방을 개설해 주세요.');
     }
+
+    // B-4: Acquire exclusive multi-tab host lease BEFORE attaching listeners or running timers!
+    await this.acquireHostLease();
 
     this.hostToken = snap.hostToken;
     this.bindings = snap.bindings ?? {};
@@ -295,8 +425,21 @@ export class FirebaseHostSession {
 
   destroy(): void {
     if (this.destroyed) return;
+    releasedTabIds.add(this.tabId);
+    if (releasedTabIds.size > 100) {
+      const first = releasedTabIds.values().next().value;
+      if (first) releasedTabIds.delete(first);
+    }
     void this.flushNow();
     this.destroyed = true;
+    if (this.leaseRenewTimer) clearInterval(this.leaseRenewTimer);
+    this.leaseRenewTimer = null;
+    this.leaseChannel?.close();
+    this.leaseChannel = null;
+    const leaseRef = ref(this.db, this.path('meta/hostLease'));
+    void onDisconnect(leaseRef).cancel().catch(() => undefined);
+    void set(leaseRef, null).catch(() => undefined);
+
     if (this.snapTimer) clearTimeout(this.snapTimer);
     this.snapTimer = null;
     for (const u of this.unsubs) u();
@@ -329,6 +472,28 @@ export class FirebaseHostSession {
         }
       }
       this.scheduleFlush();
+    } else if (msg.type === 'timer_tick') {
+      if (this.lastHostView) {
+        const nextView: TeacherControlView = {
+          ...this.lastHostView,
+          publicBoard: {
+            ...this.lastHostView.publicBoard,
+            timerRemainingSec:
+              typeof msg.timerRemainingSec === 'number'
+                ? msg.timerRemainingSec
+                : this.lastHostView.publicBoard.timerRemainingSec,
+            timerEndsAt:
+              typeof msg.timerEndsAt === 'number' || msg.timerEndsAt === null
+                ? (msg.timerEndsAt as number | null)
+                : this.lastHostView.publicBoard.timerEndsAt,
+            paused: typeof msg.paused === 'boolean' ? msg.paused : this.lastHostView.publicBoard.paused,
+          },
+        };
+        this.lastHostView = nextView;
+        for (const fn of this.listeners) {
+          fn({ type: 'state', view: nextView });
+        }
+      }
     } else if (msg.type === 'action_result') {
       for (const fn of this.listeners) {
         fn({
@@ -424,6 +589,27 @@ export class FirebaseHostSession {
     }).catch(() => undefined);
   }
 
+  private checkPinLockout(uid: string): number {
+    const entry = this.pinFailuresByUid.get(uid);
+    if (!entry) return 0;
+    const remaining = entry.lockedUntil - Date.now();
+    if (remaining > 0) return Math.ceil(remaining / 1000);
+    if (entry.lockedUntil > 0) this.pinFailuresByUid.delete(uid);
+    return 0;
+  }
+
+  private recordPinFailure(uid: string): number {
+    const entry = this.pinFailuresByUid.get(uid) ?? { count: 0, lockedUntil: 0 };
+    entry.count += 1;
+    if (entry.count >= PIN_FAIL_MAX) {
+      entry.lockedUntil = Date.now() + PIN_LOCKOUT_MS;
+      this.pinFailuresByUid.set(uid, entry);
+      return Math.ceil(PIN_LOCKOUT_MS / 1000);
+    }
+    this.pinFailuresByUid.set(uid, entry);
+    return 0;
+  }
+
   private onJoinRequest(s: DataSnapshot): void {
     if (this.destroyed) return;
     const uid = s.key!;
@@ -437,24 +623,50 @@ export class FirebaseHostSession {
     const existingPid = this.bindings[uid];
     const existing = existingPid ? engine.participants.get(existingPid) : undefined;
 
+    if (req.pin) {
+      const lockSec = this.checkPinLockout(uid);
+      if (lockSec > 0) {
+        this.respondJoin(uid, {
+          reqId: req.reqId,
+          ok: false,
+          error: `PIN 입력 오류가 5회 누적되어 ${lockSec}초 동안 잠겼어요.`,
+        });
+        return;
+      }
+    }
+
     // 1) playerId + pin 직접 재접속 요청
     if (req.playerId && req.pin) {
       const recon = engine.reconnectParticipant(String(req.playerId), String(req.pin));
       if (!recon.ok || !recon.participant) {
+        const lockSec = this.recordPinFailure(uid);
         this.respondJoin(uid, {
           reqId: req.reqId,
           ok: false,
-          error: recon.error ?? '재접속 인증에 실패했어요.',
+          error:
+            lockSec > 0
+              ? `PIN 입력 오류가 5회 누적되어 ${lockSec}초 동안 잠겼어요.`
+              : (recon.error ?? '재접속 인증에 실패했어요.'),
         });
         return;
       }
+      this.pinFailuresByUid.delete(uid);
       this.bindParticipant(uid, recon.participant.id, req.reqId);
       return;
     }
 
     // 2) 같은 기기(같은 uid)가 이미 입장해 있으면 그 자리로 자동 복귀 (PIN 미입력 시)
     if (existing && !req.pin) {
+      if (existing.kicked) {
+        this.respondJoin(uid, {
+          reqId: req.reqId,
+          ok: false,
+          error: '퇴장 처리된 참가자예요. 교사 콘솔에서 재입장을 허용해 주세요.',
+        });
+        return;
+      }
       existing.connected = true;
+      existing.disconnectedAt = null;
       this.bindParticipant(uid, existing.id, req.reqId);
       return;
     }
@@ -462,8 +674,20 @@ export class FirebaseHostSession {
     // 3) 신규 입장 또는 이름+4자리 PIN 재입장
     const result = engine.joinParticipant(String(req.name ?? ''), {
       pin: req.pin ? String(req.pin) : undefined,
+      allowLateJoin: Boolean(req.allowLateJoin),
     });
     if (!result.ok || !result.participant) {
+      if (req.pin) {
+        const lockSec = this.recordPinFailure(uid);
+        if (lockSec > 0) {
+          this.respondJoin(uid, {
+            reqId: req.reqId,
+            ok: false,
+            error: `PIN 입력 오류가 5회 누적되어 ${lockSec}초 동안 잠겼어요.`,
+          });
+          return;
+        }
+      }
       this.respondJoin(uid, {
         reqId: req.reqId,
         ok: false,
@@ -472,6 +696,7 @@ export class FirebaseHostSession {
       return;
     }
 
+    if (req.pin) this.pinFailuresByUid.delete(uid);
     this.bindParticipant(uid, result.participant.id, req.reqId);
   }
 
@@ -533,12 +758,14 @@ export class FirebaseHostSession {
     const uid = s.key!;
     const val = s.val() as Record<string, { p?: string; at?: number }> | null;
     if (!val) return;
-    const ids = Object.keys(val).sort();
+    const ids = Object.keys(val).sort((a, b) => {
+      const atA = typeof val[a]?.at === 'number' ? val[a].at : 0;
+      const atB = typeof val[b]?.at === 'number' ? val[b].at : 0;
+      return atA - atB || a.localeCompare(b);
+    });
     for (const id of ids) {
       const key = `${uid}/${id}`;
       this.pendingActRemovals.add(key);
-      if (this.processedActions.has(key)) continue;
-      this.processedActions.add(key);
 
       const item = val[id];
       if (!item || typeof item.p !== 'string') continue;
@@ -553,18 +780,37 @@ export class FirebaseHostSession {
       } catch {
         continue;
       }
-      if (!parsed || typeof parsed !== 'object') continue;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+
+      // B-5: Dedupe by unique actionId (or timestamp+payload) because bounded slots 0..19 repeat!
+      const dedupeKey =
+        typeof parsed.actionId === 'string' && parsed.actionId
+          ? `${uid}:${parsed.actionId}`
+          : `${uid}:${item.at ?? 0}:${item.p}`;
+      if (this.processedActionIds.has(dedupeKey)) continue;
+      this.processedActionIds.add(dedupeKey);
+      if (this.processedActionIds.size > 4000) {
+        const first = this.processedActionIds.values().next().value;
+        if (first) this.processedActionIds.delete(first);
+      }
+
       // 학생 우편함에서는 student:* 액션만 허용 (이중 방어)
       if (!String(parsed.action ?? '').startsWith('student:')) continue;
 
-      const sess = this.sessionForStudent(uid, pid);
-      this.manager.handleMessage(sess, item.p);
+      // B-1: Isolate every student action inside try/catch so one bad packet never breaks remaining batch!
+      try {
+        const sess = this.sessionForStudent(uid, pid);
+        this.manager.handleMessage(sess, item.p);
+      } catch (err) {
+        console.error(`[FirebaseHostSession] action failed (${uid}/${id}):`, err);
+        this.sendToast(uid, false, null, '요청 처리 중 오류가 발생했어요.');
+      }
     }
     this.scheduleFlush();
   }
 
   // --------------------------------------------------------------------------
-  // 상태 쓰기 (80ms 단위로 묶어 한 번에, 실제로 바뀐 항목만)
+  // 상태 쓰기 (80ms 단위로 묶어 한 번에, 실제로 바뀐 항목만 — B-8 실패 시 롤백 재시도)
   // --------------------------------------------------------------------------
   private markMetaDirty(): void {
     this.lastMetaKey = '';
@@ -585,32 +831,39 @@ export class FirebaseHostSession {
     // 전광판 1대 + 접속 중인 학생 수 기준으로 다운로드량 추정
     const watchers = Math.max(1, this.presentUids.size + 1);
 
+    let nextPubKey: string | null = null;
+    const savedPub = this.pendingPub;
     if (this.pendingPub) {
       const pubKey = buildPubDedupeKey(this.pendingPub);
       const nextPub = this.pendingPub;
       this.pendingPub = null;
       if (pubKey !== this.lastPubKey) {
-        this.lastPubKey = pubKey;
+        nextPubKey = pubKey;
         const packed = packWire(nextPub);
         updates.pub = packed;
         this.usageBytes += (packed.length + PER_MESSAGE_OVERHEAD) * watchers;
       }
     }
 
+    const nextPrivPacked = new Map<string, string>();
+    const savedPriv = new Map(this.pendingPriv);
     for (const [uid, priv] of this.pendingPriv) {
       if (!this.bindings[uid]) continue;
       const packed = packWire(priv);
       if (packed !== this.lastPriv.get(uid)) {
-        this.lastPriv.set(uid, packed);
+        nextPrivPacked.set(uid, packed);
         updates[`priv/${uid}`] = packed;
         this.usageBytes += packed.length + PER_MESSAGE_OVERHEAD;
       }
     }
     this.pendingPriv.clear();
 
-    // 로비에서 퇴장(kick)된 학생의 비밀 상태와 act 권한을 정리한다.
+    // 로비에서 퇴장(kick)된 학생 또는 중도 차단(kicked)된 학생의 비밀 상태와 act 권한을 정리한다.
+    const removedBindings: string[] = [];
     for (const [uid, pid] of Object.entries(this.bindings)) {
-      if (!this.room.engine.participants.has(pid)) {
+      const p = this.room.engine.participants.get(pid);
+      if (!p || p.kicked) {
+        removedBindings.push(uid);
         delete this.bindings[uid];
         updates[`priv/${uid}`] = null;
         updates[`joinRes/${uid}`] = null;
@@ -632,8 +885,9 @@ export class FirebaseHostSession {
       e.pairingMode,
       this.clockOffset,
     ].join('|');
+    let nextMetaKey: string | null = null;
     if (metaKey !== this.lastMetaKey) {
-      this.lastMetaKey = metaKey;
+      nextMetaKey = metaKey;
       updates['meta/phase'] = e.phase;
       updates['meta/round'] = e.round;
       updates['meta/participantsCount'] = e.participants.size;
@@ -643,13 +897,15 @@ export class FirebaseHostSession {
 
     const now = Date.now();
     const changed = Object.keys(updates).length > 0 || this.pendingActRemovals.size > 0;
+    let flushedSnap = false;
+    const actRemovalsToCommit: string[] = [];
     if ((changed || forceSnapshot) && (forceSnapshot || now - this.lastSnapAt >= SNAPSHOT_EVERY_MS)) {
-      this.lastSnapAt = now;
+      flushedSnap = true;
       updates.snap = this.buildSnapshot();
       for (const key of this.pendingActRemovals) {
         updates[`act/${key}`] = null;
+        actRemovalsToCommit.push(key);
       }
-      this.pendingActRemovals.clear();
     } else if (changed && !this.snapTimer) {
       this.snapTimer = setTimeout(() => {
         this.snapTimer = null;
@@ -660,12 +916,42 @@ export class FirebaseHostSession {
     if (Object.keys(updates).length === 0) return;
     try {
       await update(ref(this.db, roomPath(this.code)), updates);
+      // B-8: Commit dedup caches ONLY AFTER Firebase write actually succeeds!
+      if (nextPubKey !== null) this.lastPubKey = nextPubKey;
+      for (const [uid, packed] of nextPrivPacked) {
+        this.lastPriv.set(uid, packed);
+      }
+      if (nextMetaKey !== null) this.lastMetaKey = nextMetaKey;
+      if (flushedSnap) {
+        this.lastSnapAt = now;
+        for (const key of actRemovalsToCommit) {
+          this.pendingActRemovals.delete(key);
+        }
+      }
     } catch (err) {
+      // B-8: On write failure, invalidate dedup caches & restore pending payloads so next flush retries!
+      if (nextPubKey !== null && savedPub) {
+        this.lastPubKey = '';
+        if (!this.pendingPub) this.pendingPub = savedPub;
+      }
+      for (const [uid, priv] of savedPriv) {
+        this.lastPriv.delete(uid);
+        if (!this.pendingPriv.has(uid)) {
+          this.pendingPriv.set(uid, priv);
+        }
+      }
+      if (nextMetaKey !== null) this.lastMetaKey = '';
+      for (const uid of removedBindings) {
+        this.lastPriv.delete(uid);
+      }
       for (const fn of this.listeners) {
         fn({
           type: 'error',
           message: `Firebase 저장 실패: ${(err as Error).message}`,
         });
+      }
+      if (!this.destroyed) {
+        this.scheduleFlush();
       }
     }
   }

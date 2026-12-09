@@ -74,15 +74,22 @@ function detectWebGLSupport(): boolean {
   }
 }
 
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 export const TransitBoard3D: React.FC<TransitBoard3DProps> = (props) => {
   const [webglSupported] = useState(() => (typeof window !== 'undefined' ? detectWebGLSupport() : false));
-  if (!webglSupported) {
+  const [contextLost, setContextLost] = useState(false);
+
+  if (!webglSupported || contextLost) {
     return <TransitBoardCanvas {...props} />;
   }
-  return <TransitBoard3DInner {...props} />;
+  return <TransitBoard3DInner {...props} onContextLost={() => setContextLost(true)} />;
 };
 
-const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
+const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () => void }> = ({
   board,
   highlightTrainId,
   selectedEdgeId,
@@ -92,6 +99,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
   compact = false,
   onEdgeClick,
   onPostingClick,
+  onContextLost,
 }) => {
   const { map, trains, publicPostings, hotspotActive, hotspotEdgeIds, lastResolution, phase } = board;
 
@@ -509,11 +517,22 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
   const selectCameraPreset = useCallback(
     (preset: CameraPreset) => {
       setCameraPreset(preset);
-      cameraGoalRef.current = computePresetCamera(preset);
+      const goal = computePresetCamera(preset);
+      if (prefersReducedMotion() && cameraRef.current && controlsRef.current) {
+        cameraRef.current.position.copy(goal.pos);
+        controlsRef.current.target.copy(goal.target);
+        controlsRef.current.update();
+        cameraGoalRef.current = null;
+      } else {
+        cameraGoalRef.current = goal;
+      }
       requestRenderRef.current();
     },
     [computePresetCamera],
   );
+
+  const onContextLostRef = useRef(onContextLost);
+  onContextLostRef.current = onContextLost;
 
   // -------------------- 1. INITIALIZE THREE.JS SCENE & DEMAND-DRIVEN LOOP --------------------
   useEffect(() => {
@@ -555,7 +574,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.target.copy(initialPose.target);
-    controls.enableDamping = true;
+    controls.enableDamping = !prefersReducedMotion();
     controls.dampingFactor = 0.095;
     controls.enableRotate = true;
     controls.enableZoom = true;
@@ -635,9 +654,35 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
     const prevTarget = new THREE.Vector3();
     const projVec = new THREE.Vector3();
 
+    const LABEL_PRIORITY: Record<LabelAnchor['kind'], number> = {
+      resolveDelivery: 10,
+      resolveStep: 9,
+      train: 8,
+      posting: 7,
+      bridge: 6,
+      ownerBridge: 5,
+      landmark: 4,
+      plaza: 3,
+      ownerRail: 2,
+      stationCode: 1,
+    };
+
     const projectLabels = () => {
       const cw = renderer.domElement.clientWidth;
       const ch = renderer.domElement.clientHeight;
+      if (cw <= 0 || ch <= 0) return;
+
+      // U-4: Project and resolve 2D screen-space overlaps in priority order so badges stay legible.
+      const items: Array<{
+        anchor: LabelAnchor;
+        el: HTMLElement;
+        sx: number;
+        sy: number;
+        w: number;
+        h: number;
+        prio: number;
+      }> = [];
+
       for (const anchor of labelAnchorsRef.current) {
         const el = labelRefs.current.get(anchor.id);
         if (!el) continue;
@@ -649,8 +694,76 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
         const sx = (projVec.x * 0.5 + 0.5) * cw;
         const sy = (-projVec.y * 0.5 + 0.5) * ch;
         const inView = sx > -40 && sx < cw + 40 && sy > -30 && sy < ch + 30;
-        el.style.opacity = inView ? '1' : '0';
-        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+        if (!inView) {
+          el.style.opacity = '0';
+          continue;
+        }
+        const w = Math.max(24, el.offsetWidth || anchor.text.length * 8 + 14);
+        const h = Math.max(18, el.offsetHeight || 22);
+        const prio = LABEL_PRIORITY[anchor.kind] + (anchor.accent ? 0.5 : 0);
+        items.push({ anchor, el, sx, sy, w, h, prio });
+      }
+
+      items.sort((a, b) => b.prio - a.prio);
+
+      const placed: Array<{ l: number; r: number; t: number; b: number }> = [];
+      const pad = 3;
+      const overlaps = (x: number, y: number, w: number, h: number) => {
+        const l = x - w / 2 - pad;
+        const r = x + w / 2 + pad;
+        const t = y - h / 2 - pad;
+        const b = y + h / 2 + pad;
+        for (const box of placed) {
+          if (l < box.r && r > box.l && t < box.b && b > box.t) return true;
+        }
+        return false;
+      };
+
+      const offsets: Array<[number, number]> = [
+        [0, 0],
+        [0, -24],
+        [0, 24],
+        [34, -18],
+        [-34, -18],
+        [34, 18],
+        [-34, 18],
+        [0, -44],
+        [0, 44],
+        [52, 0],
+        [-52, 0],
+      ];
+
+      for (const item of items) {
+        let finalX = item.sx;
+        let finalY = item.sy;
+        let found = false;
+
+        for (const [dx, dy] of offsets) {
+          const cx = Math.max(item.w / 2 + 4, Math.min(cw - item.w / 2 - 4, item.sx + dx));
+          const cy = Math.max(item.h / 2 + 4, Math.min(ch - item.h / 2 - 44, item.sy + dy));
+          if (!overlaps(cx, cy, item.w, item.h)) {
+            finalX = cx;
+            finalY = cy;
+            found = true;
+            break;
+          }
+        }
+
+        const isLowPriority =
+          item.anchor.kind === 'ownerRail' || item.anchor.kind === 'stationCode';
+        if (!found && isLowPriority) {
+          item.el.style.opacity = '0';
+          continue;
+        }
+
+        placed.push({
+          l: finalX - item.w / 2 - pad,
+          r: finalX + item.w / 2 + pad,
+          t: finalY - item.h / 2 - pad,
+          b: finalY + item.h / 2 + pad,
+        });
+        item.el.style.opacity = '1';
+        item.el.style.transform = `translate3d(${finalX.toFixed(1)}px, ${finalY.toFixed(1)}px, 0) translate(-50%, -50%)`;
       }
     };
 
@@ -662,17 +775,23 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
       lastFrameMs = now;
       needsRender = false;
 
-      // Smooth preset camera glide
+      // Smooth preset camera glide (snaps instantly when prefers-reduced-motion is set)
       if (cameraGoalRef.current) {
-        camera.position.lerp(cameraGoalRef.current.pos, Math.min(1, dt * 7));
-        controls.target.lerp(cameraGoalRef.current.target, Math.min(1, dt * 7));
-        if (
-          camera.position.distanceTo(cameraGoalRef.current.pos) < 0.03 &&
-          controls.target.distanceTo(cameraGoalRef.current.target) < 0.03
-        ) {
+        if (prefersReducedMotion()) {
           camera.position.copy(cameraGoalRef.current.pos);
           controls.target.copy(cameraGoalRef.current.target);
           cameraGoalRef.current = null;
+        } else {
+          camera.position.lerp(cameraGoalRef.current.pos, Math.min(1, dt * 7));
+          controls.target.lerp(cameraGoalRef.current.target, Math.min(1, dt * 7));
+          if (
+            camera.position.distanceTo(cameraGoalRef.current.pos) < 0.03 &&
+            controls.target.distanceTo(cameraGoalRef.current.target) < 0.03
+          ) {
+            camera.position.copy(cameraGoalRef.current.pos);
+            controls.target.copy(cameraGoalRef.current.target);
+            cameraGoalRef.current = null;
+          }
         }
       }
 
@@ -786,11 +905,19 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
       requestRender();
     };
 
+    const handleContextLost = (ev: Event) => {
+      ev.preventDefault();
+      disposed = true;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      onContextLostRef.current();
+    };
+
     renderer.domElement.style.cursor = 'grab';
     renderer.domElement.addEventListener('pointermove', handlePointerMove);
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
     renderer.domElement.addEventListener('pointerup', handlePointerUp);
     renderer.domElement.addEventListener('wheel', handleWheel, { passive: true });
+    renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
 
     // Responsive ResizeObserver
     const ro = new ResizeObserver(() => {
@@ -815,6 +942,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
       renderer.domElement.removeEventListener('pointerup', handlePointerUp);
       renderer.domElement.removeEventListener('wheel', handleWheel);
+      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       controls.dispose();
       woodTex.map.dispose();
       woodTex.bumpMap.dispose();
@@ -1500,12 +1628,28 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps> = ({
     requestRenderRef.current();
   }, [dynamicSceneKey, staticLayoutKey, compact]);
 
+  const accessibleSummary = useMemo(() => {
+    const trainSummary = trains
+      .slice(0, 12)
+      .map((t) => {
+        const st = map.stations[t.stationId];
+        return `${t.numberLabel}호(${t.displayName}): 현재 ${st?.name ?? st?.code ?? t.stationId}, 점수 ${t.score}점`;
+      })
+      .join(', ');
+    return `분기점 철도 지도 (${map.preset}, 열차 ${trains.length}대, 공개 요청 ${publicPostings.length}건). ${trainSummary}`;
+  }, [map.preset, map.stations, trains, publicPostings.length]);
+
   return (
     <div
       ref={containerRef}
       className={`board-3d-stage ${compact ? 'is-compact' : ''}`}
       data-phase={phase}
+      role="region"
+      aria-label="분기점 3D 철도 보드"
     >
+      <div className="sr-only" aria-live="polite">
+        {accessibleSummary}
+      </div>
       {/* Hardware-Accelerated WebGL Three.js Canvas */}
       <div ref={canvasHostRef} className="board-3d-canvas-host" />
 

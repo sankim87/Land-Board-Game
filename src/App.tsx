@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   buildAppUrl,
   buildDisplayUrl,
@@ -15,6 +15,7 @@ import {
 } from '../platform/shell/safeStorage.js';
 import {
   detectTransportMode,
+  resetTransportModeCache,
   transportModeLabel,
   type TransportMode,
 } from '../platform/transport/backendMode.js';
@@ -60,8 +61,12 @@ export const App: React.FC = () => {
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [demoCtx, setDemoCtx] = useState<DemoSwitchContext | null>(null);
   const [transportMode, setTransportMode] = useState<TransportMode | null>(null);
+  const [retryingMode, setRetryingMode] = useState(false);
   const [joinTab, setJoinTab] = useState<'student' | 'display' | 'pair'>('student');
   const [showPinField, setShowPinField] = useState(false);
+  const [directStudentRoom, setDirectStudentRoom] = useState<string | null>(null);
+  const [allowLateJoin, setAllowLateJoin] = useState(false);
+  const directNameInputRef = useRef<HTMLInputElement | null>(null);
 
   const [joinCode, setJoinCode] = useState('');
   const [joinName, setJoinName] = useState('');
@@ -70,6 +75,17 @@ export const App: React.FC = () => {
   const [displayCode, setDisplayCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const retryTransportDetect = async () => {
+    setRetryingMode(true);
+    try {
+      resetTransportModeCache();
+      const mode = await detectTransportMode();
+      setTransportMode(mode);
+    } finally {
+      setRetryingMode(false);
+    }
+  };
 
   // Detect active transport mode on startup (FIREBASE -> SERVER -> LOCAL)
   useEffect(() => {
@@ -81,6 +97,17 @@ export const App: React.FC = () => {
       alive = false;
     };
   }, []);
+
+  // U-3: Auto-focus student name input immediately when landing via QR / direct invite link
+  useEffect(() => {
+    if (active.kind === 'portal' && directStudentRoom) {
+      const id = window.setTimeout(() => {
+        directNameInputRef.current?.focus();
+      }, 60);
+      return () => window.clearTimeout(id);
+    }
+    return undefined;
+  }, [active.kind, directStudentRoom]);
 
   // Live room peek when student enters a 6-digit code
   useEffect(() => {
@@ -96,7 +123,7 @@ export const App: React.FC = () => {
     return () => {
       alive = false;
     };
-  }, [joinCode]);
+  }, [joinCode, transportMode]);
 
   // Read URL query params for direct game selection / QR scan / projector / teacher reload recovery
   useEffect(() => {
@@ -115,6 +142,7 @@ export const App: React.FC = () => {
     }
     if (v === 'student' && r) {
       setJoinCode(r);
+      setDirectStudentRoom(r);
       const saved = loadStudentSession();
       if (saved && saved.roomCode === r) {
         void reconnectRoom(saved.roomCode, saved.playerId, saved.pin, saved.playerName)
@@ -160,6 +188,7 @@ export const App: React.FC = () => {
       }
       setDemoCtx(null);
     }
+    setDirectStudentRoom(null);
     replaceBrowserUrl(getAppBaseUrl());
     setActive({ kind: 'portal' });
   };
@@ -240,7 +269,11 @@ export const App: React.FC = () => {
     setFormError(null);
     try {
       const code = joinCode.trim();
-      const data = await joinRoom(code, joinName, joinPin || undefined);
+      const shouldLateJoin =
+        allowLateJoin || (Boolean(roomPeek && roomPeek !== 'NOT_FOUND' && roomPeek.phase !== 'LOBBY') && !joinPin.trim());
+      const data = await joinRoom(code, joinName, joinPin || undefined, {
+        allowLateJoin: shouldLateJoin,
+      });
       if (!data.ok || !data.roomCode || !data.playerId || !data.pin) {
         setFormError(data.error ?? '입장에 실패했어요.');
         return;
@@ -275,7 +308,7 @@ export const App: React.FC = () => {
   const demoBar = demoCtx && active.kind !== 'portal' && active.kind !== 'color-atlas' && (
     <div
       className="demo-switcher-dock"
-      style={active.kind === 'display' ? { right: 18 } : { left: 18 }}
+      style={active.kind === 'display' ? { left: 26, bottom: 72 } : { left: 18 }}
     >
       <span
         style={{
@@ -346,7 +379,7 @@ export const App: React.FC = () => {
           onOpenTutorial={() => setTutorialOpen(true)}
           onExit={() => void exitToPortal({ clearHost: true })}
         />
-        <GuidedTutorial open={tutorialOpen} onClose={() => setTutorialOpen(false)} />
+        <GuidedTutorial open={tutorialOpen} context="teacher" onClose={() => setTutorialOpen(false)} />
         {demoBar}
       </>
     );
@@ -363,16 +396,200 @@ export const App: React.FC = () => {
           onOpenTutorial={() => setTutorialOpen(true)}
           onExit={() => void exitToPortal({ clearStudent: true })}
         />
-        <GuidedTutorial open={tutorialOpen} onClose={() => setTutorialOpen(false)} />
+        <GuidedTutorial open={tutorialOpen} context="student" onClose={() => setTutorialOpen(false)} />
         {demoBar}
       </>
     );
   }
 
   const savedHost = loadHostSession();
+  const isInProgressRoom = Boolean(roomPeek && roomPeek !== 'NOT_FOUND' && roomPeek.phase !== 'LOBBY');
+
+  // U-3: Dedicated focused Student Join screen when scanned via QR (?view=student&room=XXXXXX)
+  if (directStudentRoom) {
+    return (
+      <div className="lbg-stage">
+        {transportMode === 'LOCAL' && (
+          <div className="local-mode-banner" role="alert">
+            <span>⚠️ 선생님 화면과 연결되지 않았어요 · 한 기기 체험 모드</span>
+            <button
+              type="button"
+              className="btn btn-sm btn-dark"
+              disabled={retryingMode}
+              onClick={() => void retryTransportDetect()}
+            >
+              {retryingMode ? '확인 중...' : '다시 연결 시도'}
+            </button>
+          </div>
+        )}
+
+        <header className="atelier-topbar">
+          <div className="atelier-brand">
+            <img
+              src={`${import.meta.env.BASE_URL}assets/png/locomotive-icon.png`}
+              alt=""
+              className="atelier-brand-img"
+            />
+            <span className="atelier-brand-name">분기점 학생 입장</span>
+          </div>
+          <button className="btn btn-sm btn-ghost" onClick={() => setTutorialOpen(true)}>
+            <BookIcon size={16} /> 규칙 보기
+          </button>
+        </header>
+
+        <main className="portal-minimal" style={{ justifyContent: 'flex-start', paddingTop: 32 }}>
+          <div className="ticket-card" style={{ width: '100%', maxWidth: 440, padding: '26px 24px', display: 'grid', gap: 16 }}>
+            <div style={{ textAlign: 'center', display: 'grid', gap: 6 }}>
+              <span className="badge badge-green" style={{ justifySelf: 'center', fontSize: 14, padding: '5px 14px' }}>
+                교실 방 코드 #{joinCode}
+              </span>
+              <h1 style={{ margin: '4px 0 0', fontSize: 26, fontWeight: 900, letterSpacing: '-0.03em' }}>
+                이름을 입력하고 바로 입장해요
+              </h1>
+              {roomPeek === 'NOT_FOUND' && (
+                <div style={{ fontSize: 14, color: 'var(--accent-crimson)', fontWeight: 700 }}>
+                  해당 6자리 방을 찾을 수 없어요. 선생님께 코드를 다시 확인해 주세요.
+                </div>
+              )}
+              {roomPeek && roomPeek !== 'NOT_FOUND' && (
+                <div style={{ fontSize: 14, color: '#066E50', fontWeight: 700 }}>
+                  방 확인됨 · 현재 {roomPeek.participantsCount}/30명 ·{' '}
+                  {roomPeek.phase === 'LOBBY' ? '입장 대기 중' : '진행 중 (PIN 재입장 또는 지각 합류)'}
+                </div>
+              )}
+            </div>
+
+            <form onSubmit={handleStudentJoin} style={{ display: 'grid', gap: 12 }}>
+              <label style={{ display: 'grid', gap: 6, fontSize: 14, fontWeight: 800 }}>
+                <span>내 이름</span>
+                <input
+                  ref={directNameInputRef}
+                  className="input-field"
+                  style={{ fontSize: 16, minHeight: 48 }}
+                  placeholder="예: 민수"
+                  value={joinName}
+                  onChange={(e) => setJoinName(e.target.value)}
+                  maxLength={14}
+                  required
+                />
+              </label>
+
+              {showPinField || isInProgressRoom ? (
+                <label style={{ display: 'grid', gap: 6, fontSize: 14, fontWeight: 800 }}>
+                  <span>재입장 PIN 4자리 (끊긴 학생만 입력)</span>
+                  <input
+                    className={`input-field ${joinPin ? 'mono' : ''}`}
+                    inputMode="numeric"
+                    placeholder="예: 4821 (처음 입장이면 비워 두세요)"
+                    value={joinPin}
+                    onChange={(e) => setJoinPin(e.target.value)}
+                    maxLength={4}
+                  />
+                </label>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  style={{ justifySelf: 'start', padding: '4px 2px', minHeight: 30, fontSize: 14 }}
+                  onClick={() => setShowPinField(true)}
+                >
+                  끊긴 방 재입장 PIN 입력하기
+                </button>
+              )}
+
+              {isInProgressRoom && !joinPin.trim() && (
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    fontSize: 14,
+                    fontWeight: 700,
+                    color: 'var(--ink-secondary)',
+                    padding: '8px 10px',
+                    borderRadius: 10,
+                    background: 'var(--surface-ticket)',
+                    border: '1px solid var(--border-light)',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={allowLateJoin}
+                    onChange={(e) => setAllowLateJoin(e.target.checked)}
+                  />
+                  <span>진행 중인 방에 지각 합류 (빈 짝 합류 또는 관전)</span>
+                </label>
+              )}
+
+              {formError && (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 9,
+                    background: 'var(--accent-crimson-soft)',
+                    color: 'var(--accent-crimson-ink)',
+                    fontSize: 14,
+                    fontWeight: 700,
+                  }}
+                >
+                  {formError}
+                </div>
+              )}
+
+              <button type="submit" className="btn btn-lg btn-agree" disabled={busy}>
+                {busy ? '입장 중...' : '열차에 탑승하기'}
+                <ArrowRightIcon size={17} />
+              </button>
+            </form>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 6, borderTop: '1px dashed var(--border-light)' }}>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                style={{ fontSize: 13.5 }}
+                onClick={() => setTutorialOpen(true)}
+              >
+                <BookIcon size={15} /> 게임 규칙 배우기
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                style={{ fontSize: 13.5 }}
+                onClick={() => {
+                  setDirectStudentRoom(null);
+                  replaceBrowserUrl(getAppBaseUrl());
+                }}
+              >
+                전체 메뉴 보기
+              </button>
+            </div>
+          </div>
+        </main>
+
+        <GuidedTutorial open={tutorialOpen} context="student" onClose={() => setTutorialOpen(false)} />
+      </div>
+    );
+  }
 
   return (
     <div className="lbg-stage">
+      {/* B-7: Prominent LOCAL mode warning banner */}
+      {transportMode === 'LOCAL' && (
+        <div className="local-mode-banner" role="alert">
+          <span>
+            ⚠️ <strong>선생님 화면과 연결되지 않았어요</strong> · 현재 한 기기 체험 모드(LOCAL)로 동작 중입니다.
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm btn-dark"
+            disabled={retryingMode}
+            onClick={() => void retryTransportDetect()}
+          >
+            {retryingMode ? '확인 중...' : '다시 연결 시도'}
+          </button>
+        </div>
+      )}
+
       {/* Ultra-Minimal Editorial Header */}
       <header className="atelier-topbar">
         <div className="atelier-brand">
@@ -391,15 +608,15 @@ export const App: React.FC = () => {
                     ? 'badge-dark'
                     : 'badge-amber'
               }`}
-              style={{ fontSize: 11.5 }}
+              style={{ fontSize: 12 }}
             >
               {transportModeLabel(transportMode)}
             </span>
           )}
         </div>
 
-        <button className="btn btn-sm btn-ghost" onClick={() => setTutorialOpen(true)}>
-          <BookIcon size={16} /> 1분 규칙
+        <button className="btn btn-sm btn-agree" onClick={() => setTutorialOpen(true)}>
+          <BookIcon size={16} /> 튜토리얼 · 규칙 배우기
         </button>
       </header>
 
@@ -466,7 +683,7 @@ export const App: React.FC = () => {
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 gap: 8,
-                fontSize: 13,
+                fontSize: 13.5,
               }}
             >
               <span style={{ color: 'var(--ink-secondary)' }}>
@@ -550,14 +767,14 @@ export const App: React.FC = () => {
                 </div>
 
                 {roomPeek === 'NOT_FOUND' && (
-                  <div style={{ fontSize: 12.5, color: 'var(--accent-crimson)', fontWeight: 700 }}>
+                  <div style={{ fontSize: 13.5, color: 'var(--accent-crimson)', fontWeight: 700 }}>
                     해당 6자리 방을 찾을 수 없어요.
                   </div>
                 )}
                 {roomPeek && roomPeek !== 'NOT_FOUND' && (
-                  <div style={{ fontSize: 12.5, color: '#066E50', fontWeight: 700 }}>
+                  <div style={{ fontSize: 13.5, color: '#066E50', fontWeight: 700 }}>
                     방 확인됨 · 현재 {roomPeek.participantsCount}/30명 ·{' '}
-                    {roomPeek.phase === 'LOBBY' ? '입장 대기 중' : '진행 중 (PIN 재입장)'}
+                    {roomPeek.phase === 'LOBBY' ? '입장 대기 중' : '진행 중 (PIN 재입장 또는 지각 합류)'}
                   </div>
                 )}
 
@@ -572,26 +789,11 @@ export const App: React.FC = () => {
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost"
-                    style={{ justifySelf: 'start', padding: '2px 4px', minHeight: 24, fontSize: 12.5 }}
+                    style={{ justifySelf: 'start', padding: '2px 4px', minHeight: 28, fontSize: 13.5 }}
                     onClick={() => setShowPinField(true)}
                   >
                     끊긴 방 재입장 PIN 입력
                   </button>
-                )}
-
-                {formError && (
-                  <div
-                    style={{
-                      padding: '9px 12px',
-                      borderRadius: 9,
-                      background: 'var(--accent-crimson-soft)',
-                      color: 'var(--accent-crimson-ink)',
-                      fontSize: 13,
-                      fontWeight: 700,
-                    }}
-                  >
-                    {formError}
-                  </div>
                 )}
 
                 <button type="submit" className="btn btn-dark" disabled={busy}>
@@ -621,7 +823,7 @@ export const App: React.FC = () => {
 
             {joinTab === 'pair' && (
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                <span style={{ fontSize: 13.5, color: 'var(--ink-secondary)', fontWeight: 600 }}>
+                <span style={{ fontSize: 14, color: 'var(--ink-secondary)', fontWeight: 600 }}>
                   기관사↔역장 2인 1조 교대 모드로 8×8 대형 맵 체험
                 </span>
                 <button
@@ -632,6 +834,22 @@ export const App: React.FC = () => {
                 >
                   시작
                 </button>
+              </div>
+            )}
+
+            {formError && (
+              <div
+                role="alert"
+                style={{
+                  padding: '9px 12px',
+                  borderRadius: 9,
+                  background: 'var(--accent-crimson-soft)',
+                  color: 'var(--accent-crimson-ink)',
+                  fontSize: 13.5,
+                  fontWeight: 700,
+                }}
+              >
+                {formError}
               </div>
             )}
           </div>
@@ -659,11 +877,11 @@ export const App: React.FC = () => {
                 <strong style={{ fontSize: 18, fontWeight: 900, letterSpacing: '-0.025em', color: 'var(--ink-primary)' }}>
                   컬러 아틀라스 (Color Atlas)
                 </strong>
-                <span className="badge badge-amber" style={{ fontSize: 11.5 }}>
+                <span className="badge badge-amber" style={{ fontSize: 12 }}>
                   플레이 가능 · A2 v1.4
                 </span>
               </div>
-              <p style={{ margin: 0, fontSize: 13.5, color: 'var(--ink-secondary)', lineHeight: 1.5 }}>
+              <p style={{ margin: 0, fontSize: 14, color: 'var(--ink-secondary)', lineHeight: 1.5 }}>
                 육각 대륙 팀 영토전 · 포위 반전 · 랜드마크 노선 · 입체 보드 스튜디오 (교사/학생 화면 전환 지원)
               </p>
             </div>
@@ -680,7 +898,7 @@ export const App: React.FC = () => {
         </section>
       </main>
 
-      <GuidedTutorial open={tutorialOpen} onClose={() => setTutorialOpen(false)} />
+      <GuidedTutorial open={tutorialOpen} context="portal" onClose={() => setTutorialOpen(false)} />
     </div>
   );
 };

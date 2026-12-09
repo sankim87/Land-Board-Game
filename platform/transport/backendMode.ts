@@ -31,42 +31,64 @@ export function getCachedTransportMode(): TransportMode | null {
   return cachedMode;
 }
 
+export function resetTransportModeCache(): void {
+  cachedMode = null;
+  inflight = null;
+}
+
+async function probeHealthOnce(timeoutMs: number): Promise<boolean> {
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${CONFIGURED_BASE}/api/health`, {
+      signal: ctrl.signal,
+      cache: 'no-store',
+    });
+    if (res.ok) {
+      const data = (await res.json().catch(() => null)) as { ok?: boolean } | null;
+      if (data?.ok) return true;
+    }
+  } catch {
+    // timeout or unreachable
+  } finally {
+    window.clearTimeout(timer);
+  }
+  return false;
+}
+
 export async function detectTransportMode(): Promise<TransportMode> {
   if (cachedMode) return cachedMode;
   if (inflight) return inflight;
 
   inflight = (async () => {
-    if (isFirebaseConfigured()) {
-      cachedMode = 'FIREBASE';
-      return 'FIREBASE';
-    }
-
-    if (!CONFIGURED_BASE && typeof window !== 'undefined' && window.location.hostname.endsWith('github.io')) {
-      cachedMode = 'LOCAL';
-      return 'LOCAL';
-    }
-
     try {
-      const ctrl = new AbortController();
-      const timer = window.setTimeout(() => ctrl.abort(), 1400);
-      const res = await fetch(`${CONFIGURED_BASE}/api/health`, {
-        signal: ctrl.signal,
-        cache: 'no-store',
-      });
-      window.clearTimeout(timer);
-      if (res.ok) {
-        const data = (await res.json().catch(() => null)) as { ok?: boolean } | null;
-        if (data?.ok) {
+      if (isFirebaseConfigured()) {
+        cachedMode = 'FIREBASE';
+        return 'FIREBASE';
+      }
+
+      if (!CONFIGURED_BASE && typeof window !== 'undefined' && window.location.hostname.endsWith('github.io')) {
+        cachedMode = 'LOCAL';
+        return 'LOCAL';
+      }
+
+      // B-7: Allow up to 5000ms per attempt with 1 retry for congested school Wi-Fi
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const ok = await probeHealthOnce(5000);
+        if (ok) {
           cachedMode = 'SERVER';
           return 'SERVER';
         }
+        if (attempt === 0) {
+          await new Promise((resolve) => window.setTimeout(resolve, 400));
+        }
       }
-    } catch {
-      // 정적 호스팅 fallback
-    }
 
-    cachedMode = 'LOCAL';
-    return 'LOCAL';
+      cachedMode = 'LOCAL';
+      return 'LOCAL';
+    } finally {
+      inflight = null;
+    }
   })();
 
   return inflight;

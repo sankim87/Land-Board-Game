@@ -104,7 +104,7 @@ export async function fbPeekRoom(code: string) {
 export async function fbJoinRoom(
   code: string,
   name: string,
-  options?: { pin?: string; playerId?: string },
+  options?: { pin?: string; playerId?: string; allowLateJoin?: boolean },
 ) {
   const uid = await ensureUid();
   return fbJoinRoomWith(ensureApp().db, uid, code, name, options);

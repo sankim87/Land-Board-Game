@@ -29,6 +29,51 @@ interface ScenarioSummary {
   publicLeakViolations: number;
   negativeCreditViolations: number;
   r1TurnSavingDeliveryRatePct: number;
+  maxSeatWinRatePct: number;
+}
+
+function runEqualArchetypeFairness(
+  students: number,
+  games: number,
+  pairingMode: 'auto' | 'solo' | 'pair' = 'auto',
+): number {
+  const winsBySeat = new Map<string, number>();
+
+  for (let g = 0; g < games; g += 1) {
+    const rng = mulberry32(9000 * students + g + 31);
+    const engine = new JunctionEngine(`F${g}`, 'host');
+    engine.setPairingMode(pairingMode);
+    for (let i = 0; i < students; i += 1) {
+      engine.joinParticipant(`학생${i + 1}`, {
+        isBot: true,
+        botArchetype: 'negotiator',
+      });
+    }
+    engine.startGame({ practice: false, totalRounds: 5, rng });
+
+    for (let r = 1; r <= 5; r += 1) {
+      runBotActionsForPhase(engine, rng);
+      engine.advancePhase();
+      runBotActionsForPhase(engine, rng);
+      engine.advancePhase();
+      runBotActionsForPhase(engine, rng);
+      engine.advancePhase();
+      engine.advancePhase();
+    }
+
+    const trainsArr = Array.from(engine.trains.values());
+    const topScore = Math.max(...trainsArr.map((t) => t.score));
+    const winners = trainsArr.filter((t) => t.score === topScore);
+    for (const w of winners) {
+      winsBySeat.set(w.id, (winsBySeat.get(w.id) ?? 0) + 1 / winners.length);
+    }
+  }
+
+  let maxWins = 0;
+  for (const w of winsBySeat.values()) {
+    if (w > maxWins) maxWins = w;
+  }
+  return Number(((maxWins / Math.max(1, games)) * 100).toFixed(1));
 }
 
 function runScenario(
@@ -58,7 +103,7 @@ function runScenario(
     const engine = new JunctionEngine(`S${g}`, 'host');
     engine.setPairingMode(pairingMode);
     spawnBots(engine, students);
-    engine.startGame({ practice: false, totalRounds: 5 });
+    engine.startGame({ practice: false, totalRounds: 5, rng });
 
     for (const train of engine.trains.values()) {
       r1TotalCards += 1;
@@ -131,6 +176,8 @@ function runScenario(
     }
   }
 
+  const maxSeatWinRatePct = runEqualArchetypeFairness(students, 60, pairingMode);
+
   return {
     label,
     students,
@@ -148,6 +195,7 @@ function runScenario(
     publicLeakViolations,
     negativeCreditViolations,
     r1TurnSavingDeliveryRatePct: Number(((r1TurnSavingCards / Math.max(1, r1TotalCards)) * 100).toFixed(1)),
+    maxSeatWinRatePct,
   };
 }
 
@@ -159,3 +207,15 @@ const results = [
 ];
 
 console.log(JSON.stringify(results, null, 2));
+
+// Fairness & Turn-Saving Gate Assertions (Issue #7 Completion Criteria #2 & #3)
+for (const r of results) {
+  if (r.maxSeatWinRatePct > 25) {
+    console.error(`FAIRNESS VIOLATION in ${r.label}: maxSeatWinRatePct=${r.maxSeatWinRatePct}% > 25%`);
+    process.exitCode = 1;
+  }
+  if (r.students >= 12 && r.r1TurnSavingDeliveryRatePct < 80) {
+    console.error(`R1 TURN-SAVING VIOLATION in ${r.label}: r1TurnSavingDeliveryRatePct=${r.r1TurnSavingDeliveryRatePct}% < 80%`);
+    process.exitCode = 1;
+  }
+}

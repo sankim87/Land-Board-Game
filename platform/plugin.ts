@@ -42,6 +42,9 @@ export interface RoomParticipant {
   name: string;
   pin: string;
   connected: boolean;
+  disconnectedAt?: number | null;
+  kicked?: boolean;
+  isSpectator?: boolean;
   isBot?: boolean;
   botArchetype?: 'cooperative' | 'negotiator' | 'betrayer' | 'cartel' | 'quiet';
   joinedAt: number;
@@ -82,7 +85,7 @@ export const PLATFORM_GAME_MODES: GameModePluginMeta[] = [
     title: '분기점',
     subtitle: '통행권과 크레딧으로 노선을 여는 3D 철도 협상 보드게임',
     status: 'active',
-    minPlayers: 4,
+    minPlayers: 2,
     maxPlayers: 30,
     recommendedMinutes: 45,
     accentColor: '#066E50',

@@ -54,6 +54,38 @@ export const MAX_OFFER_PRICE = 3;
 export const MAX_ROUTE_STEPS = 3;
 export const INITIAL_CREDITS = 4;
 export const DEFAULT_TOTAL_ROUNDS = 5;
+export const MIN_TOTAL_ROUNDS = 1;
+export const MAX_TOTAL_ROUNDS = 10;
+export const MAX_TEACHER_CREDIT_DELTA = 10;
+export const MAX_TEACHER_SCORE_DELTA = 10;
+export const OFFLINE_TAKEOVER_GRACE_MS = 15_000;
+
+const VALID_PAIRING_MODES = new Set<PairingMode>(['auto', 'solo', 'pair']);
+const VALID_OFFER_TYPES = new Set<OfferType>(['paid_pass', 'mutual_swap', 'swap_with_diff']);
+const VALID_OFFER_DECISIONS = new Set(['accept', 'reject', 'withdraw', 'counter']);
+
+function generateUniqueCryptoPin(existingPins: Set<string>): string {
+  const buf = new Uint32Array(1);
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    globalThis.crypto.getRandomValues(buf);
+    const pin = String(1000 + (buf[0] % 9000));
+    if (!existingPins.has(pin)) return pin;
+  }
+  for (let n = 1000; n <= 9999; n += 1) {
+    const pin = String(n);
+    if (!existingPins.has(pin)) return pin;
+  }
+  return '1000';
+}
+
+function shuffleArray<T>(items: T[], rng: () => number): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
 
 function emptyDraft(): TrainDraft {
   return {
@@ -91,6 +123,7 @@ export interface JunctionEngineSnapshot {
   pairingMode: PairingMode;
   csvPackName: string;
   questions: CsvQuestion[];
+  questionReuseActive?: boolean;
   map: JunctionMapState;
   participants: Map<string, RoomParticipant>;
   trains: Map<string, AuthoritativeTrain>;
@@ -125,6 +158,7 @@ export class JunctionEngine {
   public pairingMode: PairingMode = 'auto';
   public csvPackName = '중학 과학 · 생태·대기·지구';
   public questions: CsvQuestion[] = [];
+  public questionReuseActive = false;
   public map: JunctionMapState;
 
   public participants = new Map<string, RoomParticipant>();
@@ -166,6 +200,14 @@ export class JunctionEngine {
     return `${prefix}_${this.idCounter}`;
   }
 
+  private existingPinsSet(): Set<string> {
+    const pins = new Set<string>();
+    for (const p of this.participants.values()) {
+      pins.add(p.pin);
+    }
+    return pins;
+  }
+
   private checkIdempotency(actionId?: string): boolean {
     if (!actionId) return false;
     if (this.processedActionIds.has(actionId)) return true;
@@ -182,44 +224,140 @@ export class JunctionEngine {
   // =========================================================================
 
   public setCsvQuestions(packName: string, questions: CsvQuestion[]): EngineActionResult {
-    if (questions.length < 3) {
+    if (!Array.isArray(questions) || questions.length < 3) {
       return { ok: false, error: '최소 3개 이상의 유효 문항이 필요해요.' };
     }
-    this.csvPackName = packName;
+    const cleanName = typeof packName === 'string' && packName.trim() ? packName.trim().slice(0, 60) : '교사 문제팩';
+    this.csvPackName = cleanName;
     this.questions = questions;
-    return { ok: true, notice: `${packName} (${questions.length}문항) 적용 완료` };
+    this.questionReuseActive = false;
+    return {
+      ok: true,
+      notice:
+        questions.length < 30
+          ? `${cleanName} (${questions.length}문항) 적용 완료 · 페어 5라운드 권장 최소 문항은 30문항이에요`
+          : `${cleanName} (${questions.length}문항) 적용 완료`,
+    };
   }
 
   public setPairingMode(mode: PairingMode): EngineActionResult {
     if (this.phase !== 'LOBBY') {
       return { ok: false, error: '로비에서만 열차 편성 모드를 바꿀 수 있어요.' };
     }
+    if (!VALID_PAIRING_MODES.has(mode)) {
+      return { ok: false, error: '올바른 열차 편성 모드가 아니에요.' };
+    }
     this.pairingMode = mode;
     return { ok: true };
   }
 
+  public swapParticipants(playerIdA: string, playerIdB: string): EngineActionResult {
+    if (this.phase !== 'LOBBY') {
+      return { ok: false, error: '로비에서만 짝 순서를 바꿀 수 있어요.' };
+    }
+    if (playerIdA === playerIdB || !this.participants.has(playerIdA) || !this.participants.has(playerIdB)) {
+      return { ok: false, error: '순서를 바꿀 두 참가자를 찾을 수 없어요.' };
+    }
+    const entries = Array.from(this.participants.entries());
+    const idxA = entries.findIndex(([id]) => id === playerIdA);
+    const idxB = entries.findIndex(([id]) => id === playerIdB);
+    if (idxA < 0 || idxB < 0) return { ok: false, error: '참가자를 찾을 수 없어요.' };
+    [entries[idxA], entries[idxB]] = [entries[idxB], entries[idxA]];
+    this.participants = new Map(entries);
+    return { ok: true, notice: '참가자 짝 순서를 변경했어요.' };
+  }
+
   public joinParticipant(
     name: string,
-    options?: { isBot?: boolean; botArchetype?: RoomParticipant['botArchetype']; pin?: string },
+    options?: {
+      isBot?: boolean;
+      botArchetype?: RoomParticipant['botArchetype'];
+      pin?: string;
+      allowLateJoin?: boolean;
+    },
   ): { ok: boolean; participant?: RoomParticipant; error?: string } {
+    if (typeof name !== 'string') {
+      return { ok: false, error: '이름을 입력해 주세요.' };
+    }
     const trimmed = name.trim().slice(0, 14);
     if (!trimmed) return { ok: false, error: '이름을 입력해 주세요.' };
 
     // Reconnect by matching name + PIN if already in room
     if (options?.pin) {
+      const cleanPin = String(options.pin).trim();
       for (const p of this.participants.values()) {
-        if (p.name === trimmed && p.pin === options.pin) {
+        if (p.name === trimmed && p.pin === cleanPin) {
+          if (p.kicked) {
+            return { ok: false, error: '퇴장 처리된 참가자예요. 교사 콘솔에서 재입장을 허용해 주세요.' };
+          }
           p.connected = true;
+          p.disconnectedAt = null;
           return { ok: true, participant: p };
         }
       }
+      if (this.phase !== 'LOBBY') {
+        return { ok: false, error: '이름 또는 4자리 PIN이 일치하지 않아요.' };
+      }
     }
 
-    if (this.phase !== 'LOBBY') {
-      return { ok: false, error: '이미 게임이 시작되었어요. 기존 이름과 4자리 PIN으로 재접속해 주세요.' };
-    }
     if (this.participants.size >= 30) {
       return { ok: false, error: '최대 30명까지 입장할 수 있어요.' };
+    }
+
+    // Mid-game latecomer handling (R-7 #5): join an odd 1-person pair train or enter as spectator
+    if (this.phase !== 'LOBBY') {
+      if (!options?.allowLateJoin) {
+        return { ok: false, error: '이미 게임이 시작되었어요. 기존 이름과 4자리 PIN으로 재접속해 주세요.' };
+      }
+      let finalName = trimmed;
+      let suffix = 2;
+      const existingNames = new Set(Array.from(this.participants.values()).map((p) => p.name));
+      while (existingNames.has(finalName)) {
+        finalName = `${trimmed}${suffix}`;
+        suffix += 1;
+      }
+      const pin = generateUniqueCryptoPin(this.existingPinsSet());
+      const usePairs =
+        this.pairingMode === 'pair' ||
+        (this.pairingMode === 'auto' && this.participants.size >= 15);
+      const soloTrainInPair = usePairs
+        ? Array.from(this.trains.values()).find((t) => t.memberPlayerIds.length === 1)
+        : undefined;
+
+      const participant: RoomParticipant = {
+        id: this.nextId('p'),
+        name: finalName,
+        pin,
+        connected: true,
+        disconnectedAt: null,
+        kicked: false,
+        isSpectator: !soloTrainInPair,
+        isBot: false,
+        joinedAt: Date.now(),
+      };
+      this.participants.set(participant.id, participant);
+
+      if (soloTrainInPair) {
+        soloTrainInPair.memberPlayerIds.push(participant.id);
+        const firstMember = this.participants.get(soloTrainInPair.memberPlayerIds[0]);
+        soloTrainInPair.displayName = `${firstMember?.name ?? ''}·${participant.name}`;
+        soloTrainInPair.stationmasterPlayerId = participant.id;
+        this.playerToTrainId.set(participant.id, soloTrainInPair.id);
+        if (this.phase === 'QUIZ') {
+          const station = this.map.stations[soloTrainInPair.stationId];
+          const partnerIds = new Set(
+            (soloTrainInPair.quiz.questionsByPlayerId[soloTrainInPair.memberPlayerIds[0]] ?? []).map((q) => q.id),
+          );
+          soloTrainInPair.quiz.questionsByPlayerId[participant.id] = this.drawQuestionsForTrain(
+            soloTrainInPair.id,
+            station?.zoneCategory,
+            3,
+            partnerIds,
+          );
+          soloTrainInPair.quiz.attemptsByPlayerId[participant.id] = [];
+        }
+      }
+      return { ok: true, participant };
     }
 
     // Deduplicate display names cleanly
@@ -231,13 +369,17 @@ export class JunctionEngine {
       suffix += 1;
     }
 
-    const pin =
-      options?.pin ?? String(1000 + ((this.participants.size * 733 + Date.now()) % 9000));
+    const explicitPin =
+      options?.pin && /^\d{4}$/.test(options.pin.trim()) ? options.pin.trim() : undefined;
+    const pin = explicitPin ?? generateUniqueCryptoPin(this.existingPinsSet());
     const participant: RoomParticipant = {
       id: this.nextId('p'),
       name: finalName,
       pin,
       connected: true,
+      disconnectedAt: null,
+      kicked: false,
+      isSpectator: false,
       isBot: options?.isBot ?? false,
       botArchetype: options?.botArchetype,
       joinedAt: Date.now(),
@@ -246,22 +388,45 @@ export class JunctionEngine {
     return { ok: true, participant };
   }
 
-  public reconnectParticipant(
+  /**
+   * Read-only authentication check for HTTP /snapshot & /action endpoints (B-6 #1).
+   * Does NOT mutate `participant.connected` so HTTP polling never falsely marks a student online!
+   */
+  public verifyParticipant(
     playerId: string,
     pin: string,
   ): { ok: boolean; participant?: RoomParticipant; error?: string } {
+    if (typeof playerId !== 'string' || typeof pin !== 'string') {
+      return { ok: false, error: '세션 정보 또는 PIN이 일치하지 않아요.' };
+    }
     const p = this.participants.get(playerId);
     if (!p || p.pin !== pin) {
       return { ok: false, error: '세션 정보 또는 PIN이 일치하지 않아요.' };
     }
-    p.connected = true;
+    if (p.kicked) {
+      return { ok: false, error: '퇴장 처리된 참가자예요. 교사 콘솔에서 재입장을 허용해 주세요.' };
+    }
     return { ok: true, participant: p };
   }
 
-  public markDisconnected(playerId: string): void {
+  public reconnectParticipant(
+    playerId: string,
+    pin: string,
+  ): { ok: boolean; participant?: RoomParticipant; error?: string } {
+    const verified = this.verifyParticipant(playerId, pin);
+    if (!verified.ok || !verified.participant) return verified;
+    verified.participant.connected = true;
+    verified.participant.disconnectedAt = null;
+    return verified;
+  }
+
+  public markDisconnected(playerId: string, nowMs = Date.now()): void {
     const p = this.participants.get(playerId);
     if (p && !p.isBot) {
       p.connected = false;
+      if (!p.disconnectedAt) {
+        p.disconnectedAt = nowMs;
+      }
     }
   }
 
@@ -272,29 +437,76 @@ export class JunctionEngine {
       this.participants.delete(playerId);
       return { ok: true, notice: `${p.name} 학생이 퇴장 처리되었어요.` };
     }
-    // Mid-game kick marks disconnected and enables partner takeover if in a pair
+    // Mid-game kick blocks rejoin with old PIN (rotates PIN & sets kicked=true) and enables partner takeover
     p.connected = false;
+    p.disconnectedAt = Date.now();
+    p.kicked = true;
+    p.pin = generateUniqueCryptoPin(this.existingPinsSet());
     const tid = this.playerToTrainId.get(playerId);
     if (tid) {
       this.partnerTakeoverByTrain.set(tid, true);
     }
-    return { ok: true, notice: `${p.name} 연결 해제 (파트너 대리 입력 허용됨)` };
+    return { ok: true, notice: `${p.name} 퇴장 차단 완료 (기존 PIN 무효화 · 파트너 대리 입력 허용됨)` };
+  }
+
+  public unkickParticipant(playerId: string): EngineActionResult {
+    const p = this.participants.get(playerId);
+    if (!p) return { ok: false, error: '학생을 찾을 수 없어요.' };
+    p.kicked = false;
+    p.pin = generateUniqueCryptoPin(this.existingPinsSet());
+    return { ok: true, notice: `${p.name} 재입장 허용 및 새 PIN 발급 완료` };
+  }
+
+  public resetParticipantPin(playerId: string): EngineActionResult {
+    const p = this.participants.get(playerId);
+    if (!p) return { ok: false, error: '학생을 찾을 수 없어요.' };
+    p.pin = generateUniqueCryptoPin(this.existingPinsSet());
+    return { ok: true, notice: `${p.name} 새 PIN이 발급되었어요.` };
   }
 
   /**
    * Starts either Practice Round (resets cleanly afterwards) or Main Game (5 rounds).
    */
-  public startGame(options?: { practice?: boolean; totalRounds?: number }): EngineActionResult {
-    const participantList = Array.from(this.participants.values());
+  public startGame(options?: {
+    practice?: boolean;
+    totalRounds?: number;
+    force?: boolean;
+    rng?: () => number;
+  }): EngineActionResult {
+    if (this.phase !== 'LOBBY' && this.phase !== 'DEBRIEF' && !options?.force) {
+      return { ok: false, error: '이미 게임이 진행 중이에요. 먼저 로비로 이동한 뒤 다시 시작해 주세요.' };
+    }
+    const participantList = Array.from(this.participants.values()).filter((p) => !p.isSpectator);
     if (participantList.length < 2) {
       return { ok: false, error: '최소 2명 이상의 참가자(또는 봇)가 필요해요.' };
     }
 
-    this.isPractice = options?.practice ?? false;
-    this.totalRounds = this.isPractice ? 1 : (options?.totalRounds ?? DEFAULT_TOTAL_ROUNDS);
+    const practice = Boolean(options?.practice);
+    let requestedRounds = DEFAULT_TOTAL_ROUNDS;
+    if (!practice && options?.totalRounds !== undefined) {
+      if (
+        typeof options.totalRounds !== 'number' ||
+        !Number.isFinite(options.totalRounds) ||
+        !Number.isInteger(options.totalRounds) ||
+        options.totalRounds < MIN_TOTAL_ROUNDS ||
+        options.totalRounds > MAX_TOTAL_ROUNDS
+      ) {
+        return {
+          ok: false,
+          error: `라운드 수는 ${MIN_TOTAL_ROUNDS}~${MAX_TOTAL_ROUNDS} 사이의 정수여야 해요.`,
+        };
+      }
+      requestedRounds = options.totalRounds;
+    }
+
+    const rng = options?.rng ?? Math.random;
+
+    this.isPractice = practice;
+    this.totalRounds = this.isPractice ? 1 : requestedRounds;
     this.round = 0;
     this.lastResolution = null;
     this.lastResolvedRoundKey = null;
+    this.questionReuseActive = false;
     this.offers.clear();
     this.publicPostings.clear();
     this.trains.clear();
@@ -322,8 +534,10 @@ export class JunctionEngine {
     const preset = selectMapPreset(groups.length, this.pairingMode === 'solo');
     this.map = createJunctionMap(preset);
 
+    // R-1: Train slots, starter rails, starting stations, and initial priority order are randomized
+    // so join order never determines who wins!
     const trainIds = groups.map((_, i) => `t_${i + 1}`);
-    const assignments = assignStarterPositionsAndRails(this.map, trainIds);
+    const assignments = assignStarterPositionsAndRails(this.map, trainIds, rng);
 
     groups.forEach((members, idx) => {
       const id = trainIds[idx];
@@ -340,6 +554,9 @@ export class JunctionEngine {
         id,
         startInfo.startStationId,
         1,
+        new Set(),
+        null,
+        rng,
       );
       const secondDelivery = generateValidatedDeliveryCard(
         this.map,
@@ -347,6 +564,8 @@ export class JunctionEngine {
         firstDelivery.destinationStationId,
         2,
         new Set([startInfo.startStationId]),
+        null,
+        rng,
       );
 
       const train: AuthoritativeTrain = {
@@ -373,6 +592,7 @@ export class JunctionEngine {
         passContributionsCount: 0,
         teacherScoreAdjustment: 0,
         lastRoundUsedPassOwnerIds: [],
+        recentPassPartnerHistory: [],
         draft: emptyDraft(),
         quiz: {
           questionsByPlayerId: {},
@@ -388,7 +608,7 @@ export class JunctionEngine {
       members.forEach((m) => this.playerToTrainId.set(m.id, id));
     });
 
-    this.priorityOrder = [...trainIds];
+    this.priorityOrder = shuffleArray(trainIds, rng);
     this.startNextRound();
     return {
       ok: true,
@@ -406,10 +626,16 @@ export class JunctionEngine {
     this.phaseDurationSec = 0;
     this.timerEndsAt = null;
     this.paused = false;
+    this.questionReuseActive = false;
     this.offers.clear();
     this.publicPostings.clear();
     this.lastResolution = null;
     this.lastResolvedRoundKey = null;
+    // Reset spectators & kicked flags on return to lobby so class can start fresh cleanly
+    for (const p of this.participants.values()) {
+      p.isSpectator = false;
+      p.kicked = false;
+    }
   }
 
   // =========================================================================
@@ -453,13 +679,18 @@ export class JunctionEngine {
       };
 
       // Assign up to 3 progressive-difficulty zone-aware questions per student
+      // R-3: Exclude questions already assigned to the partner in the SAME round first!
       const station = this.map.stations[train.stationId];
+      const roundAssignedForTrain = new Set<string>();
       for (const pid of train.memberPlayerIds) {
-        train.quiz.questionsByPlayerId[pid] = this.drawQuestionsForTrain(
+        const drawn = this.drawQuestionsForTrain(
           train.id,
           station?.zoneCategory,
           3,
+          roundAssignedForTrain,
         );
+        drawn.forEach((q) => roundAssignedForTrain.add(q.id));
+        train.quiz.questionsByPlayerId[pid] = drawn;
         train.quiz.attemptsByPlayerId[pid] = [];
       }
     }
@@ -471,10 +702,32 @@ export class JunctionEngine {
     trainId: string,
     zoneCategory: string | undefined,
     count: number,
+    sameRoundExcludeIds: Set<string> = new Set(),
   ): CsvQuestion[] {
     const used = this.usedQuestionIdsByTrain.get(trainId) ?? new Set<string>();
-    const available = this.questions.filter((q) => !used.has(q.id));
-    const pool = available.length >= count ? available : [...this.questions];
+    const freshExcludingPartner = this.questions.filter(
+      (q) => !used.has(q.id) && !sameRoundExcludeIds.has(q.id),
+    );
+    const anyExcludingPartner = this.questions.filter((q) => !sameRoundExcludeIds.has(q.id));
+
+    let pool: CsvQuestion[];
+    if (freshExcludingPartner.length >= count) {
+      pool = freshExcludingPartner;
+    } else if (anyExcludingPartner.length >= count) {
+      // Reuse older questions before ever colliding with partner in the same round
+      this.questionReuseActive = true;
+      pool = [
+        ...freshExcludingPartner,
+        ...anyExcludingPartner.filter((q) => !freshExcludingPartner.includes(q)),
+      ];
+    } else {
+      this.questionReuseActive = true;
+      pool = [
+        ...freshExcludingPartner,
+        ...anyExcludingPartner.filter((q) => !freshExcludingPartner.includes(q)),
+        ...this.questions.filter((q) => sameRoundExcludeIds.has(q.id)),
+      ];
+    }
 
     const zoneMatches = zoneCategory
       ? pool.filter((q) => q.category && q.category.trim() === zoneCategory.trim())
@@ -488,12 +741,18 @@ export class JunctionEngine {
       hard: 2,
     };
 
-    // Pick 1 easy, 1 medium, 1 hard if possible, keeping zone matches first
+    // Pick 1 easy, 1 medium, 1 hard if possible, keeping zone matches and non-excluded questions first
     const picked: CsvQuestion[] = [];
     const tiers: CsvQuestion['difficulty'][] = ['easy', 'medium', 'hard'];
     for (const tier of tiers) {
-      const candidate = combined.find((q) => q.difficulty === tier && !picked.includes(q));
+      const candidate = combined.find(
+        (q) => q.difficulty === tier && !picked.includes(q) && !sameRoundExcludeIds.has(q.id),
+      );
       if (candidate) picked.push(candidate);
+    }
+    for (const q of combined) {
+      if (picked.length >= count) break;
+      if (!picked.includes(q) && !sameRoundExcludeIds.has(q.id)) picked.push(q);
     }
     for (const q of combined) {
       if (picked.length >= count) break;
@@ -602,14 +861,21 @@ export class JunctionEngine {
     if (this.phase === 'LOBBY' || this.phase === 'DEBRIEF') {
       return { ok: false, error: '진행 중인 타이머가 없어요.' };
     }
-    this.timerRemainingSec = Math.max(5, Math.min(600, this.timerRemainingSec + deltaSec));
+    if (typeof deltaSec !== 'number' || !Number.isFinite(deltaSec)) {
+      return { ok: false, error: '올바른 시간 조정 값이 아니에요.' };
+    }
+    const clampedDelta = Math.max(-300, Math.min(300, Math.trunc(deltaSec)));
+    this.timerRemainingSec = Math.max(5, Math.min(600, this.timerRemainingSec + clampedDelta));
     if (this.timerRemainingSec > this.phaseDurationSec) {
       this.phaseDurationSec = this.timerRemainingSec;
     }
     this.timerEndsAt = this.paused ? null : Date.now() + this.timerRemainingSec * 1000;
     return {
       ok: true,
-      notice: deltaSec > 0 ? `시간 ${deltaSec}초 연장` : `시간 ${Math.abs(deltaSec)}초 단축`,
+      notice:
+        clampedDelta > 0
+          ? `시간 ${clampedDelta}초 연장`
+          : `시간 ${Math.abs(clampedDelta)}초 단축`,
     };
   }
 
@@ -635,7 +901,7 @@ export class JunctionEngine {
 
   /**
    * Teacher manual intervention: grant/deduct credits or apply score bonus/penalty safely.
-   * Never creates negative available cash or corrupts active escrows!
+   * Never creates NaN, negative available cash, or corrupts active escrows!
    */
   public applyTeacherAdjustment(
     trainId: string,
@@ -645,17 +911,31 @@ export class JunctionEngine {
   ): EngineActionResult {
     const train = this.trains.get(trainId);
     if (!train) return { ok: false, error: '열차를 찾을 수 없어요.' };
+    if (
+      typeof creditDelta !== 'number' ||
+      !Number.isFinite(creditDelta) ||
+      typeof scoreDelta !== 'number' ||
+      !Number.isFinite(scoreDelta)
+    ) {
+      return { ok: false, error: '조정 값은 유효한 숫자여야 해요.' };
+    }
 
     const reserved = this.getReservedCredits(trainId);
     const available = Math.max(0, train.credits - reserved);
 
-    // Clamp negative credit deductions to available (unreserved) credits so escrows stay conserved
-    let actualCreditDelta = Math.trunc(creditDelta);
+    // Clamp single adjustment to ±10C, ±10pts (B-2) and protect active escrows
+    let actualCreditDelta = Math.max(
+      -MAX_TEACHER_CREDIT_DELTA,
+      Math.min(MAX_TEACHER_CREDIT_DELTA, Math.trunc(creditDelta)),
+    );
     if (actualCreditDelta < 0 && Math.abs(actualCreditDelta) > available) {
       actualCreditDelta = -available;
     }
 
-    const actualScoreDelta = Math.trunc(scoreDelta);
+    const actualScoreDelta = Math.max(
+      -MAX_TEACHER_SCORE_DELTA,
+      Math.min(MAX_TEACHER_SCORE_DELTA, Math.trunc(scoreDelta)),
+    );
     train.credits += actualCreditDelta;
     train.score = Math.max(0, train.score + actualScoreDelta);
     train.teacherScoreAdjustment += actualScoreDelta;
@@ -666,7 +946,9 @@ export class JunctionEngine {
       score: prev.score + actualScoreDelta,
     });
 
-    const cleanReason = reason.trim() || (actualScoreDelta < 0 ? '교사 벌점/조정' : '교사 보너스 부여');
+    const cleanReason =
+      (typeof reason === 'string' ? reason.trim().slice(0, 80) : '') ||
+      (actualScoreDelta < 0 ? '교사 벌점/조정' : '교사 보너스 부여');
     this.adjustmentLogs.unshift({
       id: this.nextId('adj'),
       timestamp: Date.now(),
@@ -720,6 +1002,9 @@ export class JunctionEngine {
   ): EngineActionResult & { correct?: boolean; explanation?: string; correctAnswer?: string } {
     if (this.checkIdempotency(actionId)) return { ok: true, duplicate: true };
     if (this.phase !== 'QUIZ') return { ok: false, error: '퀴즈 시간이 아니에요.' };
+    if (typeof questionId !== 'string' || typeof submitted !== 'string') {
+      return { ok: false, error: '올바른 답안 형식이 아니에요.' };
+    }
 
     const trainId = this.playerToTrainId.get(playerId);
     if (!trainId) return { ok: false, error: '배정된 열차가 없어요.' };
@@ -734,10 +1019,11 @@ export class JunctionEngine {
       return { ok: false, error: '이미 제출한 문항이에요.' };
     }
 
-    const correct = gradeAnswer(q, submitted);
+    const cleanSubmitted = submitted.slice(0, 120);
+    const correct = gradeAnswer(q, cleanSubmitted);
     attempts.push({
       questionId: q.id,
-      submitted,
+      submitted: cleanSubmitted,
       correct,
       correctAnswer: q.answer,
       explanation: q.explanation,
@@ -763,6 +1049,7 @@ export class JunctionEngine {
     choice: 'preview' | 'credit' | 'both' | 'two_credits',
   ): EngineActionResult {
     if (this.phase !== 'QUIZ') return { ok: false, error: '퀴즈 단계에서만 보상을 선택할 수 있어요.' };
+    if (typeof choice !== 'string') return { ok: false, error: '올바른 보상 선택이 아니에요.' };
     const trainId = this.playerToTrainId.get(playerId);
     if (!trainId) return { ok: false, error: '열차를 찾을 수 없어요.' };
     const train = this.trains.get(trainId)!;
@@ -804,7 +1091,12 @@ export class JunctionEngine {
           train.credits += 1;
         }
         if (tier === 3) {
-          train.hasPriorityBoost = true;
+          // R-7 #1: If train already holds a priority boost token, convert the duplicate reward into +1C!
+          if (train.hasPriorityBoost) {
+            train.credits += 1;
+          } else {
+            train.hasPriorityBoost = true;
+          }
         }
       }
     }
@@ -814,12 +1106,16 @@ export class JunctionEngine {
   // ROLE PERMISSIONS & ESCROW HELPERS
   // =========================================================================
 
-  public getPlayerRole(playerId: string): {
+  public getPlayerRole(
+    playerId: string,
+    nowMs = Date.now(),
+  ): {
     role: TrainRole;
     canEditRouteAndBuild: boolean;
     canEditOffersAndPass: boolean;
     partnerConnected: boolean;
     takeoverAllowed: boolean;
+    partnerTakeoverCountdownSec: number | null;
   } {
     const trainId = this.playerToTrainId.get(playerId);
     if (!trainId) {
@@ -829,6 +1125,7 @@ export class JunctionEngine {
         canEditOffersAndPass: false,
         partnerConnected: true,
         takeoverAllowed: false,
+        partnerTakeoverCountdownSec: null,
       };
     }
     const train = this.trains.get(trainId)!;
@@ -839,15 +1136,34 @@ export class JunctionEngine {
         canEditOffersAndPass: true,
         partnerConnected: true,
         takeoverAllowed: false,
+        partnerTakeoverCountdownSec: null,
       };
     }
 
     const partnerId = train.memberPlayerIds.find((id) => id !== playerId);
     const partner = partnerId ? this.participants.get(partnerId) : undefined;
     const partnerConnected = partner ? partner.connected : false;
-    const takeoverAllowed =
-      (this.partnerTakeoverByTrain.get(trainId) ?? false) || !partnerConnected;
+    const manualTakeover = this.partnerTakeoverByTrain.get(trainId) ?? false;
 
+    // U-7: Require 15s continuous disconnect before enabling automatic partner takeover
+    let offlineTakeoverReady = false;
+    let countdownSec: number | null = null;
+    if (!partnerConnected) {
+      if (!partner || partner.kicked) {
+        offlineTakeoverReady = true;
+      } else if (typeof partner.disconnectedAt === 'number') {
+        const elapsed = Math.max(0, nowMs - partner.disconnectedAt);
+        if (elapsed >= OFFLINE_TAKEOVER_GRACE_MS) {
+          offlineTakeoverReady = true;
+        } else {
+          countdownSec = Math.ceil((OFFLINE_TAKEOVER_GRACE_MS - elapsed) / 1000);
+        }
+      } else {
+        offlineTakeoverReady = true;
+      }
+    }
+
+    const takeoverAllowed = manualTakeover || offlineTakeoverReady;
     const isDriver = train.driverPlayerId === playerId;
     return {
       role: isDriver ? 'driver' : 'stationmaster',
@@ -855,6 +1171,7 @@ export class JunctionEngine {
       canEditOffersAndPass: !isDriver || takeoverAllowed,
       partnerConnected,
       takeoverAllowed,
+      partnerTakeoverCountdownSec: manualTakeover ? null : countdownSec,
     };
   }
 
@@ -913,12 +1230,19 @@ export class JunctionEngine {
     if (this.phase !== 'NEGOTIATE') {
       return { ok: false, error: '협상 단계에서만 공개 요청을 올릴 수 있어요.' };
     }
+    if (intent !== 'buy' && intent !== 'sell') {
+      return { ok: false, error: '올바른 공개 요청 유형이 아니에요.' };
+    }
+    if (typeof price !== 'number' || !Number.isFinite(price)) {
+      return { ok: false, error: '가격은 유효한 숫자여야 해요.' };
+    }
     const perm = this.getPlayerRole(playerId);
     if (!perm.canEditOffersAndPass) {
       return { ok: false, error: '이번 라운드는 역장(협상 담당)이 공개 요청을 올릴 수 있어요.' };
     }
-    const trainId = this.playerToTrainId.get(playerId)!;
-    const edge = this.map.edges[edgeId];
+    const trainId = this.playerToTrainId.get(playerId);
+    if (!trainId) return { ok: false, error: '배정된 열차가 없어요.' };
+    const edge = typeof edgeId === 'string' ? this.map.edges[edgeId] : undefined;
     if (!edge || edge.kind !== 'private' || !edge.ownerTrainId) {
       return { ok: false, error: '개인 선로(통행표 필요 구간)에만 공개 요청을 걸 수 있어요.' };
     }
@@ -982,8 +1306,9 @@ export class JunctionEngine {
     if (!perm.canEditOffersAndPass) {
       return { ok: false, error: '이번 라운드는 역장(협상 담당)이 조건에 동의할 수 있어요.' };
     }
-    const myTrainId = this.playerToTrainId.get(playerId)!;
-    const posting = this.publicPostings.get(postingId);
+    const myTrainId = this.playerToTrainId.get(playerId);
+    if (!myTrainId) return { ok: false, error: '배정된 열차가 없어요.' };
+    const posting = typeof postingId === 'string' ? this.publicPostings.get(postingId) : undefined;
     if (!posting || posting.round !== this.round) {
       return { ok: false, error: '해당 공개 요청을 찾을 수 없어요.' };
     }
@@ -1068,13 +1393,27 @@ export class JunctionEngine {
     if (this.phase !== 'NEGOTIATE' && this.phase !== 'FINALIZE') {
       return { ok: false, error: '지금은 개별 제안을 보낼 수 없어요.' };
     }
+    if (!payload || typeof payload !== 'object') {
+      return { ok: false, error: '제안 형식이 올바르지 않아요.' };
+    }
+    if (!VALID_OFFER_TYPES.has(payload.type)) {
+      return { ok: false, error: '올바른 거래 유형이 아니에요.' };
+    }
+    if (payload.type !== 'mutual_swap' && (typeof payload.price !== 'number' || !Number.isFinite(payload.price))) {
+      return { ok: false, error: '가격은 유효한 숫자여야 해요.' };
+    }
     const perm = this.getPlayerRole(playerId);
     if (!perm.canEditOffersAndPass) {
       return { ok: false, error: '이번 라운드는 역장(협상 담당)이 개별 제안을 보낼 수 있어요.' };
     }
 
-    const myTrainId = this.playerToTrainId.get(playerId)!;
-    if (payload.targetTrainId === myTrainId || !this.trains.has(payload.targetTrainId)) {
+    const myTrainId = this.playerToTrainId.get(playerId);
+    if (!myTrainId) return { ok: false, error: '배정된 열차가 없어요.' };
+    if (
+      typeof payload.targetTrainId !== 'string' ||
+      payload.targetTrainId === myTrainId ||
+      !this.trains.has(payload.targetTrainId)
+    ) {
       return { ok: false, error: '올바른 거래 상대를 선택해 주세요.' };
     }
 
@@ -1088,8 +1427,9 @@ export class JunctionEngine {
         ? 0
         : Math.max(0, Math.min(MAX_OFFER_PRICE, Math.trunc(payload.price)));
 
-    const sellerTrainId = payload.roleAsSeller ? myTrainId : payload.targetTrainId;
-    const buyerTrainId = payload.roleAsSeller ? payload.targetTrainId : myTrainId;
+    const roleAsSeller = Boolean(payload.roleAsSeller);
+    const sellerTrainId = roleAsSeller ? myTrainId : payload.targetTrainId;
+    const buyerTrainId = roleAsSeller ? payload.targetTrainId : myTrainId;
 
     // Validate proposer's own wallet if proposer is the buyer
     if (buyerTrainId === myTrainId && price > 0) {
@@ -1110,7 +1450,10 @@ export class JunctionEngine {
       sellerTrainId,
       buyerTrainId,
       price,
-      edgeHintId: payload.edgeHintId,
+      edgeHintId:
+        typeof payload.edgeHintId === 'string' && this.map.edges[payload.edgeHintId]
+          ? payload.edgeHintId
+          : undefined,
       status: 'pending',
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -1130,13 +1473,17 @@ export class JunctionEngine {
     if (this.phase !== 'NEGOTIATE' && this.phase !== 'FINALIZE') {
       return { ok: false, error: '거래 응답 가능 시간이 지났어요.' };
     }
+    if (typeof decision !== 'string' || !VALID_OFFER_DECISIONS.has(decision)) {
+      return { ok: false, error: '올바른 거래 응답 값이 아니에요.' };
+    }
     const perm = this.getPlayerRole(playerId);
     if (!perm.canEditOffersAndPass) {
       return { ok: false, error: '이번 라운드는 역장(협상 담당)이 응답할 수 있어요.' };
     }
 
-    const myTrainId = this.playerToTrainId.get(playerId)!;
-    const offer = this.offers.get(offerId);
+    const myTrainId = this.playerToTrainId.get(playerId);
+    if (!myTrainId) return { ok: false, error: '배정된 열차가 없어요.' };
+    const offer = typeof offerId === 'string' ? this.offers.get(offerId) : undefined;
     if (!offer || offer.round !== this.round) {
       return { ok: false, error: '제안을 찾을 수 없어요.' };
     }
@@ -1174,6 +1521,9 @@ export class JunctionEngine {
     }
 
     if (decision === 'counter') {
+      if (counterPrice !== undefined && (typeof counterPrice !== 'number' || !Number.isFinite(counterPrice))) {
+        return { ok: false, error: '역제안 가격은 유효한 숫자여야 해요.' };
+      }
       const nextPrice = Math.max(0, Math.min(MAX_OFFER_PRICE, Math.trunc(counterPrice ?? offer.price)));
       offer.status = 'countered';
       offer.updatedAt = Date.now();
@@ -1195,7 +1545,10 @@ export class JunctionEngine {
       return { ok: true, notice: `${nextPrice}C로 가격 역제안을 보냈어요!` };
     }
 
-    // decision === 'accept'
+    // Explicit decision === 'accept' check (B-2)
+    if (decision !== 'accept') {
+      return { ok: false, error: '올바른 거래 응답 값이 아니에요.' };
+    }
     if (offer.price > 0) {
       if (this.getActivePaidEscrowCount(offer.buyerTrainId) >= MAX_ACTIVE_PAID_ESCROWS) {
         return { ok: false, error: `구매자의 동시 유상 예약 한도(${MAX_ACTIVE_PAID_ESCROWS}건)를 초과했어요.` };
@@ -1225,30 +1578,47 @@ export class JunctionEngine {
     if (this.phase !== 'NEGOTIATE' && this.phase !== 'FINALIZE') {
       return { ok: false, error: '지금은 선로 건설/정비를 바꿀 수 없어요.' };
     }
+    if (!choice || typeof choice !== 'object') {
+      return { ok: false, error: '선로 건설/정비 선택 형식이 올바르지 않아요.' };
+    }
+    if (choice.kind !== 'none' && choice.kind !== 'maintenance' && choice.kind !== 'build') {
+      return { ok: false, error: '올바른 선로 행동 유형이 아니에요.' };
+    }
     const perm = this.getPlayerRole(playerId);
     if (!perm.canEditRouteAndBuild) {
       return { ok: false, error: '이번 라운드는 기관사(경로·건설 담당)가 선택할 수 있어요.' };
     }
-    const trainId = this.playerToTrainId.get(playerId)!;
+    const trainId = this.playerToTrainId.get(playerId);
+    if (!trainId) return { ok: false, error: '배정된 열차가 없어요.' };
     const train = this.trains.get(trainId)!;
 
+    let normalizedChoice: BuildChoice;
     if (choice.kind === 'build') {
+      if (typeof choice.edgeId !== 'string' || !choice.edgeId) {
+        return { ok: false, error: '건설할 선로 구간을 지정해 주세요.' };
+      }
       const buildable = getBuildableCandidateEdges(this.map, train.stationId, 3);
       if (!buildable.some((e) => e.id === choice.edgeId)) {
         return { ok: false, error: '현재 열차에서 3구간 이내의 건설 후보지만 예약할 수 있어요.' };
       }
-      if (choice.usePriorityBoost && !train.hasPriorityBoost) {
+      const useBoost = Boolean(choice.usePriorityBoost);
+      if (useBoost && !train.hasPriorityBoost) {
         return { ok: false, error: '건설 우선권 부스트 토큰이 없어요.' };
       }
+      normalizedChoice = { kind: 'build', edgeId: choice.edgeId, usePriorityBoost: useBoost };
+    } else if (choice.kind === 'maintenance') {
+      normalizedChoice = { kind: 'maintenance' };
+    } else {
+      normalizedChoice = { kind: 'none' };
     }
 
-    train.draft.buildChoice = choice;
+    train.draft.buildChoice = normalizedChoice;
     return {
       ok: true,
       notice:
-        choice.kind === 'maintenance'
+        normalizedChoice.kind === 'maintenance'
           ? '정비 (+1C) 선택 완료'
-          : choice.kind === 'build'
+          : normalizedChoice.kind === 'build'
             ? '선로 건설 예약 완료'
             : '선로 행동 보류',
     };
@@ -1264,11 +1634,15 @@ export class JunctionEngine {
     if (this.phase !== 'NEGOTIATE' && this.phase !== 'FINALIZE') {
       return { ok: false, error: '지금은 경로를 수정할 수 없어요.' };
     }
+    if (!Array.isArray(routeEdgeIds) || !routeEdgeIds.every((id) => typeof id === 'string')) {
+      return { ok: false, error: '올바른 경로 형식이 아니에요.' };
+    }
     const perm = this.getPlayerRole(playerId);
     if (!perm.canEditRouteAndBuild) {
       return { ok: false, error: '이번 라운드는 기관사(경로·건설 담당)가 경로를 확정할 수 있어요.' };
     }
-    const trainId = this.playerToTrainId.get(playerId)!;
+    const trainId = this.playerToTrainId.get(playerId);
+    if (!trainId) return { ok: false, error: '배정된 열차가 없어요.' };
     const train = this.trains.get(trainId)!;
 
     if (routeEdgeIds.length > MAX_ROUTE_STEPS) {
@@ -1286,7 +1660,7 @@ export class JunctionEngine {
     }
 
     train.draft.routeEdgeIds = [...routeEdgeIds];
-    train.draft.routeLocked = lock;
+    train.draft.routeLocked = Boolean(lock);
     return { ok: true, notice: lock ? '운행 경로를 확정했어요!' : '운행 경로를 업데이트했어요.' };
   }
 
@@ -1299,14 +1673,18 @@ export class JunctionEngine {
     if (this.phase !== 'NEGOTIATE' && this.phase !== 'FINALIZE') {
       return { ok: false, error: '지금은 통행표 선택을 바꿀 수 없어요.' };
     }
+    if (!payload || typeof payload !== 'object') {
+      return { ok: false, error: '통행표 선택 형식이 올바르지 않아요.' };
+    }
     const perm = this.getPlayerRole(playerId);
     if (!perm.canEditOffersAndPass) {
       return { ok: false, error: '이번 라운드는 역장(협상·통행표 담당)이 최종 통행표를 정할 수 있어요.' };
     }
-    const trainId = this.playerToTrainId.get(playerId)!;
+    const trainId = this.playerToTrainId.get(playerId);
+    if (!trainId) return { ok: false, error: '배정된 열차가 없어요.' };
     const train = this.trains.get(trainId)!;
 
-    if (payload.offerId) {
+    if (typeof payload.offerId === 'string' && payload.offerId) {
       const offer = this.offers.get(payload.offerId);
       if (!offer || offer.round !== this.round || offer.status !== 'agreed') {
         return { ok: false, error: '양쪽이 동의한 조건표만 최종 통행표로 고를 수 있어요.' };
@@ -1320,7 +1698,7 @@ export class JunctionEngine {
       }
       train.draft.selectedPassOfferId = offer.id;
       train.draft.selectedFreePassTrainId = null;
-    } else if (payload.freePassTrainId) {
+    } else if (typeof payload.freePassTrainId === 'string' && payload.freePassTrainId) {
       if (payload.freePassTrainId === trainId || !this.trains.has(payload.freePassTrainId)) {
         return { ok: false, error: '올바른 대상 열차를 골라 주세요.' };
       }
@@ -1332,7 +1710,7 @@ export class JunctionEngine {
     }
 
     if (payload.lock !== undefined) {
-      train.draft.passLocked = payload.lock;
+      train.draft.passLocked = Boolean(payload.lock);
     }
     return { ok: true, notice: '최종 통행표 선택이 저장되었어요.' };
   }
@@ -1341,7 +1719,7 @@ export class JunctionEngine {
     const trainId = this.playerToTrainId.get(playerId);
     if (!trainId) return { ok: false, error: '열차를 찾을 수 없어요.' };
     const train = this.trains.get(trainId)!;
-    train.draft.partnerNote = note.trim().slice(0, 60);
+    train.draft.partnerNote = typeof note === 'string' ? note.trim().slice(0, 60) : '';
     return { ok: true };
   }
 
@@ -1508,6 +1886,8 @@ export class JunctionEngine {
       string,
       { recipientTrainId: string; offer: PrivateOffer | null }
     >();
+    // R-6: Track swap_with_diff offers where BOTH sides atomically issued passes -> diff settles regardless of traversal!
+    const atomicSwapDiffOfferIds = new Set<string>();
 
     for (const train of this.trains.values()) {
       const offerId = train.draft.selectedPassOfferId;
@@ -1534,6 +1914,9 @@ export class JunctionEngine {
               recipientTrainId: otherId,
               offer,
             });
+            if (offer.type === 'swap_with_diff' && offer.price > 0) {
+              atomicSwapDiffOfferIds.add(offer.id);
+            }
           }
         }
       } else if (train.draft.selectedFreePassTrainId) {
@@ -1553,8 +1936,8 @@ export class JunctionEngine {
     const movements: TrainMovementPublic[] = [];
     // Tracks which owners' NON-FREE passes each traveler actually used this round
     const usedPassOwnersByTraveler = new Map<string, Set<string>>();
-    // Tracks which agreed offers were actually executed (buyer crossed seller's non-free private track)
-    const executedOfferIds = new Set<string>();
+    // Tracks which agreed offers were actually executed (buyer crossed seller's non-free private track OR atomic swap_with_diff issued both passes)
+    const executedOfferIds = new Set<string>(atomicSwapDiffOfferIds);
     const deliveredByTrain = new Map<string, boolean>();
     const stoppedReasonByTrain = new Map<string, string | undefined>();
 
@@ -1756,19 +2139,20 @@ export class JunctionEngine {
         buyer.credits -= transferAmt;
         seller.credits += transferAmt;
 
+        const isSwapDiff = offer.type === 'swap_with_diff';
         tollTransactionsByTrain.get(buyer.id)!.push({
           direction: 'paid',
           counterpartyTrainId: seller.id,
           counterpartyLabel: `${seller.numberLabel}호 (${seller.displayName})`,
           amount: transferAmt,
-          reason: `${edgeLabel} 통행료 지급`,
+          reason: isSwapDiff ? '맞교환 차액 지급 (양측 통행표 발급 완료)' : `${edgeLabel} 통행료 지급`,
         });
         tollTransactionsByTrain.get(seller.id)!.push({
           direction: 'received',
           counterpartyTrainId: buyer.id,
           counterpartyLabel: `${buyer.numberLabel}호 (${buyer.displayName})`,
           amount: transferAmt,
-          reason: `${edgeLabel} 통행료 수입`,
+          reason: isSwapDiff ? '맞교환 차액 수입 (양측 통행표 발급 완료)' : `${edgeLabel} 통행료 수입`,
         });
       } else {
         // Refund escrow (unused, betrayed, swap broken, or plaza made it free!)
@@ -1794,11 +2178,14 @@ export class JunctionEngine {
       }
     }
 
-    // B) Pass Contribution Scoring (+1pt max 1/round per owner; SKIP if consecutive same partner regardless of price!)
+    // B) Pass Contribution Scoring (+1pt max 1/round per owner;
+    //    R-5: SKIP if the unordered pair {owner, traveler} exchanged/used a pass in EITHER direction
+    //    within the recent 2 rounds — blocks both 2-player ping-pong AND 3-player reversing cartels!)
     const passContributionAwardedTrainIds: string[] = [];
     const passContributionPointsByOwner = new Map<string, number>();
     const passSkippedConsecutiveByOwner = new Map<string, boolean>();
 
+    const usedPairsThisRound = new Set<string>();
     for (const [ownerId, grant] of validPassByOwner.entries()) {
       const travelerId = grant.recipientTrainId;
       const travelerUsedOwners = usedPassOwnersByTraveler.get(travelerId);
@@ -1809,10 +2196,19 @@ export class JunctionEngine {
 
       const traveler = this.trains.get(travelerId)!;
       const owner = this.trains.get(ownerId)!;
-      const isConsecutiveSamePartner = traveler.lastRoundUsedPassOwnerIds.includes(ownerId);
+      const recentCutoff = this.round - 2;
+      const travelerHistory = traveler.recentPassPartnerHistory ?? [];
+      const ownerHistory = owner.recentPassPartnerHistory ?? [];
+      const isRecentSamePartner =
+        traveler.lastRoundUsedPassOwnerIds.includes(ownerId) ||
+        owner.lastRoundUsedPassOwnerIds.includes(travelerId) ||
+        travelerHistory.some((h) => h.partnerTrainId === ownerId && h.round >= recentCutoff) ||
+        ownerHistory.some((h) => h.partnerTrainId === travelerId && h.round >= recentCutoff);
 
-      if (isConsecutiveSamePartner) {
-        // Price-agnostic consecutive restriction: skip +1pt AND suppress +1pt FX!
+      usedPairsThisRound.add(unorderedPairKey(ownerId, travelerId));
+
+      if (isRecentSamePartner) {
+        // Price-agnostic recent-partner restriction: skip +1pt AND suppress +1pt FX!
         passSkippedConsecutiveByOwner.set(ownerId, true);
       } else {
         owner.score += 1;
@@ -1822,10 +2218,23 @@ export class JunctionEngine {
       }
     }
 
-    // C) Update each traveler's `lastRoundUsedPassOwnerIds` for next round's consecutive check
+    // C) Update each train's consecutive & recent 2-round partner history
+    const keepMinRound = this.round - 1;
     for (const train of this.trains.values()) {
       const usedThisRound = usedPassOwnersByTraveler.get(train.id) ?? new Set<string>();
       train.lastRoundUsedPassOwnerIds = Array.from(usedThisRound);
+      const prevHist = (train.recentPassPartnerHistory ?? []).filter(
+        (h) => h.round >= keepMinRound,
+      );
+      for (const pairKey of usedPairsThisRound) {
+        const [a, b] = pairKey.split('::');
+        if (a === train.id) {
+          prevHist.push({ partnerTrainId: b, round: this.round });
+        } else if (b === train.id) {
+          prevHist.push({ partnerTrainId: a, round: this.round });
+        }
+      }
+      train.recentPassPartnerHistory = prevHist;
     }
 
     // D) Credit maintenance payouts (available next round) & build private receipts
@@ -1878,11 +2287,10 @@ export class JunctionEngine {
   // =========================================================================
 
   private computeHotspots(): { active: boolean; edgeIds: string[] } {
-    if (this.phase !== 'NEGOTIATE' && this.phase !== 'FINALIZE') {
+    // R-7 #4: Spec activates hotspots in the final 30s before negotiation closes
+    if (this.phase !== 'NEGOTIATE' || this.timerRemainingSec > 30) {
       return { active: false, edgeIds: [] };
     }
-    const active = this.phase === 'FINALIZE' || this.timerRemainingSec <= 30;
-    if (!active) return { active: false, edgeIds: [] };
 
     const scoreByEdge = new Map<string, number>();
     for (const p of this.publicPostings.values()) {
@@ -1894,12 +2302,24 @@ export class JunctionEngine {
         scoreByEdge.set(eid, (scoreByEdge.get(eid) ?? 0) + 1);
       }
     }
-    // Always include East Bridge if contested or posted
+
+    const eastBridge = Object.values(this.map.edges).find((e) => e.bridgeName === '동쪽 다리');
+    const eastBridgeScore = eastBridge ? (scoreByEdge.get(eastBridge.id) ?? 0) : 0;
+
     const sorted = Array.from(scoreByEdge.entries())
       .filter(([, score]) => score >= 2)
       .sort((a, b) => b[1] - a[1])
       .slice(0, 3)
       .map(([eid]) => eid);
+
+    // Always include East Bridge if contested or posted (score >= 1)
+    if (eastBridge && eastBridgeScore >= 1 && !sorted.includes(eastBridge.id)) {
+      if (sorted.length >= 3) {
+        sorted[2] = eastBridge.id;
+      } else {
+        sorted.push(eastBridge.id);
+      }
+    }
 
     return { active: sorted.length > 0, edgeIds: sorted };
   }
@@ -2183,6 +2603,8 @@ export class JunctionEngine {
         canEditRouteAndBuild: perm.canEditRouteAndBuild,
         canEditOffersAndPass: perm.canEditOffersAndPass,
         partnerTakeoverAllowed: perm.takeoverAllowed,
+        partnerTakeoverCountdownSec: perm.partnerTakeoverCountdownSec,
+        isSpectator: Boolean(participant.isSpectator),
       },
       myTrain: myTrainView,
       myQuiz: myQuizView,
@@ -2242,6 +2664,7 @@ export class JunctionEngine {
         packName: this.csvPackName,
         totalQuestions: this.questions.length,
         categories,
+        questionReuseActive: this.questionReuseActive,
       },
     };
   }
@@ -2278,6 +2701,7 @@ export class JunctionEngine {
       pairingMode: this.pairingMode,
       csvPackName: this.csvPackName,
       questions: this.questions,
+      questionReuseActive: this.questionReuseActive,
       map: this.map,
       participants: this.participants,
       trains: this.trains,
@@ -2310,6 +2734,7 @@ export class JunctionEngine {
     engine.pairingMode = snap.pairingMode;
     engine.csvPackName = snap.csvPackName;
     engine.questions = snap.questions ?? [];
+    engine.questionReuseActive = Boolean(snap.questionReuseActive);
     engine.map = snap.map;
     engine.participants =
       snap.participants instanceof Map ? snap.participants : new Map(Object.entries(snap.participants ?? {}));

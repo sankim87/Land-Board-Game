@@ -12,8 +12,10 @@ import type {
   StudentPrivateView,
 } from '../../../games/junction/shared/types.js';
 import { soundEngine } from '../../../platform/audio/soundEngine.js';
+import { resetTransportModeCache } from '../../../platform/transport/backendMode.js';
 import { useRoomConnection } from '../../hooks/useRoomConnection.js';
-import { TransitBoard3D } from '../board/TransitBoard3D.js';
+import { LazyTransitBoard3D } from '../board/LazyTransitBoard3D.js';
+import { TransitBoardCanvas } from '../board/TransitBoardCanvas.js';
 import {
   AlertIcon,
   AnchorIcon,
@@ -45,12 +47,13 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
   onOpenTutorial,
   onExit,
 }) => {
-  const { view, connected, error, toast, send } = useRoomConnection<StudentPrivateView>({
-    roomCode,
-    role: 'student',
-    playerId,
-    pin,
-  });
+  const { view, connected, error, toast, transportMode, send, retryConnection } =
+    useRoomConnection<StudentPrivateView>({
+      roomCode,
+      role: 'student',
+      playerId,
+      pin,
+    });
 
   const [shortAnswer, setShortAnswer] = useState('');
   const [selectedEdge, setSelectedEdge] = useState<RailEdge | null>(null);
@@ -59,6 +62,8 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
   const [offerType, setOfferType] = useState<OfferType>('paid_pass');
   const [tab, setTab] = useState<'map' | 'deals' | 'route'>('map');
   const [partnerNoteInput, setPartnerNoteInput] = useState('');
+  // U-5: Student phone defaults to lightweight 2D canvas; 3D Three.js is opt-in and lazy-loaded
+  const [use3DBoard, setUse3DBoard] = useState(false);
 
   const myTrain = view?.myTrain ?? null;
   const pub = view?.publicBoard ?? null;
@@ -119,18 +124,26 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
   }
 
   const { me, myQuiz, myOffers, myReceipt } = view;
-  const roleLabel =
-    me.role === 'driver' ? '기관사 · 경로/건설' : me.role === 'stationmaster' ? '역장 · 협상/통행표' : '1인 열차 운영';
+  const roleLabel = me.isSpectator
+    ? '관전 모드'
+    : me.role === 'driver'
+      ? '기관사 · 경로/건설'
+      : me.role === 'stationmaster'
+        ? '역장 · 협상/통행표'
+        : '1인 열차 운영';
 
   const nowActionGuide = (() => {
+    if (me.isSpectator) return '현재 진행 중인 라운드를 실시간 관전하고 있어요.';
     if (pub.phase === 'LOBBY') return '교사가 게임을 시작할 때까지 대기해요. 규칙 가이드를 미리 볼 수 있어요.';
     if (pub.phase === 'QUIZ') return '1단계 · 퀴즈 최대 3문항에 도전해 미리보기·크레딧·우선권 부스트를 챙기세요.';
     if (pub.phase === 'NEGOTIATE') {
+      if (me.partnerTakeoverAllowed) return '2단계 [대리 입력] 짝 대신 선로 건설·협상 모두 입력할 수 있어요.';
       if (me.role === 'driver') return '2단계 [기관사] 지도에서 건설할 점선 선로 1개를 예약하거나 정비를 고르세요.';
       if (me.role === 'stationmaster') return '2단계 [역장] 남의 선로를 눌러 공개 요청을 걸거나 1:1 조건에 동의하세요.';
       return '2단계 · 지도의 선로를 눌러 협상하거나 선로 1개 건설(또는 정비 +1C)을 고르세요.';
     }
     if (pub.phase === 'FINALIZE') {
+      if (me.partnerTakeoverAllowed) return '3단계 [대리 입력] [경로·통행표] 탭에서 경로와 통행표 1장을 모두 확정하세요.';
       if (me.role === 'driver') return '3단계 [기관사] [경로·통행표] 탭에서 최대 3구간 경로를 확정하세요.';
       if (me.role === 'stationmaster') return '3단계 [역장] [경로·통행표] 탭에서 단 1장의 통행표 대상을 확정하세요.';
       return '3단계 마감 전 · [경로·통행표] 탭에서 3구간 경로와 단 1장의 통행표를 확정하세요.';
@@ -163,9 +176,81 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
 
   const activeDealCount = myOffers.filter((o) => o.status === 'pending' || o.status === 'agreed').length;
 
+  const renderBoard = (compactMode: boolean, interactive: boolean) => {
+    const commonProps = {
+      board: pub,
+      compact: compactMode,
+      highlightTrainId: myTrain?.id ?? null,
+      selectedEdgeId: interactive ? (selectedEdge?.id ?? null) : null,
+      draftRouteEdgeIds: interactive && myTrain ? myTrain.draft.routeEdgeIds : [],
+      buildableEdgeIds: interactive && me.canEditRouteAndBuild ? buildableEdges : undefined,
+      selectedBuildEdgeId:
+        interactive && myTrain && myTrain.draft.buildChoice.kind === 'build'
+          ? myTrain.draft.buildChoice.edgeId
+          : null,
+      onEdgeClick: interactive ? handleEdgeTap : undefined,
+      onPostingClick: interactive
+        ? (posting: PublicPosting) => {
+            soundEngine.playClick();
+            setSelectedPosting(posting);
+            setSelectedEdge(pub.map.edges[posting.edgeId] ?? null);
+          }
+        : undefined,
+    };
+
+    return (
+      <div className="card" style={{ padding: 8 }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 8,
+            padding: '2px 4px 8px',
+          }}
+        >
+          <span style={{ fontSize: 14, fontWeight: 800, color: 'var(--ink-secondary)' }}>
+            {use3DBoard ? '3D 보드 (드래그 회전)' : '2D 보드 (선로 터치)'}
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm btn-outline"
+            style={{ minHeight: 32, padding: '4px 10px', fontSize: 13.5 }}
+            onClick={() => setUse3DBoard((v) => !v)}
+          >
+            {use3DBoard ? '2D 보드로 보기' : '3D 보드로 보기'}
+          </button>
+        </div>
+        {use3DBoard ? (
+          <LazyTransitBoard3D {...commonProps} />
+        ) : (
+          <TransitBoardCanvas {...commonProps} />
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="mobile-frame-outer">
       <div className="mobile-app">
+        {/* B-7: Prominent LOCAL mode warning banner */}
+        {transportMode === 'LOCAL' && (
+          <div className="local-mode-banner" role="alert" style={{ padding: '10px 14px', fontSize: 14 }}>
+            <span>⚠️ 선생님 화면과 연결되지 않았어요 (로컬 체험)</span>
+            <button
+              type="button"
+              className="btn btn-sm btn-dark"
+              style={{ minHeight: 32, padding: '4px 10px' }}
+              onClick={() => {
+                resetTransportModeCache();
+                retryConnection();
+              }}
+            >
+              재시도
+            </button>
+          </div>
+        )}
+
         {/* TOP B2-v1.4 MIDNIGHT SLATE HEADER */}
         <header className="mobile-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
@@ -183,11 +268,11 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
               <TrainIcon size={24} color="#FAF6EE" />
             )}
             <div>
-              <div style={{ fontSize: 14.5, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6, color: '#FFFFFF' }}>
+              <div style={{ fontSize: 15, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6, color: '#FFFFFF' }}>
                 <DriverCapIcon size={15} color="#F2C96B" />
                 <span>{roleLabel}</span>
               </div>
-              <div style={{ fontSize: 12.5, color: '#CBD5E1', marginTop: 1 }}>
+              <div style={{ fontSize: 14, color: '#CBD5E1', marginTop: 1 }}>
                 {me.playerName} · PIN <span className="mono" style={{ color: '#F8FAFC', fontWeight: 700 }}>{me.pin}</span>
                 {me.partnerName ? ` · 짝: ${me.partnerName}` : ''}
               </div>
@@ -197,8 +282,8 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             {myTrain && (
               <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: 11.5, color: '#9FB0C2', fontWeight: 700 }}>목적지</div>
-                <div style={{ fontSize: 14, fontWeight: 800, color: '#FCE49C', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <div style={{ fontSize: 12.5, color: '#9FB0C2', fontWeight: 700 }}>목적지</div>
+                <div style={{ fontSize: 14.5, fontWeight: 800, color: '#FCE49C', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                   <AnchorIcon size={13} color="#FCE49C" />
                   {myTrain.currentDestinationLabel.split(' ')[0]}
                 </div>
@@ -224,7 +309,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
               color: '#FCE49C',
               padding: '4px 9px',
               borderRadius: 8,
-              fontSize: 13.5,
+              fontSize: 14,
               fontWeight: 800,
               flexShrink: 0,
             }}
@@ -236,6 +321,29 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
           <span>{nowActionGuide}</span>
         </div>
 
+        {/* U-7: Partner Takeover / 15-second Disconnect Grace Banner on BOTH phones */}
+        {me.partnerName &&
+          (me.partnerTakeoverAllowed ||
+            (typeof me.partnerTakeoverCountdownSec === 'number' &&
+              me.partnerTakeoverCountdownSec > 0)) && (
+          <div
+            role="status"
+            style={{
+              background: me.partnerTakeoverAllowed ? '#FEF3C7' : '#FFFBEB',
+              color: '#78350F',
+              borderBottom: '1.5px solid #F59E0B',
+              padding: '10px 15px',
+              fontSize: 14,
+              fontWeight: 800,
+              lineHeight: 1.45,
+            }}
+          >
+            {me.partnerTakeoverAllowed
+              ? `🤝 대리 입력 활성화됨 · 짝(${me.partnerName})이 오프라인이거나 교사가 허용해 기관사·역장 입력을 모두 할 수 있어요.`
+              : `⏳ 짝(${me.partnerName}) 연결 대기 중 · ${me.partnerTakeoverCountdownSec}초 후 자동 대리 입력이 열려요.`}
+          </div>
+        )}
+
         {/* WALLET & STATUS STRIP */}
         {myTrain && (
           <div
@@ -246,31 +354,58 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
               padding: '11px 18px',
               background: '#FFFDF9',
               borderBottom: '1.5px solid var(--border-light)',
-              fontSize: 14,
+              fontSize: 14.5,
               fontWeight: 800,
             }}
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
               <CoinIcon size={19} />
               <span style={{ color: 'var(--ink-secondary)', fontWeight: 700 }}>사용 가능</span>
-              <span className="mono" style={{ color: '#066E50', fontSize: 15.5 }}>{myTrain.walletAvailable}C</span>
+              <span className="mono" style={{ color: '#066E50', fontSize: 16 }}>{myTrain.walletAvailable}C</span>
               <span style={{ color: 'var(--border-strong)' }}>|</span>
               <span style={{ color: 'var(--ink-secondary)', fontWeight: 700 }}>예약</span>
-              <span className="mono" style={{ color: '#B87810', fontSize: 15.5 }}>{myTrain.walletReserved}C</span>
+              <span className="mono" style={{ color: '#B87810', fontSize: 16 }}>{myTrain.walletReserved}C</span>
             </span>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
               {myTrain.hasPriorityBoost && (
-                <span className="badge badge-amber" style={{ padding: '3px 8px', fontSize: 12 }}>
+                <span className="badge badge-amber" style={{ padding: '3px 8px', fontSize: 13 }}>
                   <BoltIcon size={12} color="#6A4205" /> 우선권
                 </span>
               )}
-              <span className="mono" style={{ color: 'var(--ink-primary)', fontSize: 15.5 }}>{myTrain.score}점</span>
+              <span className="mono" style={{ color: 'var(--ink-primary)', fontSize: 16 }}>{myTrain.score}점</span>
             </span>
           </div>
         )}
 
         {/* MAIN CONTENT BY PHASE */}
         <div style={{ padding: '16px 16px 20px', display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
+          {/* R-7 #5: Spectator View when latecomer has no open odd-pair slot */}
+          {me.isSpectator && pub.phase !== 'LOBBY' && (
+            <div style={{ display: 'grid', gap: 12 }}>
+              <div className="ticket-card" style={{ padding: '16px 18px', display: 'grid', gap: 8 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <strong style={{ fontSize: 17 }}>👀 관전 모드로 참여 중</strong>
+                  <span className="badge badge-amber">R{pub.round}/{pub.totalRounds}</span>
+                </div>
+                <p style={{ margin: 0, fontSize: 14, color: 'var(--ink-secondary)', lineHeight: 1.5 }}>
+                  게임이 이미 시작되어 모든 열차가 편성되었어요. 실시간 보드와 순위를 함께 보면서 규칙을 익혀 보세요!
+                </p>
+              </div>
+              {renderBoard(true, false)}
+              <div className="card" style={{ padding: 14, display: 'grid', gap: 6 }}>
+                <strong style={{ fontSize: 15 }}>현재 열차 순위</strong>
+                {pub.leaderboard.slice(0, 6).map((row) => (
+                  <div key={row.trainId} className="editorial-score-row" style={{ borderLeftColor: row.color }}>
+                    <span style={{ fontSize: 14.5, fontWeight: 800 }}>
+                      {row.rank}위 · {row.numberLabel}호 {row.displayName}
+                    </span>
+                    <span className="mono" style={{ fontSize: 15.5, fontWeight: 900 }}>{row.score}점</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* LOBBY */}
           {pub.phase === 'LOBBY' && (
             <div className="ticket-card" style={{ textAlign: 'center', padding: '26px 22px', display: 'grid', gap: 14 }}>
@@ -550,29 +685,42 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                 </button>
               </div>
 
-              {/* Interactive Compact 3D Transit Map */}
+              {/* Interactive 2D Board (default) or Lazy-loaded 3D Board */}
               {tab !== 'deals' && (
-                <div className="card" style={{ padding: 6 }}>
-                  <TransitBoard3D
-                    board={pub}
-                    compact
-                    highlightTrainId={myTrain.id}
-                    selectedEdgeId={selectedEdge?.id ?? null}
-                    draftRouteEdgeIds={myTrain.draft.routeEdgeIds}
-                    buildableEdgeIds={me.canEditRouteAndBuild ? buildableEdges : undefined}
-                    selectedBuildEdgeId={
-                      myTrain.draft.buildChoice.kind === 'build'
-                        ? myTrain.draft.buildChoice.edgeId
-                        : null
-                    }
-                    onEdgeClick={handleEdgeTap}
-                    onPostingClick={(posting) => {
-                      soundEngine.playClick();
-                      setSelectedPosting(posting);
-                      setSelectedEdge(pub.map.edges[posting.edgeId] ?? null);
-                    }}
-                  />
-                </div>
+                <>
+                  {renderBoard(true, true)}
+                  <details className="card" style={{ padding: '10px 14px', fontSize: 14 }}>
+                    <summary style={{ cursor: 'pointer', fontWeight: 800, color: 'var(--ink-secondary)' }}>
+                      텍스트로 현재 위치·인접 선로 보기 (접근성 요약)
+                    </summary>
+                    <div style={{ marginTop: 8, display: 'grid', gap: 4, color: 'var(--ink-primary)', lineHeight: 1.5 }}>
+                      <div>
+                        <strong>현재 역:</strong>{' '}
+                        {pub.map.stations[myTrain.stationId]?.name ?? pub.map.stations[myTrain.stationId]?.code ?? myTrain.stationId}{' '}
+                        → <strong>목적지:</strong> {myTrain.currentDestinationLabel}
+                      </div>
+                      <div>
+                        <strong>인접 선로:</strong>{' '}
+                        {getAdjacentEdges(pub.map, myTrain.stationId)
+                          .map((e) => {
+                            const to = getOtherStation(e, myTrain.stationId);
+                            const st = pub.map.stations[to];
+                            const owner = e.ownerTrainId ? pub.trains.find((t) => t.id === e.ownerTrainId) : null;
+                            const label =
+                              e.kind === 'public'
+                                ? '공용(무료)'
+                                : e.kind === 'candidate'
+                                  ? '건설 가능 후보'
+                                  : owner?.id === myTrain.id
+                                    ? '내 선로'
+                                    : `${owner?.numberLabel ?? '?'}호 소유`;
+                            return `${st?.name ?? st?.code ?? to}(${label})`;
+                          })
+                          .join(', ')}
+                      </div>
+                    </div>
+                  </details>
+                </>
               )}
 
               {/* TAB 1: MAP INTERACTION & BUILD/MAINTENANCE */}
@@ -1212,13 +1360,13 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                   </div>
                 )}
                 {myReceipt.passContributionSkippedConsecutive && (
-                  <div style={{ marginTop: 8, color: 'var(--ink-muted)', fontSize: 13.5, lineHeight: 1.5 }}>
-                    직전 라운드와 같은 상대의 연속 통행으로 이번 턴 기여 +1점은 쉬어요 (통행료는 정상 정산).
+                  <div style={{ marginTop: 8, color: 'var(--ink-muted)', fontSize: 14, lineHeight: 1.5 }}>
+                    최근 2라운드 내 같은 상대와 반복 통행해 이번 턴 기여 +1점은 쉬어요 (통행료는 정상 정산).
                   </div>
                 )}
 
                 {(myReceipt.teacherCreditDelta !== 0 || myReceipt.teacherScoreDelta !== 0) && (
-                  <div style={{ marginTop: 8, fontSize: 13.5, color: 'var(--accent-brass-ink)', fontWeight: 700 }}>
+                  <div style={{ marginTop: 8, fontSize: 14, color: 'var(--accent-brass-ink)', fontWeight: 700 }}>
                     교사 조정: 크레딧 {myReceipt.teacherCreditDelta >= 0 ? `+${myReceipt.teacherCreditDelta}C` : `${myReceipt.teacherCreditDelta}C`} / 점수 {myReceipt.teacherScoreDelta >= 0 ? `+${myReceipt.teacherScoreDelta}점` : `${myReceipt.teacherScoreDelta}점`}
                   </div>
                 )}
@@ -1234,12 +1382,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                 </div>
               </div>
 
-              <div className="card" style={{ padding: 10 }}>
-                <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--ink-secondary)', padding: '2px 6px 8px' }}>
-                  이번 라운드 3D 운행 결과 지도
-                </div>
-                <TransitBoard3D board={pub} compact highlightTrainId={myTrain.id} />
-              </div>
+              {renderBoard(true, false)}
             </div>
           )}
 
@@ -1279,7 +1422,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            fontSize: 13,
+            fontSize: 14,
             color: 'var(--ink-secondary)',
             background: '#FFFDF9',
           }}
@@ -1298,7 +1441,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
           </span>
           <button
             onClick={onExit}
-            style={{ border: 'none', background: 'transparent', color: 'var(--ink-muted)', fontWeight: 700, fontSize: 13 }}
+            style={{ border: 'none', background: 'transparent', color: 'var(--ink-muted)', fontWeight: 700, fontSize: 14 }}
           >
             방 나가기
           </button>

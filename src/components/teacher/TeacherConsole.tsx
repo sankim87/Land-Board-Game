@@ -2,9 +2,12 @@ import React, { useState } from 'react';
 import type { PairingMode, TeacherControlView } from '../../../games/junction/shared/types.js';
 import { soundEngine } from '../../../platform/audio/soundEngine.js';
 import { useRoomJoinQr } from '../../../platform/shell/joinUrl.js';
-import { transportModeLabel } from '../../../platform/transport/backendMode.js';
+import {
+  resetTransportModeCache,
+  transportModeLabel,
+} from '../../../platform/transport/backendMode.js';
 import { useRoomConnection } from '../../hooks/useRoomConnection.js';
-import { TransitBoard3D } from '../board/TransitBoard3D.js';
+import { LazyTransitBoard3D } from '../board/LazyTransitBoard3D.js';
 import {
   ArrowRightIcon,
   BookIcon,
@@ -38,7 +41,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
   onOpenTutorial,
   onExit,
 }) => {
-  const { view, connected, error, toast, transportMode, usageBytes, send } =
+  const { view, connected, error, toast, transportMode, usageBytes, send, retryConnection } =
     useRoomConnection<TeacherControlView>({
       roomCode,
       role: 'teacher',
@@ -50,14 +53,38 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
   const [muted, setMuted] = useState(soundEngine.isMuted());
   const [adjustReason, setAdjustReason] = useState('');
   const [confirmKickId, setConfirmKickId] = useState<string | null>(null);
+  const [confirmLobbyKickId, setConfirmLobbyKickId] = useState<string | null>(null);
+  const [confirmReturnLobby, setConfirmReturnLobby] = useState(false);
+  const [revealedPinId, setRevealedPinId] = useState<string | null>(null);
 
   if (error) {
+    const isDuplicateTab = error.includes('다른 탭') || error.includes('진행 중');
     return (
       <div className="lbg-stage" style={{ display: 'grid', placeItems: 'center', padding: 28 }}>
-        <div className="card card-pad" style={{ maxWidth: 440, textAlign: 'center', display: 'grid', gap: 12 }}>
-          <h2 style={{ margin: 0, fontSize: 22 }}>교사 세션 오류</h2>
-          <p style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: 15 }}>{error}</p>
-          <button className="btn btn-dark" onClick={onExit}>처음으로</button>
+        <div
+          className="card card-pad"
+          style={{ maxWidth: 460, textAlign: 'center', display: 'grid', gap: 14 }}
+        >
+          <h2 style={{ margin: 0, fontSize: 22 }}>
+            {isDuplicateTab ? '다른 탭에서 교사 콘솔이 열려 있어요' : '교사 세션 오류'}
+          </h2>
+          <p style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: 15, lineHeight: 1.55 }}>
+            {error}
+          </p>
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button
+              className="btn btn-agree"
+              onClick={() => {
+                resetTransportModeCache();
+                retryConnection();
+              }}
+            >
+              다시 연결 시도
+            </button>
+            <button className="btn btn-dark" onClick={onExit}>
+              처음으로
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -66,16 +93,39 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
   if (!view) {
     return (
       <div className="lbg-stage" style={{ display: 'grid', placeItems: 'center' }}>
-        <div style={{ fontWeight: 700, fontSize: 17, color: 'var(--ink-secondary)' }}>교사 제어 화면 불러오는 중...</div>
+        <div style={{ fontWeight: 700, fontSize: 17, color: 'var(--ink-secondary)' }}>
+          교사 제어 화면 불러오는 중...
+        </div>
       </div>
     );
   }
 
   const pub = view.publicBoard;
   const usageMb = usageBytes !== null ? (usageBytes / (1024 * 1024)).toFixed(2) : null;
+  const isPairPreview =
+    pub.pairingMode === 'pair' || (pub.pairingMode === 'auto' && view.participants.length >= 16);
 
   return (
     <div className="lbg-stage">
+      {/* B-7: Prominent LOCAL mode warning banner */}
+      {transportMode === 'LOCAL' && (
+        <div className="local-mode-banner" role="alert">
+          <span>
+            ⚠️ <strong>한 기기 체험 모드(LOCAL)</strong>로 실행 중이에요. 다른 학생 스마트폰과 연결되지 않습니다.
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm btn-dark"
+            onClick={() => {
+              resetTransportModeCache();
+              retryConnection();
+            }}
+          >
+            다시 연결 시도
+          </button>
+        </div>
+      )}
+
       {/* CALM EDITORIAL TOP BAR */}
       <header className="atelier-topbar">
         <div className="atelier-brand">
@@ -97,6 +147,14 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                 : '연결됨'
               : '재연결'}
           </span>
+          {view.csvStats.questionReuseActive && (
+            <span
+              className="badge badge-amber"
+              title="문제팩 문항 수가 부족해 라운드 간 일부 문항이 재사용되고 있어요."
+            >
+              문항 재사용 중
+            </span>
+          )}
           {transportMode === 'FIREBASE' && usageMb !== null && (
             <span
               className="badge badge-slate mono"
@@ -136,7 +194,6 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
       </header>
 
       <div className="teacher-shell">
-
         {/* LOBBY CONFIGURATION OR LIVE GAME CONTROLS */}
         {pub.phase === 'LOBBY' ? (
           <div className="teacher-layout">
@@ -161,9 +218,16 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                   }}
                 >
                   <div>
-                    <div style={{ fontSize: 13, color: 'var(--ink-muted)', fontWeight: 700 }}>적용된 CSV 문제팩</div>
-                    <div style={{ fontSize: 16.5, fontWeight: 800, marginTop: 3 }}>
-                      {view.csvStats.packName} ({view.csvStats.totalQuestions}문항)
+                    <div style={{ fontSize: 13, color: 'var(--ink-muted)', fontWeight: 700 }}>
+                      적용된 CSV 문제팩
+                    </div>
+                    <div style={{ fontSize: 16.5, fontWeight: 800, marginTop: 3, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span>
+                        {view.csvStats.packName} ({view.csvStats.totalQuestions}문항)
+                      </span>
+                      {view.csvStats.totalQuestions < 30 && (
+                        <span className="badge badge-amber">30문항 미만 · 재사용 가능</span>
+                      )}
                     </div>
                   </div>
                   <button className="btn btn-sm btn-dark" onClick={() => setCsvOpen(true)}>
@@ -173,7 +237,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
 
                 <div>
                   <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--ink-secondary)', marginBottom: 10 }}>
-                    열차 편성 모드 (30명 학급은 2인 1조 페어 권장)
+                    열차 편성 모드 (최소 2명 시작 · 6~30명 학급 권장)
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
                     {(
@@ -214,9 +278,16 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
               {/* Step 2: Participants & Start */}
               <div className="card card-pad" style={{ display: 'grid', gap: 16 }}>
                 <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                  <h2 style={{ margin: 0, fontSize: 19, fontWeight: 900, letterSpacing: '-0.02em' }}>
-                    2. 참가자 ({view.participants.length} / 30명)
-                  </h2>
+                  <div>
+                    <h2 style={{ margin: 0, fontSize: 19, fontWeight: 900, letterSpacing: '-0.02em' }}>
+                      2. 참가자 ({view.participants.length} / 30명)
+                    </h2>
+                    <div style={{ fontSize: 12.5, color: 'var(--ink-muted)', marginTop: 3 }}>
+                      {isPairPreview
+                        ? '↑/↓ 버튼으로 페어(2인 1조) 짝 순서를 직접 조정할 수 있어요. PIN은 길게 눌러 확인해요.'
+                        : 'PIN은 화면 노출 방지를 위해 숨겨져 있어요. 길게 눌러 확인하세요.'}
+                    </div>
+                  </div>
                   <div style={{ display: 'flex', gap: 8 }}>
                     <button className="btn btn-sm btn-outline" onClick={() => send('teacher:spawnBots', { count: 4 })}>
                       +4 가상 봇
@@ -242,32 +313,130 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                     학생들이 QR을 찍어 입장하거나, 위 <strong>+4 가상 봇</strong> 버튼으로 바로 시뮬레이션할 수 있어요.
                   </div>
                 ) : (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 9, maxHeight: 240, overflowY: 'auto' }}>
-                    {view.participants.map((p) => (
-                      <div
-                        key={p.id}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 9,
-                          padding: '7px 12px',
-                          borderRadius: 11,
-                          background: p.isBot ? 'var(--surface-subtle)' : 'var(--accent-emerald-soft)',
-                          border: `1px solid ${p.isBot ? 'var(--border-light)' : 'var(--accent-emerald-border)'}`,
-                          fontSize: 14,
-                        }}
-                      >
-                        <strong>{p.name}</strong>
-                        <span className="mono" style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>PIN {p.pin}</span>
-                        <button
-                          onClick={() => send('teacher:kickParticipant', { playerId: p.id })}
-                          style={{ border: 'none', background: 'transparent', color: 'var(--accent-crimson)', fontWeight: 900, fontSize: 16, padding: '0 2px' }}
-                          title="퇴장"
+                  <div style={{ display: 'grid', gap: 8, maxHeight: 290, overflowY: 'auto', paddingRight: 4 }}>
+                    {view.participants.map((p, idx) => {
+                      const prev = idx > 0 ? view.participants[idx - 1] : null;
+                      const next = idx < view.participants.length - 1 ? view.participants[idx + 1] : null;
+                      const isRevealed = revealedPinId === p.id;
+                      const pairIdx = Math.floor(idx / 2) + 1;
+
+                      return (
+                        <div
+                          key={p.id}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 9,
+                            padding: '8px 12px',
+                            borderRadius: 11,
+                            background: p.isBot ? 'var(--surface-subtle)' : 'var(--accent-emerald-soft)',
+                            border: `1px solid ${p.isBot ? 'var(--border-light)' : 'var(--accent-emerald-border)'}`,
+                            fontSize: 14,
+                          }}
                         >
-                          ×
-                        </button>
-                      </div>
-                    ))}
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                            {isPairPreview && (
+                              <span className="badge badge-slate mono" style={{ fontSize: 11.5, padding: '2px 7px' }}>
+                                {pairIdx}조
+                              </span>
+                            )}
+                            <strong>{p.name}</strong>
+                            <button
+                              type="button"
+                              className="pin-reveal-btn mono"
+                              onPointerDown={() => setRevealedPinId(p.id)}
+                              onPointerUp={() => setRevealedPinId(null)}
+                              onPointerLeave={() => setRevealedPinId(null)}
+                              onBlur={() => setRevealedPinId(null)}
+                              onKeyDown={(e) => {
+                                if (e.key === ' ' || e.key === 'Enter') setRevealedPinId(p.id);
+                              }}
+                              onKeyUp={() => setRevealedPinId(null)}
+                              title="길게 누르면 PIN이 잠시 표시돼요"
+                            >
+                              PIN {isRevealed ? p.pin : '••••'}
+                            </button>
+                          </span>
+
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline"
+                              style={{ padding: '2px 7px', minHeight: 28, fontSize: 12 }}
+                              disabled={!prev}
+                              title="위로 이동"
+                              onClick={() =>
+                                prev &&
+                                send('teacher:swapParticipants', {
+                                  playerIdA: p.id,
+                                  playerIdB: prev.id,
+                                })
+                              }
+                            >
+                              ↑
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline"
+                              style={{ padding: '2px 7px', minHeight: 28, fontSize: 12 }}
+                              disabled={!next}
+                              title="아래로 이동"
+                              onClick={() =>
+                                next &&
+                                send('teacher:swapParticipants', {
+                                  playerIdA: p.id,
+                                  playerIdB: next.id,
+                                })
+                              }
+                            >
+                              ↓
+                            </button>
+
+                            {/* U-1: Two-step confirmation for lobby kick */}
+                            {confirmLobbyKickId === p.id ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-danger"
+                                  style={{ padding: '2px 8px', minHeight: 28, fontSize: 12 }}
+                                  onClick={() => {
+                                    send('teacher:kickParticipant', { playerId: p.id });
+                                    setConfirmLobbyKickId(null);
+                                  }}
+                                >
+                                  퇴장 확인
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-ghost"
+                                  style={{ padding: '2px 6px', minHeight: 28, fontSize: 12 }}
+                                  onClick={() => setConfirmLobbyKickId(null)}
+                                >
+                                  취소
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmLobbyKickId(p.id)}
+                                style={{
+                                  border: 'none',
+                                  background: 'transparent',
+                                  color: 'var(--accent-crimson)',
+                                  fontWeight: 900,
+                                  fontSize: 16,
+                                  padding: '0 4px',
+                                }}
+                                title="퇴장"
+                              >
+                                ×
+                              </button>
+                            )}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
 
@@ -333,7 +502,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                 }}
               >
                 <strong style={{ color: 'var(--ink-primary)' }}>운영 팁:</strong> 교실 전자칠판에는 상단의{' '}
-                <strong>[교실 전광판 열기]</strong> 창을 띄우세요. 전광판에는 비밀 거래액이 절대 표시되지 않고, 공개 운행과 통과/대기만 표시됩니다.
+                <strong>[3D 전광판 열기]</strong> 창을 띄우세요. 전광판에는 비밀 거래액이 절대 표시되지 않고, 공개 운행과 통과/대기만 표시됩니다.
               </div>
             </div>
           </div>
@@ -376,21 +545,60 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                           : '강제 다음 단계'}
                       <ArrowRightIcon size={15} />
                     </button>
-                    <button className="btn btn-sm btn-outline" onClick={() => send('teacher:returnToLobby')}>
+                    <button className="btn btn-sm btn-outline" onClick={() => setConfirmReturnLobby(true)}>
                       로비로
                     </button>
                   </div>
                 </div>
+
+                {/* U-1: Confirmation banner before irreversible returnToLobby */}
+                {confirmReturnLobby && (
+                  <div
+                    style={{
+                      marginTop: 14,
+                      padding: '12px 16px',
+                      borderRadius: 12,
+                      background: 'var(--accent-crimson-soft)',
+                      border: '1.5px solid var(--accent-crimson-border)',
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                    }}
+                  >
+                    <span style={{ fontSize: 14, fontWeight: 800, color: 'var(--accent-crimson-ink)' }}>
+                      ⚠️ {pub.round}라운드 점수와 지갑이 모두 초기화돼요. 정말 로비로 돌아갈까요?
+                    </span>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button
+                        className="btn btn-sm btn-outline"
+                        onClick={() => setConfirmReturnLobby(false)}
+                      >
+                        취소
+                      </button>
+                      <button
+                        className="btn btn-sm btn-danger"
+                        onClick={() => {
+                          setConfirmReturnLobby(false);
+                          send('teacher:returnToLobby');
+                        }}
+                      >
+                        로비로 초기화
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {/* Live Public 3D Board Preview */}
+              {/* Live Public 3D Board Preview (Lazy-loaded) */}
               <div className="card" style={{ padding: 14 }}>
                 <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--ink-secondary)', padding: '2px 6px 10px', display: 'flex', justifyContent: 'space-between' }}>
                   <span>3D 전광판 미리보기 (드래그 회전 · 확대)</span>
                   <span>맵 {pub.map.preset} · 열차 {pub.trains.length}대</span>
                 </div>
                 <div style={{ height: 480, borderRadius: 16, overflow: 'hidden' }}>
-                  <TransitBoard3D board={pub} />
+                  <LazyTransitBoard3D board={pub} />
                 </div>
               </div>
             </div>
@@ -513,69 +721,137 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                 </div>
               </div>
 
-              {/* Participant PIN & Disconnect Monitor */}
+              {/* Participant PIN (masked hold-to-reveal) & Disconnect Monitor */}
               <div className="card card-pad">
-                <h3 style={{ margin: '0 0 10px', fontSize: 16.5, fontWeight: 900 }}>
-                  학생 접속 · 재입장 PIN 목록
-                </h3>
-                <div style={{ display: 'grid', gap: 7, maxHeight: 260, overflowY: 'auto' }}>
-                  {view.participants.map((p) => (
-                    <div
-                      key={p.id}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        fontSize: 13.5,
-                        padding: '8px 11px',
-                        borderRadius: 10,
-                        background: 'var(--surface-ticket)',
-                        border: '1px solid var(--border-light)',
-                      }}
-                    >
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                        <span
-                          style={{
-                            width: 8,
-                            height: 8,
-                            borderRadius: 99,
-                            background: p.connected || p.isBot ? '#066E50' : '#94A3B8',
-                            display: 'inline-block',
-                          }}
-                          title={p.connected || p.isBot ? '접속 중' : '자리비움'}
-                        />
-                        <strong>{p.trainNumber ? `${p.trainNumber}호` : '-'}</strong> {p.name}
-                        <span className="badge badge-slate" style={{ padding: '2px 8px', fontSize: 12 }}>
-                          {p.role === 'driver' ? '기관사' : p.role === 'stationmaster' ? '역장' : '1인'}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                  <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 900 }}>
+                    학생 접속 · 재입장 PIN 목록
+                  </h3>
+                  <span style={{ fontSize: 12, color: 'var(--ink-muted)', fontWeight: 600 }}>
+                    PIN 길게 눌러 확인
+                  </span>
+                </div>
+                <div style={{ display: 'grid', gap: 7, maxHeight: 280, overflowY: 'auto' }}>
+                  {view.participants.map((p) => {
+                    const isRevealed = revealedPinId === p.id;
+                    return (
+                      <div
+                        key={p.id}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: 8,
+                          fontSize: 13.5,
+                          padding: '8px 11px',
+                          borderRadius: 10,
+                          background: p.kicked ? '#FCECEF' : 'var(--surface-ticket)',
+                          border: `1px solid ${p.kicked ? '#F0A8B4' : 'var(--border-light)'}`,
+                        }}
+                      >
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                          <span
+                            style={{
+                              width: 8,
+                              height: 8,
+                              borderRadius: 99,
+                              background: p.kicked
+                                ? '#C52840'
+                                : p.connected || p.isBot
+                                  ? '#066E50'
+                                  : '#94A3B8',
+                              display: 'inline-block',
+                            }}
+                            title={p.kicked ? '퇴장 처리됨' : p.connected || p.isBot ? '접속 중' : '자리비움'}
+                          />
+                          <strong>{p.trainNumber ? `${p.trainNumber}호` : p.isSpectator ? '관전' : '-'}</strong> {p.name}
+                          <span className="badge badge-slate" style={{ padding: '2px 8px', fontSize: 12 }}>
+                            {p.isSpectator
+                              ? '관전'
+                              : p.role === 'driver'
+                                ? '기관사'
+                                : p.role === 'stationmaster'
+                                  ? '역장'
+                                  : '1인'}
+                          </span>
+                          {p.kicked && (
+                            <span className="badge badge-red" style={{ padding: '2px 7px', fontSize: 11.5 }}>
+                              차단됨
+                            </span>
+                          )}
                         </span>
-                      </span>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span className="mono" style={{ color: 'var(--ink-secondary)', fontWeight: 700 }}>PIN {p.pin}</span>
-                        {!p.isBot && (
-                          confirmKickId === p.id ? (
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <button
+                            type="button"
+                            className="pin-reveal-btn mono"
+                            onPointerDown={() => setRevealedPinId(p.id)}
+                            onPointerUp={() => setRevealedPinId(null)}
+                            onPointerLeave={() => setRevealedPinId(null)}
+                            onBlur={() => setRevealedPinId(null)}
+                            onKeyDown={(e) => {
+                              if (e.key === ' ' || e.key === 'Enter') setRevealedPinId(p.id);
+                            }}
+                            onKeyUp={() => setRevealedPinId(null)}
+                            title="길게 누르면 학생의 PIN이 잠시 표시돼요"
+                          >
+                            PIN {isRevealed ? p.pin : '••••'}
+                          </button>
+                          {!p.isBot && p.kicked ? (
                             <button
-                              className="btn btn-sm btn-danger"
+                              className="btn btn-sm btn-agree"
                               style={{ padding: '4px 9px', minHeight: 30, fontSize: 12 }}
-                              onClick={() => {
-                                send('teacher:kickParticipant', { playerId: p.id });
-                                setConfirmKickId(null);
-                              }}
+                              onClick={() => send('teacher:unkickParticipant', { playerId: p.id })}
                             >
-                              퇴장 확인
+                              재입장 허용
                             </button>
                           ) : (
-                            <button
-                              className="btn btn-sm btn-outline"
-                              style={{ padding: '4px 9px', minHeight: 30, fontSize: 12 }}
-                              onClick={() => setConfirmKickId(p.id)}
-                            >
-                              연결해제
-                            </button>
-                          )
-                        )}
-                      </span>
-                    </div>
-                  ))}
+                            !p.isBot && (
+                              <>
+                                <button
+                                  className="btn btn-sm btn-outline"
+                                  style={{ padding: '4px 8px', minHeight: 30, fontSize: 12 }}
+                                  title="새 4자리 PIN으로 재발급"
+                                  onClick={() => send('teacher:resetPin', { playerId: p.id })}
+                                >
+                                  PIN 재발급
+                                </button>
+                                {confirmKickId === p.id ? (
+                                  <>
+                                    <button
+                                      className="btn btn-sm btn-danger"
+                                      style={{ padding: '4px 9px', minHeight: 30, fontSize: 12 }}
+                                      onClick={() => {
+                                        send('teacher:kickParticipant', { playerId: p.id });
+                                        setConfirmKickId(null);
+                                      }}
+                                    >
+                                      퇴장 확인
+                                    </button>
+                                    <button
+                                      className="btn btn-sm btn-ghost"
+                                      style={{ padding: '4px 6px', minHeight: 30, fontSize: 12 }}
+                                      onClick={() => setConfirmKickId(null)}
+                                    >
+                                      취소
+                                    </button>
+                                  </>
+                                ) : (
+                                  <button
+                                    className="btn btn-sm btn-outline"
+                                    style={{ padding: '4px 9px', minHeight: 30, fontSize: 12 }}
+                                    onClick={() => setConfirmKickId(p.id)}
+                                  >
+                                    퇴장
+                                  </button>
+                                )}
+                              </>
+                            )
+                          )}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
 
                 {view.adjustmentLogs.length > 0 && (

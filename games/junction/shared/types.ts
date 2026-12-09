@@ -264,6 +264,8 @@ export interface AuthoritativeTrain {
   teacherScoreAdjustment: number;
   /** Owners whose non-free private pass this train actually used in the immediately previous round */
   lastRoundUsedPassOwnerIds: string[];
+  /** Unordered partner trade history across recent 2 rounds to block 2- and 3-way alternating cartels */
+  recentPassPartnerHistory?: Array<{ partnerTrainId: string; round: number }>;
   draft: TrainDraft;
   quiz: TrainQuizState;
   lastReceipt: PrivateSettlementReceipt | null;
@@ -357,6 +359,9 @@ export interface StudentPrivateView {
     canEditRouteAndBuild: boolean;
     canEditOffersAndPass: boolean;
     partnerTakeoverAllowed: boolean;
+    /** Seconds remaining until automatic offline takeover activates (null if connected or already active) */
+    partnerTakeoverCountdownSec?: number | null;
+    isSpectator?: boolean;
   };
   myTrain: {
     id: string;
@@ -437,5 +442,6 @@ export interface TeacherControlView {
     packName: string;
     totalQuestions: number;
     categories: string[];
+    questionReuseActive?: boolean;
   };
 }
