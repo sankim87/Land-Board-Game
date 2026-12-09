@@ -78,6 +78,34 @@ interface Camera {
   rot: number;
 }
 
+/** 타일 반경 안에서 타일이 없는 칸 = 호수 */
+export function lakeCells(tiles: Array<{ key: string; q: number; r: number }>) {
+  const R = tiles.reduce((m, t) => Math.max(m, Math.abs(t.q), Math.abs(t.r), Math.abs(t.q + t.r)), 0);
+  const have = new Set(tiles.map((t) => t.key));
+  const out: Array<{ key: string; q: number; r: number }> = [];
+  if (!tiles.length) return out;
+  for (let q = -R; q <= R; q++) {
+    for (let r = Math.max(-R, -q - R); r <= Math.min(R, -q + R); r++) {
+      const key = `${q},${r}`;
+      if (!have.has(key)) out.push({ key, q, r });
+    }
+  }
+  return out;
+}
+
+/** 보물 상자 표식: 금색 상자 + 물음표 (열기 전까지 내용은 비밀) */
+const TreasureMark: React.FC = () => (
+  <g className="atlas-treasure" transform={`translate(${SIZE * 0.36} ${SIZE * 0.08})`} style={{ pointerEvents: 'none' }} aria-label="보물 상자">
+    <ellipse cx={0} cy={15} rx={17} ry={5} fill="#0F172A" opacity=".22" />
+    <g className="atlas-treasure-bob">
+    <rect x={-16} y={-9} width={32} height={23} rx={5} fill="#B45309" stroke="#78350F" strokeWidth={2} />
+    <path d="M-16 -2 C-16 -16 16 -16 16 -2 Z" fill="#F59E0B" stroke="#78350F" strokeWidth={2} />
+    <rect x={-16} y={-3} width={32} height={4} fill="#FCD34D" />
+    <text x={0} y={12} textAnchor="middle" fontSize={15} fontWeight={900} fill="#FFFBEB">?</text>
+    </g>
+  </g>
+);
+
 const clampZoom = (z: number) => Math.min(4, Math.max(0.5, z));
 
 export const AtlasBoard: React.FC<AtlasBoardProps> = ({
@@ -235,6 +263,8 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
   const hexInner = hexPoints(SIZE - 7);
 
   const sorted = useMemo(() => tiles.slice().sort((a, b) => a.r - b.r || a.q - b.q), [tiles]);
+  // 호수: 섬 반경 안인데 타일이 없는 칸 (판마다 랜덤으로 생긴다)
+  const lakes = useMemo(() => lakeCells(tiles), [tiles]);
   const markersByTile = useMemo(() => {
     const m = new Map<string, BoardMarker[]>();
     for (const mk of markers) {
@@ -292,6 +322,17 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
           <rect x={bounds.minX * 3} y={bounds.minY * 3} width={bounds.w * 3} height={bounds.h * 3} fill="url(#atlas-ocean)" />
 
           <g transform={`translate(${cam.panX} ${cam.panY}) rotate(${cam.rot}) scale(${cam.zoom})`}>
+            {/* 호수 (육지가 아닌 칸) */}
+            {lakes.map((c) => {
+              const { x, y } = toXY(c.q, c.r);
+              return (
+                <g key={`lake-${c.key}`} transform={`translate(${x} ${y})`} className="atlas-lake" aria-hidden>
+                  <polygon points={hexPoints(SIZE + 7)} fill="#F5EAD6" />
+                  <polygon points={hexPoints(SIZE - 6)} fill="#7DC8E8" stroke="#4FA8CF" strokeWidth={3} />
+                  <path d="M-22 -4c7-6 14-6 21 0s14 6 21 0M-16 12c6-5 12-5 18 0s12 5 18 0" fill="none" stroke="#fff" strokeOpacity=".7" strokeWidth={3} strokeLinecap="round" />
+                </g>
+              );
+            })}
             {/* 대륙 해안선 림 */}
             {sorted.map((t) => {
               const { x, y } = toXY(t.q, t.r);
@@ -358,6 +399,7 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
                     {t.shield && (
                       <image onError={svgFallback} href={atlasAsset('action-shield')} x={SIZE * 0.22} y={-SIZE * 0.82} width={30} height={30} />
                     )}
+                    {t.treasure && <TreasureMark />}
                     {traps.has(t.key) && (
                       <image onError={svgFallback} href={atlasAsset('action-ink-trap')} x={-SIZE * 0.82} y={-SIZE * 0.82} width={30} height={30} />
                     )}

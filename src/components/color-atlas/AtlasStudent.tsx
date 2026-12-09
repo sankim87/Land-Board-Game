@@ -30,6 +30,7 @@ import {
   MapIcon,
   MegaphoneIcon,
   PlayIcon,
+  SparkIcon,
   TargetIcon,
   TrophyIcon,
   UsersIcon,
@@ -84,6 +85,16 @@ const QuestionCard: React.FC<{
     </div>
   );
 };
+
+/** 엠블럼을 2.5초 안에 7번 누르면 이스터에그 */
+const EMBLEM_TAPS = 7;
+const EMBLEM_LINES = [
+  '엠블럼이 어지럽대요. 그만 돌려 주세요!',
+  '팀 엠블럼이 윙크했어요.',
+  '이 정도면 엠블럼 회전 장인!',
+  '엠블럼: "오늘 우리 팀 컨디션 최고!"',
+  '비밀 탐험가는 이미 당신이에요.',
+];
 
 export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = ({ roomCode, onExit }) => {
   const [name, setName] = useState(() => {
@@ -185,6 +196,36 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   };
 
   const myTeam = pub?.teams.find((t) => t.id === priv?.me.teamId) ?? null;
+
+  // ---- 비밀 기믹 (본인 폰에만): 엠블럼 연타 · 황금 붓 · 행운 문제 연출
+  const taps = useRef<number[]>([]);
+  const [emblemFx, setEmblemFx] = useState<'wiggle' | 'spin' | null>(null);
+  const onEmblemTap = () => {
+    const now = Date.now();
+    taps.current = [...taps.current.filter((t) => now - t < 2500), now];
+    if (taps.current.length >= EMBLEM_TAPS) {
+      taps.current = [];
+      setEmblemFx('spin');
+      if (!privRef.current?.secret.explorer) send({ type: 'secret:tap' });
+      else setToast({ ok: true, msg: EMBLEM_LINES[Math.floor(Math.random() * EMBLEM_LINES.length)], id: now });
+    } else {
+      setEmblemFx('wiggle');
+    }
+  };
+  useEffect(() => {
+    if (!emblemFx) return undefined;
+    const id = window.setTimeout(() => setEmblemFx(null), emblemFx === 'spin' ? 1200 : 380);
+    return () => window.clearTimeout(id);
+  }, [emblemFx]);
+  const [secretFlash, setSecretFlash] = useState<{ id: number; text: string } | null>(null);
+  useEffect(() => {
+    const r = priv?.lastResult;
+    if (!r?.secret) return undefined;
+    setSecretFlash({ id: r.at, text: r.secret === 'BRUSH' ? `황금 붓을 몰래 찾았어요 · 물감 +${r.gained}` : '방금 문제는 행운 문제였어요 · 물감 +5 더' });
+    const id = window.setTimeout(() => setSecretFlash(null), 2600);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastResultAt]);
 
   // 단계가 바뀌면 초안 초기화 + "지금" 탭으로
   useEffect(() => {
@@ -359,7 +400,16 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
     <div className="st-shell" style={teamStyle}>
       <header className="st-head">
         <div className="st-team">
-          {myTeam ? <img onError={svgFallback} src={emblemAsset(myTeam.id)} alt="" /> : null}
+          {myTeam ? (
+            <button
+              type="button"
+              className={`st-emblem-btn ${emblemFx ? `is-${emblemFx}` : ''}`}
+              onClick={onEmblemTap}
+              aria-label={`${myTeam.name} 엠블럼`}
+            >
+              <img onError={svgFallback} src={emblemAsset(myTeam.id)} alt="" />
+            </button>
+          ) : null}
           <div>
             <b>{myTeam?.name ?? '팀 배정 대기'}</b>
             <span>{priv.me.name}{online ? '' : ' · 연결 끊김'}</span>
@@ -374,6 +424,23 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
         </div>
       </header>
       <AtlasGuide open={guideOpen} onClose={closeGuide} initialTab="faq" />
+      {priv.secret.brushSpot !== null && (
+        <button
+          type="button"
+          className={`st-brush is-spot-${priv.secret.brushSpot}`}
+          aria-label="반짝이는 무언가"
+          onClick={() => send({ type: 'secret:brush' })}
+        >
+          <SparkIcon size={22} color="#F59E0B" />
+        </button>
+      )}
+      {secretFlash && (
+        <div key={secretFlash.id} className="st-secret-flash" role="status">
+          <span>쉿!</span>
+          <b>{secretFlash.text}</b>
+          <small>다른 친구에게는 보이지 않아요</small>
+        </div>
+      )}
 
       {inGame && (
         <div className="st-status">
@@ -424,8 +491,12 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                   <>
                     {priv.lastResult && (
                       <div className={`st-result ${priv.lastResult.correct ? 'is-ok' : 'is-bad'}`} role="status">
-                        <b>{priv.lastResult.correct ? `${priv.lastResult.answer === '보급 드론 도착' ? '드론 도착!' : '정답!'} +${priv.lastResult.gained}` : '아쉬워요'}</b>
-                        {priv.lastResult.answer !== '보급 드론 도착' && <span>정답: {priv.lastResult.answer}</span>}
+                        <b>
+                          {priv.lastResult.correct
+                            ? `${priv.lastResult.secret === 'BRUSH' ? '황금 붓 발견!' : priv.lastResult.answer === '보급 드론 도착' ? '드론 도착!' : '정답!'} +${priv.lastResult.gained}${priv.lastResult.secret === 'LUCKY' ? ' · 행운 문제' : ''}`
+                            : '아쉬워요'}
+                        </b>
+                        {priv.lastResult.answer !== '보급 드론 도착' && priv.lastResult.secret !== 'BRUSH' && <span>정답: {priv.lastResult.answer}</span>}
                         {priv.lastResult.explanation && <small>{priv.lastResult.explanation}</small>}
                       </div>
                     )}

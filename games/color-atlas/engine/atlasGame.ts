@@ -38,6 +38,31 @@ export const QUIZ_REWARD: Record<DifficultyLevel, number> = { easy: 10, medium: 
 export const COMBO_BONUS = 10;
 export const WRONG_COOLDOWN_MS = 3000;
 export const MAX_ROUNDS = 5;
+/** 교사가 고를 수 있는 라운드 수 (로비·진행 중 모두). 3 미만이면 언더독 상자·외교가 열리지 않는다. */
+export const ROUND_MIN = 3;
+export const ROUND_MAX = 12;
+/** 단계 시간 배율: 퀴즈 충전·비밀 출격 시간에 곱한다. */
+export type TimePace = 'short' | 'normal' | 'long';
+export const PACE_SCALE: Record<TimePace, number> = { short: 0.75, normal: 1, long: 1.5 };
+export const PACE_LABEL: Record<TimePace, string> = { short: '빠르게', normal: '보통', long: '여유 있게' };
+
+// 보물 상자 (랜덤 배치 아이템): 처음 점령한 팀이 연다. 내용은 열 때 정해진다.
+export type TreasureKind = 'PAINT' | 'CARD' | 'SHIELD' | 'EMPTY';
+export const TREASURE_PAINT = 15;
+export const TREASURE_TABLE: Array<{ kind: TreasureKind; weight: number; title: string }> = [
+  { kind: 'PAINT', weight: 35, title: `물감 보따리 (점령한 학생 +${TREASURE_PAINT})` },
+  { kind: 'SHIELD', weight: 25, title: '방어 코팅 자동 설치' },
+  { kind: 'CARD', weight: 20, title: '역전 카드 +1' },
+  { kind: 'EMPTY', weight: 20, title: '꽝! 빈 상자' },
+];
+
+// 학생 폰 비밀 기믹 (공개 화면에는 나오지 않는다)
+/** 황금 붓: 한 판에 한 번, 정해진 라운드의 퀴즈 충전 중 폰 구석에 잠깐 반짝인다. 누르면 물감 +8 */
+export const SECRET_BRUSH_PAINT = 8;
+/** 행운 문제: 정답을 맞혔을 때 낮은 확률로 몰래 +5 (한 판 최대 2번) */
+export const SECRET_LUCKY_PAINT = 5;
+export const SECRET_LUCKY_CHANCE = 0.08;
+export const SECRET_LUCKY_MAX = 2;
 export const MIN_PLAYERS = 1;
 
 // ---------------------------------------------------------------------------
@@ -80,6 +105,8 @@ export interface PlayerStats {
   anchors: number;
   lightningWins: number;
   diplomacy: number;
+  /** 몰래 찾은 비밀 기믹 수 (황금 붓·행운 문제·숨은 엠블럼) */
+  secrets: number;
 }
 const emptyStats = (): PlayerStats => ({
   captures: 0,
@@ -93,7 +120,19 @@ const emptyStats = (): PlayerStats => ({
   anchors: 0,
   lightningWins: 0,
   diplomacy: 0,
+  secrets: 0,
 });
+
+export interface PlayerSecret {
+  /** 황금 붓이 나타나는 라운드 (0이면 없음) */
+  brushRound: number;
+  /** 폰 화면에서 붓이 숨는 자리 0~5 */
+  brushSpot: number;
+  brushFound: boolean;
+  lucky: number;
+  /** 팀 엠블럼 7번 연타 이스터에그 */
+  tapFound: boolean;
+}
 
 export type DiplomacySignal =
   | { kind: 'TARGET'; tileKey: string; byName: string }
@@ -123,6 +162,8 @@ export interface AtlasTile {
   shield: { teamId: TeamId; expiresAfterRound: number; placedBy?: string } | null;
   inkTrap: { teamId: TeamId; expiresAfterRound: number; placedBy?: string } | null;
   firstCaptured: boolean;
+  /** 아직 열리지 않은 보물 상자 */
+  treasure?: boolean;
 }
 
 export interface AskedQuestion {
@@ -156,7 +197,7 @@ export interface AtlasPlayer {
   cooldownUntil: number;
   currentQuestionId: string | null;
   currentDifficulty: DifficultyLevel | null;
-  lastResult: { correct: boolean; gained: number; answer: string; explanation?: string; at: number } | null;
+  lastResult: { correct: boolean; gained: number; answer: string; explanation?: string; at: number; secret?: 'LUCKY' | 'BRUSH' } | null;
   correct: number;
   wrong: number;
   paintEarned: number;
@@ -175,6 +216,7 @@ export interface AtlasPlayer {
   mission: { id: MissionId; done: boolean; doneRound: number | null } | null;
   stats: PlayerStats;
   receipt: RoundReceipt | null;
+  secret: PlayerSecret;
 }
 
 export interface TeamScore {
@@ -196,6 +238,7 @@ export interface RevealSummary {
   routeGains: Record<TeamId, number>;
   bountyGains?: Record<TeamId, number>;
   missionsCompleted?: number;
+  treasures?: Array<{ tileKey: string; label: string; teamId: TeamId; kind: TreasureKind; title: string }>;
 }
 
 export interface AtlasState {
@@ -228,6 +271,12 @@ export interface AtlasState {
   sosPings: Record<TeamId, { name: string; at: number } | null>;
   /** 일시정지를 누른 호스트 시각 (드론 시간 보정용) */
   pausedAt?: number | null;
+  /** 단계 시간 배율 (교사 설정) */
+  pace: TimePace;
+  /** 이번 판 섬의 호수 칸 (육지가 아님) */
+  lakes: string[];
+  /** 이번 판 보드 출처: random(공정성 통과 랜덤) · symmetric(고정표 회전) · fixed */
+  layoutSource: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -242,6 +291,7 @@ export interface PublicTile {
   owner: TeamId | null;
   base: boolean;
   shield: boolean;
+  treasure: boolean;
 }
 
 export interface AtlasPublicView {
@@ -255,6 +305,11 @@ export interface AtlasPublicView {
   paused: boolean;
   radius: number;
   tiles: PublicTile[];
+  /** 호수 칸 (보드 안쪽의 빈 칸) */
+  lakes: string[];
+  pace: TimePace;
+  roundMin: number;
+  roundMax: number;
   teams: Array<{
     id: TeamId;
     name: string;
@@ -287,7 +342,7 @@ export interface AtlasPublicView {
 }
 
 export interface ClassAward {
-  id: 'reversal' | 'trap' | 'quiz' | 'partner' | 'diplomat' | 'guardian';
+  id: 'reversal' | 'trap' | 'quiz' | 'partner' | 'diplomat' | 'guardian' | 'explorer';
   title: string;
   name: string;
   teamId: TeamId;
@@ -336,6 +391,8 @@ export interface AtlasPrivateView {
   diplomacy: { open: boolean; mine: DiplomacySignal | null };
   receipt: RoundReceipt | null;
   stats: PlayerStats;
+  /** 학생 폰 비밀 기믹 (본인만 본다) */
+  secret: { brushSpot: number | null; found: number; explorer: boolean };
 }
 
 export type AtlasAction =
@@ -348,7 +405,9 @@ export type AtlasAction =
   | { type: 'drone:send' }
   | { type: 'quiz:sos' }
   | { type: 'diplo:set'; kind: 'TARGET'; tileKey: string }
-  | { type: 'diplo:set'; kind: 'PEACE'; teamId: TeamId };
+  | { type: 'diplo:set'; kind: 'PEACE'; teamId: TeamId }
+  | { type: 'secret:brush' }
+  | { type: 'secret:tap' };
 
 export type ActionResult = { ok: true; notice?: string } | { ok: false; error: string };
 
@@ -402,7 +461,11 @@ export function normalize(s: AtlasState): AtlasState {
   s.diplomacy ??= {};
   s.lastCrate ??= null;
   s.sosPings ??= {};
+  s.pace ??= 'normal';
+  s.lakes ??= [];
+  s.layoutSource ??= 'fixed';
   for (const p of Object.values(s.players)) {
+    p.secret ??= { brushRound: 0, brushSpot: 0, brushFound: false, lucky: 0, tapFound: false };
     p.droneUntil ??= null;
     p.dronesThisRound ??= 0;
     p.sosRound ??= 0;
@@ -480,17 +543,24 @@ function cardReservedBy(s: AtlasState, teamId: TeamId, exceptId: string): AtlasP
   return playersOf(s, teamId).find((m) => m.id !== exceptId && m.deployment?.card) ?? null;
 }
 
+/** 단계 시간(초). 퀴즈 충전·비밀 출격만 배율을 곱하고 5초 단위로 맞춘다. */
+export function phaseSeconds(phase: AtlasPhase, pace: TimePace = 'normal'): number {
+  const base = PHASE_SECONDS[phase];
+  if (phase !== 'CHARGE' && phase !== 'DEPLOY') return base;
+  return Math.round((base * (PACE_SCALE[pace] ?? 1)) / 5) * 5;
+}
+
 function setPhase(s: AtlasState, phase: AtlasPhase, now: number) {
   s.phase = phase;
   s.pausedRemainingMs = null;
-  const sec = PHASE_SECONDS[phase];
+  const sec = phaseSeconds(phase, s.pace ?? 'normal');
   s.phaseEndsAt = sec > 0 ? now + sec * 1000 : null;
 }
 
 // ---------------------------------------------------------------------------
 // 생성·로비
 // ---------------------------------------------------------------------------
-export function createAtlasGame(questions: CsvQuestion[], opts: { maxRounds?: number } = {}): AtlasState {
+export function createAtlasGame(questions: CsvQuestion[], opts: { maxRounds?: number; pace?: TimePace } = {}): AtlasState {
   return {
     v: 1,
     phase: 'LOBBY',
@@ -518,7 +588,38 @@ export function createAtlasGame(questions: CsvQuestion[], opts: { maxRounds?: nu
     diplomacy: {},
     lastCrate: null,
     sosPings: {},
+    pace: opts.pace ?? 'normal',
+    lakes: [],
+    layoutSource: 'fixed',
   };
+}
+
+/** 교사 설정: 라운드 수. 진행 중에는 지금 라운드보다 줄일 수 없다. */
+export function setMaxRounds(s: AtlasState, n: number, now: number): ActionResult {
+  normalize(s);
+  if (s.phase === 'RESULT') return { ok: false, error: '이미 끝난 게임이에요.' };
+  if (!Number.isInteger(n)) return { ok: false, error: '라운드 수는 정수로 정해 주세요.' };
+  const lo = s.phase === 'LOBBY' ? ROUND_MIN : Math.max(ROUND_MIN, s.round);
+  const next = Math.max(lo, Math.min(ROUND_MAX, n));
+  if (next === s.maxRounds) return { ok: true };
+  const before = s.maxRounds;
+  s.maxRounds = next;
+  if (s.phase !== 'LOBBY') {
+    // 피버(마지막 라운드)·블라인드 구간이 바뀔 수 있으니 점수를 다시 계산한다.
+    recomputeScores(s);
+    pushLog(s, now, `선생님이 라운드를 ${before} → ${next}로 ${next > before ? '늘렸어요' : '줄였어요'}.`);
+  }
+  s.seq += 1;
+  return { ok: true };
+}
+
+/** 교사 설정: 단계 시간 배율. 다음 단계부터 적용된다. */
+export function setPace(s: AtlasState, pace: TimePace): ActionResult {
+  normalize(s);
+  if (!(pace in PACE_SCALE)) return { ok: false, error: '시간 설정을 다시 골라 주세요.' };
+  s.pace = pace;
+  s.seq += 1;
+  return { ok: true };
 }
 
 export function teamCountFor(playerCount: number): number {
@@ -562,6 +663,7 @@ export function addPlayer(s: AtlasState, id: string, name: string, opts: { isBot
     mission: null,
     stats: emptyStats(),
     receipt: null,
+    secret: { brushRound: 0, brushSpot: 0, brushFound: false, lucky: 0, tapFound: false },
   };
   s.players[id] = p;
   if (s.phase !== 'LOBBY') {
@@ -570,6 +672,9 @@ export function addPlayer(s: AtlasState, id: string, name: string, opts: { isBot
     counts.sort((a, b) => a.n - b.n);
     p.teamId = counts[0]?.id ?? '';
     p.mission = { id: MISSION_ORDER[Object.keys(s.players).length % MISSION_ORDER.length], done: false, doneRound: null };
+    // 늦게 온 학생도 황금 붓 기회를 한 번 받는다 (다음 라운드)
+    p.secret.brushRound = Math.min(s.maxRounds, s.round + 1);
+    p.secret.brushSpot = p.name.length % 6;
   }
   s.seq += 1;
   return p;
@@ -593,8 +698,11 @@ export function startGame(s: AtlasState, now: number, rng: () => number = Math.r
   const list = Object.values(s.players);
   if (list.length < MIN_PLAYERS) return { ok: false, error: '학생이 1명 이상 있어야 시작할 수 있어요.' };
   const teamCount = teamCountFor(list.length);
-  const board = generateAtlasBoard(Math.max(6, list.length), { teamCount });
+  // 매 판 새 보드: 섬 모양(호수)·본부·랜드마크·크리스탈·보물 상자 위치가 바뀐다 (공정성 지표 통과분만)
+  const board = generateAtlasBoard(Math.max(6, list.length), { teamCount, rng });
   s.teamCount = teamCount;
+  s.lakes = board.layout.lakes;
+  s.layoutSource = board.layout.source;
   s.teams = board.teams as AtlasState['teams'];
   s.radius = board.config.hexRadius;
   s.tiles = Object.fromEntries([...board.tiles.entries()].map(([k, t]) => [k, { ...(t as AtlasTile) }]));
@@ -617,12 +725,15 @@ export function startGame(s: AtlasState, now: number, rng: () => number = Math.r
     playersOf(s, t.id).forEach((m, i) => {
       m.mission = { id: order[i % order.length], done: false, doneRound: null };
       m.stats = emptyStats();
+      // 황금 붓은 1~3라운드 중 하나 (라운드 최소값이 3이라 줄여도 사라지지 않는다)
+      m.secret = { brushRound: 1 + Math.floor(rng() * ROUND_MIN), brushSpot: Math.floor(rng() * 6), brushFound: false, lucky: 0, tapFound: false };
     });
   }
   s.round = 1;
   recomputeScores(s);
   setPhase(s, 'CHARGE', now);
-  pushLog(s, now, `${teamCount}팀 · 육지 ${Object.keys(s.tiles).length}칸 보드로 시작했어요.`);
+  const treasureCount = Object.values(s.tiles).filter((t) => t.treasure).length;
+  pushLog(s, now, `${teamCount}팀 · 육지 ${Object.keys(s.tiles).length}칸 · 호수 ${s.lakes.length}곳 · 보물 상자 ${treasureCount}개, 새 지도로 시작했어요.`);
   s.seq += 1;
   return { ok: true };
 }
@@ -696,15 +807,22 @@ export function applyAction(
         p.wrong += 1;
         p.cooldownUntil = now + WRONG_COOLDOWN_MS;
       }
+      // 비밀 기믹: 행운 문제 (본인 폰에만 "쉿!" 연출)
+      const lucky = correct && !p.isBot && p.secret.lucky < SECRET_LUCKY_MAX && rng() < SECRET_LUCKY_CHANCE;
+      if (lucky) {
+        gained += SECRET_LUCKY_PAINT;
+        p.secret.lucky += 1;
+        p.stats.secrets += 1;
+      }
       p.paint += gained;
       p.paintEarned += gained;
-      p.lastResult = { correct, gained, answer: q.answer, explanation: q.explanation, at: now };
+      p.lastResult = { correct, gained, answer: q.answer, explanation: q.explanation, at: now, ...(lucky ? { secret: 'LUCKY' as const } : {}) };
       p.currentQuestionId = null;
       p.currentDifficulty = null;
       p.sosHidden = null;
       checkMissions(s, now);
       s.seq += 1;
-      return { ok: true, notice: correct ? `정답! 물감 +${gained}` : `오답이에요. 정답: ${q.answer}` };
+      return { ok: true, notice: correct ? (lucky ? `쉿! 행운 문제였어요. 물감 +${gained}` : `정답! 물감 +${gained}`) : `오답이에요. 정답: ${q.answer}` };
     }
     case 'deploy:set': {
       if (s.phase !== 'DEPLOY') return { ok: false, error: '지금은 출격 시간이 아니에요.' };
@@ -840,6 +958,24 @@ export function applyAction(
       s.seq += 1;
       return { ok: true, notice: '외교 배지를 전광판에 띄웠어요.' };
     }
+    case 'secret:brush': {
+      const sc = p.secret;
+      if (s.phase !== 'CHARGE' || sc.brushRound !== s.round || sc.brushFound) return { ok: false, error: '아무 일도 일어나지 않았어요.' };
+      sc.brushFound = true;
+      p.paint += SECRET_BRUSH_PAINT;
+      p.paintEarned += SECRET_BRUSH_PAINT;
+      p.stats.secrets += 1;
+      p.lastResult = { correct: true, gained: SECRET_BRUSH_PAINT, answer: '황금 붓 발견', at: now, secret: 'BRUSH' };
+      s.seq += 1;
+      return { ok: true, notice: `몰래 찾았다! 황금 붓 물감 +${SECRET_BRUSH_PAINT}` };
+    }
+    case 'secret:tap': {
+      if (p.secret.tapFound) return { ok: true };
+      p.secret.tapFound = true;
+      p.stats.secrets += 1;
+      s.seq += 1;
+      return { ok: true, notice: '숨은 엠블럼을 깨웠어요. 비밀 탐험가 칭호!' };
+    }
     default:
       return { ok: false, error: '알 수 없는 행동이에요.' };
   }
@@ -910,7 +1046,7 @@ function contestedTileKeys(s: AtlasState): Set<string> {
   return new Set([...byTile.entries()].filter(([, teams]) => teams.size >= 2).map(([k]) => k));
 }
 
-function beginRound(s: AtlasState, now: number) {
+function beginRound(s: AtlasState, now: number, rng: () => number = Math.random) {
   // 이월 상한(30) → 크리스탈 보너스 순환 분배 (감사 #5)
   for (const t of s.teams) {
     // 이월 상한(30)은 접속 여부와 상관없이 팀원 전원에게 적용한다.
@@ -940,7 +1076,43 @@ function beginRound(s: AtlasState, now: number) {
     s.sosPings[t.id] = null;
   }
   grantUnderdogCrates(s, now);
+  spawnTreasure(s, now, rng);
   setPhase(s, 'CHARGE', now);
+}
+
+/**
+ * 라운드 시작 때 열린 보물 상자 수만큼 비면 중립 초원에 1개를 새로 떨어뜨린다.
+ * 자리: 팀별 "가장 가까운 우리 땅까지 거리"의 차이가 가장 작은 칸들 중 무작위 (특정 팀 앞마당에 떨어지지 않게).
+ */
+export function spawnTreasure(s: AtlasState, now: number, rng: () => number = Math.random): string | null {
+  const live = Object.values(s.tiles).filter((t) => t.treasure).length;
+  if (live >= s.teams.length) return null;
+  const owned = new Map(s.teams.map((t) => [t.id, Object.values(s.tiles).filter((x) => x.ownerTeamId === t.id)]));
+  const dist = (a: AtlasTile, b: AtlasTile) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+  const cands = Object.values(s.tiles)
+    .filter((t) => t.terrain === 'MEADOW' && !t.ownerTeamId && !t.treasure && !t.inkTrap)
+    .map((t) => {
+      const ds = s.teams.map((tm) => Math.min(...(owned.get(tm.id) ?? []).map((o) => dist(o, t)), 99));
+      return { t, spread: Math.max(...ds) - Math.min(...ds), near: Math.min(...ds) };
+    })
+    .filter((c) => c.near >= 1);
+  if (!cands.length) return null;
+  const best = Math.min(...cands.map((c) => c.spread));
+  const pool = cands.filter((c) => c.spread === best);
+  const pick = pool[Math.floor(rng() * pool.length)].t;
+  pick.treasure = true;
+  pushLog(s, now, `${pick.label}에 보물 상자가 새로 떨어졌어요.`);
+  return pick.key;
+}
+
+function rollTreasure(rng: () => number): (typeof TREASURE_TABLE)[number] {
+  const total = TREASURE_TABLE.reduce((a, t) => a + t.weight, 0);
+  let x = rng() * total;
+  for (const t of TREASURE_TABLE) {
+    x -= t.weight;
+    if (x < 0) return t;
+  }
+  return TREASURE_TABLE[TREASURE_TABLE.length - 1];
 }
 
 export function advancePhase(s: AtlasState, now: number, rng: () => number = Math.random): ActionResult {
@@ -971,12 +1143,12 @@ export function advancePhase(s: AtlasState, now: number, rng: () => number = Mat
         pushLog(s, now, `충돌 ${contested.size}곳 · 번개 퀴즈 10초!`);
         break;
       }
-      resolveRound(s, now);
+      resolveRound(s, now, rng);
       setPhase(s, 'REVEAL', now);
       break;
     }
     case 'LIGHTNING':
-      resolveRound(s, now);
+      resolveRound(s, now, rng);
       setPhase(s, 'REVEAL', now);
       break;
     case 'REVEAL':
@@ -985,7 +1157,7 @@ export function advancePhase(s: AtlasState, now: number, rng: () => number = Mat
         pushLog(s, now, '게임 종료! 결산을 확인하세요.');
       } else {
         s.round += 1;
-        beginRound(s, now);
+        beginRound(s, now, rng);
         pushLog(s, now, `${s.round}라운드 시작${s.round === s.maxRounds ? ' · 피버! 노선 점수 2배' : ''}`);
       }
       break;
@@ -1037,7 +1209,7 @@ function teamName(s: AtlasState, id: TeamId | null | undefined) {
   return s.teams.find((t) => t.id === id)?.name ?? '중립';
 }
 
-export function resolveRound(s: AtlasState, now: number) {
+export function resolveRound(s: AtlasState, now: number, rng: () => number = Math.random) {
   normalize(s);
   const tiles = tileMap(s);
   const lines: string[] = [];
@@ -1218,6 +1390,32 @@ export function resolveRound(s: AtlasState, now: number) {
     }
   }
 
+  // 2.5) 보물 상자: 이번 라운드에 주인이 생긴(바뀐) 상자 칸은 새 주인 팀이 연다
+  const treasures: NonNullable<RevealSummary['treasures']> = [];
+  for (const t of tiles.values()) {
+    if (!t.treasure || !t.ownerTeamId || ownerBefore.get(t.key) === t.ownerTeamId) continue;
+    const team = t.ownerTeamId;
+    const roll = rollTreasure(rng);
+    t.treasure = false;
+    const who = contributors(t.key, team).filter((id) => s.players[id]);
+    if (roll.kind === 'PAINT') {
+      // 직접 칠한 학생이 없으면(포위로 넘어온 경우) 팀원 모두 +5
+      const targets = who.length ? who : playersOf(s, team).map((m) => m.id);
+      const each = who.length ? TREASURE_PAINT : 5;
+      for (const id of targets) {
+        s.players[id].paint += each;
+        s.players[id].paintEarned += each;
+      }
+    } else if (roll.kind === 'CARD') {
+      s.teamCards[team] = (s.teamCards[team] ?? 0) + 1;
+    } else if (roll.kind === 'SHIELD' && !t.isBase && !t.shield && !t.inkTrap) {
+      t.shield = { teamId: team, expiresAfterRound: s.round + 1 };
+    }
+    const title = roll.kind === 'PAINT' && !who.length ? '물감 보따리 (팀원 모두 +5)' : roll.title;
+    treasures.push({ tileKey: t.key, label: t.label, teamId: team, kind: roll.kind, title });
+    lines.push(`${teamName(s, team)} · ${t.label} 보물 상자 → ${title}`);
+  }
+
   // 3) 현상금: 직전 라운드 단독 1등 팀의 땅이 다른 팀으로 넘어가면 (직접 점령·포위 모두) 그 팀에 누적 +15 / 수도 +30
   const bountyGains: Record<TeamId, number> = {};
   if (bountyTeam) {
@@ -1313,12 +1511,14 @@ export function resolveRound(s: AtlasState, now: number) {
       headline = `${label} 출격 무효`;
       detail = '팀 역전 카드를 다른 팀원이 먼저 써서 2칸 점프를 할 수 없었어요. 물감은 그대로예요.';
     }
+    const box = won ? treasures.find((x) => x.tileKey === d.tileKey && x.teamId === p.teamId) : undefined;
+    if (box) detail += ` 보물 상자를 열었어요: ${box.title}.`;
     p.receipt = { ...base, action: 'CAPTURE', tileLabel: label, ok: Boolean(won) && !voidExpress.has(p.id), headline, detail: detail.trim() };
   }
 
   const newlyDone = checkMissions(s, now);
   if (lines.length === 0) lines.push('이번 라운드는 판세 변화가 없어요.');
-  s.lastReveal = { round: s.round, lines, events, capturedKeys, flippedKeys, anchorKeys, routeGains, bountyGains, missionsCompleted: newlyDone };
+  s.lastReveal = { round: s.round, lines, events, capturedKeys, flippedKeys, anchorKeys, routeGains, bountyGains, missionsCompleted: newlyDone, treasures };
   for (const l of lines.slice(0, 6)) pushLog(s, now, l);
 }
 
@@ -1470,6 +1670,8 @@ export function computeAwards(s: AtlasState): AtlasAwards {
   push('partner', '최고의 파트너', best((p) => p.stats.coop), (v) => `협동 출격 ${v}번`);
   push('diplomat', '전략 외교관', best((p) => p.stats.diplomacy + p.stats.bountyTakes), (v) => `외교·탈환 ${v}번`);
   push('guardian', '철벽 수호자', best((p) => p.stats.shieldBlocks), (v) => `방어 ${v}번 성공`);
+  // 결산에서야 공개되는 비밀: 폰에서 몰래 찾은 기믹 수
+  push('explorer', '비밀 탐험가', best((p) => p.stats.secrets, (p) => !p.isBot), (v) => `숨은 비밀 ${v}개 발견`);
   return {
     winnerTeamId: ranked[0]?.id ?? null,
     mvp: mvp ? { name: mvp.name, teamId: mvp.teamId, correct: mvp.correct } : null,
@@ -1504,7 +1706,12 @@ export function projectPublic(s: AtlasState, now: number): AtlasPublicView {
       owner: t.ownerTeamId,
       base: t.isBase,
       shield: Boolean(t.shield),
+      treasure: Boolean(t.treasure),
     })),
+    lakes: s.lakes,
+    pace: s.pace,
+    roundMin: s.phase === 'LOBBY' ? ROUND_MIN : Math.max(ROUND_MIN, s.round),
+    roundMax: ROUND_MAX,
     teams: s.teams.map((t) => ({
       id: t.id,
       name: t.name,
@@ -1577,5 +1784,11 @@ export function projectPrivate(s: AtlasState, playerId: string): AtlasPrivateVie
     diplomacy: { open: s.round >= DIPLOMACY_FROM_ROUND && s.phase === 'DEPLOY', mine: s.diplomacy[p.teamId] ?? null },
     receipt: p.receipt,
     stats: p.stats,
+    secret: {
+      brushSpot:
+        s.phase === 'CHARGE' && p.secret.brushRound === s.round && !p.secret.brushFound && s.pausedRemainingMs === null ? p.secret.brushSpot : null,
+      found: p.stats.secrets,
+      explorer: p.secret.tapFound,
+    },
   };
 }
