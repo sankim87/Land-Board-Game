@@ -13,11 +13,10 @@ import type { BoardPing } from './AtlasBoard.js';
 import { atlasAsset, emblemAsset, svgFallback } from './atlasAssets.js';
 import { useAtlasHost } from './useAtlasHost.js';
 import { AtlasGuide } from './AtlasGuide.js';
+import { AwardIcon } from './AwardIcon.js';
 import {
   BoltIcon,
-  BombIcon,
   BookIcon,
-  BulbIcon,
   CoinIcon,
   CrownIcon,
   EyeOffIcon,
@@ -27,10 +26,8 @@ import {
   LockIcon,
   MedalIcon,
   PaletteIcon,
-  ShieldIcon,
   SparkIcon,
   TargetIcon,
-  TrapIcon,
   TrophyIcon,
 } from '../icons/GameIcons.js';
 import './atlas.css';
@@ -283,7 +280,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
             <ul>
               {aw.classAwards.map((a) => (
                 <li key={a.id} style={{ ['--team' as string]: teamOf(a.teamId)?.main ?? '#94A3B8' }}>
-                  <span className="atlas-award-icon" aria-hidden>{renderAwardIcon(a.id)}</span>
+                  <span className="atlas-award-icon" aria-hidden><AwardIcon id={a.id} size={22} colored /></span>
                   <div>
                     <small>{a.title}</small>
                     <b>{a.name}</b>
@@ -446,18 +443,6 @@ function renderPhaseIcon(phase: AtlasPhase) {
     case 'LIGHTNING': return <BoltIcon size={20} color="#D97706" />;
     case 'REVEAL': return <SparkIcon size={20} color="#059669" />;
     default: return <PaletteIcon size={20} color="#475569" />;
-  }
-}
-
-function renderAwardIcon(id: string) {
-  switch (id) {
-    case 'reversal': return <BombIcon size={22} color="#E11D48" />;
-    case 'trap': return <TrapIcon size={22} color="#475569" />;
-    case 'quiz': return <BulbIcon size={22} color="#D97706" />;
-    case 'partner': return <HandshakeIcon size={22} color="#059669" />;
-    case 'diplomat': return <TargetIcon size={22} color="#0284C7" />;
-    case 'guardian': return <ShieldIcon size={22} color="#4F46E5" />;
-    default: return <TrophyIcon size={22} color="#D97706" />;
   }
 }
 

@@ -18,10 +18,10 @@ import { useCoordToggle } from './AtlasBoardView.js';
 import { atlasAsset, emblemAsset, svgFallback } from './atlasAssets.js';
 import { AtlasGuide } from './AtlasGuide.js';
 import { Timer } from './AtlasHost.js';
+import { AwardIcon } from './AwardIcon.js';
 import {
   BoltIcon,
   BombIcon,
-  BulbIcon,
   CoinIcon,
   DroneIcon,
   GiftIcon,
@@ -30,10 +30,7 @@ import {
   MapIcon,
   MegaphoneIcon,
   PlayIcon,
-  ShieldIcon,
-  SparkIcon,
   TargetIcon,
-  TrapIcon,
   TrophyIcon,
   UsersIcon,
 } from '../icons/GameIcons.js';
@@ -412,7 +409,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                     />
                     {priv.question.choices.length >= 3 && !priv.sos.usedThisRound && (
                       <button type="button" className="st-sos" onClick={() => send({ type: 'quiz:sos' })}>
-                        <SparkIcon size={16} /> 팀 SOS · 보기 2개 지우기 <small>라운드 1번</small>
+                        <MegaphoneIcon size={16} /> 팀 SOS · 보기 2개 지우기 <small>라운드 1번</small>
                       </button>
                     )}
                   </>
@@ -631,7 +628,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                 <p className="st-final-team">우리 팀 <b>{myTeam?.rank}위</b> · {myTeam?.score.total}점</p>
                 {myMvp >= 0 && <p className="st-badge st-inline-ic"><TrophyIcon size={16} color="#D97706" /> 개인 MVP {myMvp + 1}위</p>}
                 {myAwards.map((a) => (
-                  <p key={a.id} className="st-badge st-inline-ic">{renderStudentAwardIcon(a.id)} {a.title} · {a.value}</p>
+                  <p key={a.id} className="st-badge st-inline-ic"><AwardIcon id={a.id} size={15} /> {a.title} · {a.value}</p>
                 ))}
                 <dl className="st-stats">
                   <div><dt>정답</dt><dd>{priv.me.correct}</dd></div>
@@ -689,7 +686,12 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                 <li key={t.id} style={{ ['--team' as string]: t.main }} className={t.id === myTeam?.id ? 'is-me' : ''}>
                   <img onError={svgFallback} src={emblemAsset(t.id)} alt="" />
                   <b>{t.name}</b>
-                  {pub.bountyTeamId === t.id && <em aria-label="현상금"><CoinIcon size={16} /></em>}
+                  {pub.bountyTeamId === t.id && (
+                    <em>
+                      <CoinIcon size={16} />
+                      <span className="atlas-sr-only">현상금</span>
+                    </em>
+                  )}
                   <strong>{pub.blindRanking ? '???' : t.score.total}</strong>
                 </li>
               ))}
@@ -725,18 +727,6 @@ function renderTabIcon(id: StudentTab) {
     case 'map': return <MapIcon size={17} />;
     case 'mission': return <LockIcon size={17} />;
     case 'team': return <UsersIcon size={17} />;
-  }
-}
-
-function renderStudentAwardIcon(id: string) {
-  switch (id) {
-    case 'reversal': return <BombIcon size={15} />;
-    case 'trap': return <TrapIcon size={15} />;
-    case 'quiz': return <BulbIcon size={15} />;
-    case 'partner': return <HandshakeIcon size={15} />;
-    case 'diplomat': return <TargetIcon size={15} />;
-    case 'guardian': return <ShieldIcon size={15} />;
-    default: return <TrophyIcon size={15} />;
   }
 }
 

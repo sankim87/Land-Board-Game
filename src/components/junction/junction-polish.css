@@ -982,7 +982,7 @@
 
 /* 하단 탭이 있을 때 마지막 내용이 가려지지 않게 */
 .mobile-app:has(.jx-m-tabbar) {
-  padding-bottom: 96px;
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
 /* 퀴즈 보기: 4가지 색 번호로 크게 */
@@ -1581,12 +1581,29 @@
 
 .jx-start-sub {
   min-height: 56px;
-  padding: 0 18px;
+  padding: 6px 18px;
   border-radius: 16px;
   font-size: 15px;
   background: rgba(255, 255, 255, 0.08);
   color: #f8fafc;
   border-color: rgba(255, 255, 255, 0.24);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  line-height: 1.2;
+}
+
+.jx-start-sub strong {
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.jx-start-sub small {
+  font-size: 13px;
+  font-weight: 700;
+  color: #fde68a;
 }
 
 .jx-start-sub:hover:not(:disabled) {
@@ -1649,6 +1666,13 @@
   justify-content: space-between;
   align-items: center;
   gap: 10px;
+}
+
+.jx-roster-hint {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  margin-top: -6px;
 }
 
 .jx-roster-count {
@@ -1936,8 +1960,36 @@
   display: grid;
   grid-template-columns: minmax(0, 1.38fr) minmax(380px, 0.92fr);
   gap: 16px;
-  height: calc(100vh - 186px);
   min-height: 520px;
+}
+
+@media (min-width: 1081px) {
+  .lbg-stage.jx-console-live {
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .lbg-stage.jx-console-live .jx-director-shell {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .lbg-stage.jx-console-live .jx-live-deck {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .lbg-stage.jx-console-live .jx-live-grid {
+    flex: 1;
+    min-height: 0;
+  }
 }
 
 .jx-board-stage {
@@ -2256,10 +2308,6 @@
 .jx-board-stage-canvas .board-3d-toolbar {
   top: 10px;
   bottom: auto;
-}
-
-.mobile-app {
-  padding-bottom: calc(92px + env(safe-area-inset-bottom));
 }
 
 .sr-only {

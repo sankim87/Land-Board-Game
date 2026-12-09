@@ -177,7 +177,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
   const shortJoinUrl = studentUrl.replace(/^https?:\/\//, '');
 
   return (
-    <div className="lbg-stage">
+    <div className={`lbg-stage ${pub.phase !== 'LOBBY' ? 'jx-console-live' : ''}`}>
       {/* LOCAL mode warning banner */}
       {transportMode === 'LOCAL' && (
         <div className="local-mode-banner" role="alert">
@@ -371,7 +371,8 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                   disabled={view.participants.length < 2}
                   onClick={() => send('teacher:startGame', { practice: true })}
                 >
-                  연습 1라운드
+                  <strong>연습 1라운드</strong>
+                  <small>점수 미반영</small>
                 </button>
               </div>
               {view.participants.length < 2 && (
@@ -421,6 +422,13 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                   </button>
                 </div>
               </div>
+              {view.participants.length > 0 && (
+                <div className="jx-roster-hint">
+                  {isPairPreview
+                    ? '↑/↓ 버튼으로 2인 1조 짝 순서를 바꿀 수 있어요 · PIN은 길게 눌러 확인'
+                    : 'PIN은 길게 눌러 확인해요'}
+                </div>
+              )}
 
               {/* PARTICIPANT GRID */}
               {view.participants.length === 0 ? (
@@ -467,6 +475,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                             className="jx-mini-btn"
                             disabled={!prev}
                             title="위로"
+                            aria-label={`${p.name} 위로`}
                             onClick={() =>
                               prev && send('teacher:swapParticipants', { playerIdA: p.id, playerIdB: prev.id })
                             }
@@ -478,6 +487,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                             className="jx-mini-btn"
                             disabled={!next}
                             title="아래로"
+                            aria-label={`${p.name} 아래로`}
                             onClick={() =>
                               next && send('teacher:swapParticipants', { playerIdA: p.id, playerIdB: next.id })
                             }
@@ -540,19 +550,27 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                   {PHASE_STEPS.map((st, idx) => (
                     <span
                       key={st.id}
-                      className={`jx-phase-pip ${idx === phaseStepIdx ? 'is-now' : idx < phaseStepIdx ? 'is-done' : ''}`}
+                      className={`jx-phase-pip ${
+                        pub.phase === 'DEBRIEF' || idx < phaseStepIdx
+                          ? 'is-done'
+                          : idx === phaseStepIdx
+                            ? 'is-now'
+                            : ''
+                      }`}
                     >
                       {st.label}
                     </span>
                   ))}
                   {pub.phase === 'DEBRIEF' && <span className="jx-phase-pip is-now">결산</span>}
                 </div>
-                <div className={`jx-clock-readout mono ${pub.paused ? 'is-paused' : pub.timerRemainingSec <= 15 ? 'is-urgent' : ''}`}>
-                  <ClockIcon size={20} color="currentColor" />
-                  <span>
-                    {Math.floor(pub.timerRemainingSec / 60)}:{String(pub.timerRemainingSec % 60).padStart(2, '0')}
-                  </span>
-                </div>
+                {pub.phase !== 'DEBRIEF' && (
+                  <div className={`jx-clock-readout mono ${pub.paused ? 'is-paused' : pub.timerRemainingSec <= 15 ? 'is-urgent' : ''}`}>
+                    <ClockIcon size={20} color="currentColor" />
+                    <span>
+                      {Math.floor(pub.timerRemainingSec / 60)}:{String(pub.timerRemainingSec % 60).padStart(2, '0')}
+                    </span>
+                  </div>
+                )}
                 {(pub.phase === 'NEGOTIATE' || pub.phase === 'FINALIZE') && (
                   <span className="jx-ready-pill mono">
                     확정 {readyTrainsCount}/{view.trainOps.length}
@@ -561,52 +579,58 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
               </div>
 
               <div className="jx-director-actions">
+                {pub.phase !== 'DEBRIEF' && (
+                  <>
+                    <button
+                      type="button"
+                      className="jx-cmd-btn"
+                      onClick={() => send('teacher:togglePause')}
+                    >
+                      {pub.paused ? <PlayIcon size={15} /> : <PauseIcon size={15} />}
+                      {pub.paused ? '재개' : '일시정지'}
+                    </button>
+                    <button
+                      type="button"
+                      className="jx-cmd-btn mono"
+                      onClick={() => send('teacher:adjustTimer', { deltaSec: -30 })}
+                    >
+                      -30초
+                    </button>
+                    <button
+                      type="button"
+                      className="jx-cmd-btn mono"
+                      onClick={() => send('teacher:adjustTimer', { deltaSec: 30 })}
+                    >
+                      +30초
+                    </button>
+                    <button
+                      type="button"
+                      className="jx-cmd-btn"
+                      onClick={() => send('teacher:runBotsNow')}
+                    >
+                      봇 실행
+                    </button>
+                    <button
+                      type="button"
+                      className="jx-cmd-btn is-primary"
+                      onClick={() => send('teacher:advancePhase')}
+                    >
+                      {pub.phase === 'FINALIZE'
+                        ? readyTrainsCount < view.trainOps.length
+                          ? `강제 마감 (${readyTrainsCount}/${view.trainOps.length})`
+                          : '운행 시작'
+                        : pub.phase === 'RESOLVE'
+                          ? pub.round >= pub.totalRounds
+                            ? '최종 결산'
+                            : '다음 라운드'
+                          : '강제 다음 단계'}
+                      <ArrowRightIcon size={16} />
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
-                  className="jx-cmd-btn"
-                  onClick={() => send('teacher:togglePause')}
-                >
-                  {pub.paused ? <PlayIcon size={15} /> : <PauseIcon size={15} />}
-                  {pub.paused ? '재개' : '일시정지'}
-                </button>
-                <button
-                  type="button"
-                  className="jx-cmd-btn mono"
-                  onClick={() => send('teacher:adjustTimer', { deltaSec: -30 })}
-                >
-                  -30초
-                </button>
-                <button
-                  type="button"
-                  className="jx-cmd-btn mono"
-                  onClick={() => send('teacher:adjustTimer', { deltaSec: 30 })}
-                >
-                  +30초
-                </button>
-                <button
-                  type="button"
-                  className="jx-cmd-btn"
-                  onClick={() => send('teacher:runBotsNow')}
-                >
-                  봇 실행
-                </button>
-                <button
-                  type="button"
-                  className="jx-cmd-btn is-primary"
-                  onClick={() => send('teacher:advancePhase')}
-                >
-                  {pub.phase === 'FINALIZE'
-                    ? '운행 시작'
-                    : pub.phase === 'RESOLVE'
-                      ? pub.round >= pub.totalRounds
-                        ? '최종 결산'
-                        : '다음 라운드'
-                      : '다음 단계'}
-                  <ArrowRightIcon size={16} />
-                </button>
-                <button
-                  type="button"
-                  className="jx-cmd-btn is-subtle"
+                  className={`jx-cmd-btn ${pub.phase === 'DEBRIEF' ? 'is-primary' : 'is-subtle'}`}
                   onClick={() => setConfirmReturnLobby(true)}
                 >
                   로비로
@@ -771,6 +795,18 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                           </div>
                         </div>
                       ))}
+                      {view.adjustmentLogs.length > 0 && (
+                        <div className="jx-log-box">
+                          <div className="jx-log-title">최근 교사 조정 기록</div>
+                          {view.adjustmentLogs.slice(0, 4).map((log) => (
+                            <div key={log.id} className="jx-log-item">
+                              R{log.round} · <strong>{log.trainLabel}</strong> (
+                              {log.creditDelta >= 0 ? `+${log.creditDelta}C` : `${log.creditDelta}C`},{' '}
+                              {log.scoreDelta >= 0 ? `+${log.scoreDelta}점` : `${log.scoreDelta}점`}) — {log.reason}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                 ) : (
@@ -803,6 +839,14 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                                       ? '역장'
                                       : '1인'}
                               </span>
+                              {p.kicked && (
+                                <span
+                                  className="badge badge-red"
+                                  style={{ padding: '2px 8px', fontSize: 13 }}
+                                >
+                                  퇴장됨
+                                </span>
+                              )}
                             </span>
 
                             <span className="jx-student-tools">
@@ -879,19 +923,6 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                           </div>
                         );
                       })}
-
-                      {view.adjustmentLogs.length > 0 && (
-                        <div className="jx-log-box">
-                          <div className="jx-log-title">최근 교사 조정 기록</div>
-                          {view.adjustmentLogs.slice(0, 4).map((log) => (
-                            <div key={log.id} className="jx-log-item">
-                              R{log.round} · <strong>{log.trainLabel}</strong> (
-                              {log.creditDelta >= 0 ? `+${log.creditDelta}C` : `${log.creditDelta}C`},{' '}
-                              {log.scoreDelta >= 0 ? `+${log.scoreDelta}점` : `${log.scoreDelta}점`}) — {log.reason}
-                            </div>
-                          ))}
-                        </div>
-                      )}
                     </div>
                   </div>
                 )}

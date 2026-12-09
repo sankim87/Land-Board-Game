@@ -74,6 +74,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
   const [partnerNoteInput, setPartnerNoteInput] = useState('');
   // U-5: Student phone defaults to lightweight 2D canvas; 3D Three.js is opt-in and lazy-loaded
   const [use3DBoard, setUse3DBoard] = useState(false);
+  const [showTextSummary, setShowTextSummary] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
   const [hudPop, setHudPop] = useState<{ id: number; text: string; tone: 'gold' | 'emerald' } | null>(null);
   const prevMetricsRef = useRef<{ score: number; wallet: number } | null>(null);
@@ -256,7 +257,11 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
     };
 
     return (
-      <div className="card" style={{ padding: 8 }}>
+      <div
+        className="card"
+        style={{ padding: 8 }}
+        aria-describedby={interactive && myTrain ? 'jx-board-text-summary' : undefined}
+      >
         <div
           style={{
             display: 'flex',
@@ -264,19 +269,34 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
             alignItems: 'center',
             gap: 8,
             padding: '2px 4px 8px',
+            flexWrap: 'wrap',
           }}
         >
           <span style={{ fontSize: 14, fontWeight: 800, color: 'var(--ink-secondary)' }}>
             {use3DBoard ? '3D 보드 (드래그 회전)' : '2D 보드 (선로 터치)'}
           </span>
-          <button
-            type="button"
-            className="btn btn-sm btn-outline"
-            style={{ minHeight: 34, padding: '4px 10px', fontSize: 14 }}
-            onClick={() => setUse3DBoard((v) => !v)}
-          >
-            {use3DBoard ? '2D 보드로 보기' : '3D 보드로 보기'}
-          </button>
+          <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+            {interactive && myTrain && (
+              <button
+                type="button"
+                className={`btn btn-sm ${showTextSummary ? 'btn-dark' : 'btn-outline'}`}
+                style={{ minHeight: 34, padding: '4px 10px', fontSize: 14 }}
+                aria-expanded={showTextSummary}
+                aria-controls="jx-board-text-summary-panel"
+                onClick={() => setShowTextSummary((v) => !v)}
+              >
+                {showTextSummary ? '글 요약 닫기' : '글로 보기'}
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-sm btn-outline"
+              style={{ minHeight: 34, padding: '4px 10px', fontSize: 14 }}
+              onClick={() => setUse3DBoard((v) => !v)}
+            >
+              {use3DBoard ? '2D 보드로 보기' : '3D 보드로 보기'}
+            </button>
+          </div>
         </div>
         {use3DBoard ? (
           <LazyTransitBoard3D {...commonProps} />
@@ -389,7 +409,14 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
             <span className="jx-m-phase-hint">{nowActionGuide}</span>
           </div>
           {showClock && (
-            <span className="jx-m-clock mono" aria-label="남은 시간">
+            <span
+              className="jx-m-clock mono"
+              aria-label={
+                pub.paused
+                  ? '일시정지'
+                  : `남은 시간 ${Math.floor(pub.timerRemainingSec / 60)}분 ${pub.timerRemainingSec % 60}초`
+              }
+            >
               {pub.paused ? (
                 <PauseIcon size={18} color="currentColor" />
               ) : (
@@ -690,7 +717,8 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                     목적지 <strong style={{ color: '#FCE49C' }}>{myTrain.currentDestinationLabel}</strong>
                   </span>
                   <span className="mono" style={{ fontSize: 14, color: '#E2E8F0' }}>
-                    지름길 {deliveryComparison.allTracksSteps}칸 · 공용 {deliveryComparison.publicSteps}칸
+                    지름길 {deliveryComparison.allTracksSteps}칸({deliveryComparison.allTracksTurns}턴) · 공용{' '}
+                    {deliveryComparison.publicSteps}칸({deliveryComparison.publicTurns}턴)
                   </span>
                 </div>
               )}
@@ -730,32 +758,57 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
               </nav>
 
               {/* Interactive 2D Board (default) or Lazy-loaded 3D Board */}
-              {tab !== 'deals' && (
-                <>
-                  {renderBoard(true, true)}
-                  <div className="sr-only">
-                    현재 역:{' '}
-                    {pub.map.stations[myTrain.stationId]?.name ?? pub.map.stations[myTrain.stationId]?.code ?? myTrain.stationId}{' '}
-                    · 목적지: {myTrain.currentDestinationLabel} · 인접 선로:{' '}
-                    {getAdjacentEdges(pub.map, myTrain.stationId)
-                      .map((e) => {
-                        const to = getOtherStation(e, myTrain.stationId);
-                        const st = pub.map.stations[to];
-                        const owner = e.ownerTrainId ? pub.trains.find((t) => t.id === e.ownerTrainId) : null;
-                        const label =
-                          e.kind === 'public'
-                            ? '공용(무료)'
-                            : e.kind === 'candidate'
-                              ? '건설 가능 후보'
-                              : owner?.id === myTrain.id
-                                ? '내 선로'
-                                : `${owner?.numberLabel ?? '?'}호 소유`;
-                        return `${st?.name ?? st?.code ?? to}(${label})`;
-                      })
-                      .join(', ')}
-                  </div>
-                </>
-              )}
+              {tab !== 'deals' && (() => {
+                const stationName =
+                  pub.map.stations[myTrain.stationId]?.name ??
+                  pub.map.stations[myTrain.stationId]?.code ??
+                  myTrain.stationId;
+                const adjacentList = getAdjacentEdges(pub.map, myTrain.stationId).map((e) => {
+                  const to = getOtherStation(e, myTrain.stationId);
+                  const st = pub.map.stations[to];
+                  const owner = e.ownerTrainId ? pub.trains.find((t) => t.id === e.ownerTrainId) : null;
+                  const label =
+                    e.kind === 'public'
+                      ? '공용(무료)'
+                      : e.kind === 'candidate'
+                        ? '건설 가능 후보'
+                        : owner?.id === myTrain.id
+                          ? '내 선로'
+                          : `${owner?.numberLabel ?? '?'}호 소유`;
+                  return `${st?.name ?? st?.code ?? to}(${label})`;
+                });
+                const summaryText = `현재 역: ${stationName} · 목적지: ${myTrain.currentDestinationLabel} · 인접 선로: ${adjacentList.join(', ')}`;
+                return (
+                  <>
+                    {renderBoard(true, true)}
+                    <div id="jx-board-text-summary" className="sr-only">
+                      {summaryText}
+                    </div>
+                    {showTextSummary && (
+                      <div
+                        id="jx-board-text-summary-panel"
+                        className="card"
+                        style={{
+                          padding: '12px 14px',
+                          fontSize: 14,
+                          lineHeight: 1.55,
+                          color: 'var(--ink-primary)',
+                          background: 'var(--surface-ticket)',
+                        }}
+                      >
+                        <div style={{ fontWeight: 900, marginBottom: 4 }}>현재 위치와 인접 선로 요약</div>
+                        <div>
+                          현재 역 <strong>{stationName}</strong> · 목적지{' '}
+                          <strong>{myTrain.currentDestinationLabel}</strong>
+                        </div>
+                        <div style={{ marginTop: 4, color: 'var(--ink-secondary)' }}>
+                          인접 선로: {adjacentList.join(', ')}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
 
               {/* TAB 1: MAP INTERACTION & BUILD/MAINTENANCE */}
               {tab === 'map' && (

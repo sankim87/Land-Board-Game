@@ -289,7 +289,6 @@ export interface AtlasPublicView {
 export interface ClassAward {
   id: 'reversal' | 'trap' | 'quiz' | 'partner' | 'diplomat' | 'guardian';
   title: string;
-  icon: string;
   name: string;
   teamId: TeamId;
   value: string;
@@ -1457,21 +1456,20 @@ export function computeAwards(s: AtlasState): AtlasAwards {
     return list[0] ?? null;
   };
   const classAwards: ClassAward[] = [];
-  const push = (id: ClassAward['id'], title: string, icon: string, hit: { p: AtlasPlayer; v: number } | null, fmt: (v: number) => string) => {
-    if (hit) classAwards.push({ id, title, icon, name: hit.p.name, teamId: hit.p.teamId, value: fmt(hit.v) });
+  const push = (id: ClassAward['id'], title: string, hit: { p: AtlasPlayer; v: number } | null, fmt: (v: number) => string) => {
+    if (hit) classAwards.push({ id, title, name: hit.p.name, teamId: hit.p.teamId, value: fmt(hit.v) });
   };
-  push('reversal', '역전의 폭격수', 'reversal', best((p) => p.stats.reversals), (v) => `상대 땅 ${v}칸 역전`);
-  push('trap', '그림자 함정술사', 'trap', best((p) => p.stats.trapHits), (v) => `함정 ${v}번 적중`);
+  push('reversal', '역전의 폭격수', best((p) => p.stats.reversals), (v) => `상대 땅 ${v}칸 역전`);
+  push('trap', '그림자 함정술사', best((p) => p.stats.trapHits), (v) => `함정 ${v}번 적중`);
   push(
     'quiz',
     '지식의 등대',
-    'quiz',
     best((p) => Math.round((p.correct / Math.max(1, p.correct + p.wrong)) * 100), (p) => p.correct + p.wrong >= 3),
     (v) => `정답률 ${v}%`,
   );
-  push('partner', '최고의 파트너', 'partner', best((p) => p.stats.coop), (v) => `협동 출격 ${v}번`);
-  push('diplomat', '전략 외교관', 'diplomat', best((p) => p.stats.diplomacy + p.stats.bountyTakes), (v) => `외교·탈환 ${v}번`);
-  push('guardian', '철벽 수호자', 'guardian', best((p) => p.stats.shieldBlocks), (v) => `방어 ${v}번 성공`);
+  push('partner', '최고의 파트너', best((p) => p.stats.coop), (v) => `협동 출격 ${v}번`);
+  push('diplomat', '전략 외교관', best((p) => p.stats.diplomacy + p.stats.bountyTakes), (v) => `외교·탈환 ${v}번`);
+  push('guardian', '철벽 수호자', best((p) => p.stats.shieldBlocks), (v) => `방어 ${v}번 성공`);
   return {
     winnerTeamId: ranked[0]?.id ?? null,
     mvp: mvp ? { name: mvp.name, teamId: mvp.teamId, correct: mvp.correct } : null,
