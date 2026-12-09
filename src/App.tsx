@@ -966,7 +966,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Ultra-Minimal Editorial Header */}
-      <header className="atelier-topbar">
+      <header className="atelier-topbar jx-portal-topbar">
         <div className="atelier-brand">
           <img
             src={`${import.meta.env.BASE_URL}assets/png/locomotive-icon.png`}
@@ -995,7 +995,7 @@ export const App: React.FC = () => {
             ← 게임 선택
           </button>
           <button className="btn btn-sm btn-agree" onClick={() => setTutorialOpen(true)}>
-            <BookIcon size={16} /> 모션 가이드 · Q&A
+            <BookIcon size={16} /> 규칙 · Q&A
           </button>
         </div>
       </header>
