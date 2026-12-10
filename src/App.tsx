@@ -1046,22 +1046,15 @@ export const App: React.FC = () => {
             </p>
           </div>
 
-          {/* Strictly 2 Primary Actions */}
+          {/* 실제 수업 흐름이 먼저: 교사가 방을 만들고 학생이 QR로 들어온다. 체험은 아래 '체험하기' 탭으로 옮겼다. */}
           <div className="portal-primary-actions">
             <button
               className="btn btn-lg btn-agree"
               disabled={busy}
-              onClick={() => void launchInstantDemo(5, 'auto', 'display')}
-            >
-              3D 보드 바로 체험하기
-              <ArrowRightIcon size={17} />
-            </button>
-            <button
-              className="btn btn-lg btn-outline"
-              disabled={busy}
               onClick={() => void createTeacherRoom()}
             >
               교사 방 만들기
+              <ArrowRightIcon size={17} />
             </button>
           </div>
 
@@ -1139,7 +1132,7 @@ export const App: React.FC = () => {
                   setFormError(null);
                 }}
               >
-                16명 페어 체험
+                체험하기
               </button>
             </div>
 
@@ -1218,18 +1211,33 @@ export const App: React.FC = () => {
             )}
 
             {joinTab === 'pair' && (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                <span style={{ fontSize: 14, color: 'var(--ink-secondary)', fontWeight: 600 }}>
-                  기관사↔역장 2인 1조 교대 모드로 8×8 대형 맵 체험
-                </span>
-                <button
-                  className="btn btn-sm btn-dark"
-                  style={{ flexShrink: 0 }}
-                  disabled={busy}
-                  onClick={() => void launchInstantDemo(15, 'pair', 'display')}
-                >
-                  시작
-                </button>
+              <div style={{ display: 'grid', gap: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                  <span style={{ fontSize: 14, color: 'var(--ink-secondary)', fontWeight: 600 }}>
+                    봇 5명과 3D 보드 둘러보기 (혼자 체험)
+                  </span>
+                  <button
+                    className="btn btn-sm btn-dark"
+                    style={{ flexShrink: 0 }}
+                    disabled={busy}
+                    onClick={() => void launchInstantDemo(5, 'auto', 'display')}
+                  >
+                    시작
+                  </button>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                  <span style={{ fontSize: 14, color: 'var(--ink-secondary)', fontWeight: 600 }}>
+                    기관사↔역장 2인 1조 교대 모드로 8×8 대형 맵 체험 (봇 15명)
+                  </span>
+                  <button
+                    className="btn btn-sm btn-dark"
+                    style={{ flexShrink: 0 }}
+                    disabled={busy}
+                    onClick={() => void launchInstantDemo(15, 'pair', 'display')}
+                  >
+                    시작
+                  </button>
+                </div>
               </div>
             )}
 

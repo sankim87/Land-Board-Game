@@ -636,9 +636,16 @@
   .atlas-island-ping { animation: none; }
 }
 
-/* SVG 칸: 마우스 클릭 때 생기는 기본 포커스 사각형 제거, 키보드 포커스는 유지 */
-.atlas-board :focus:not(:focus-visible) { outline: none; }
-.atlas-tile:focus-visible { outline: 3px solid #2563EB; outline-offset: 2px; }
+/* SVG 칸: 브라우저 기본 사각형(포커스 테두리·모바일 터치 하이라이트)을 없애고, 칸 모양 그대로 육각형으로 표시한다 */
+.atlas-board, .atlas-board * { -webkit-tap-highlight-color: transparent; }
+.atlas-board svg:focus, .atlas-tile:focus { outline: none; }
+.atlas-focus-ring { opacity: 0; pointer-events: none; }
+.atlas-tile:focus-visible .atlas-focus-ring { opacity: 1; }
+.atlas-sel-ripple { transform-box: fill-box; transform-origin: center; animation: atlas-sel-ripple .55s ease-out 1 both; }
+@keyframes atlas-sel-ripple { from { transform: scale(.82); opacity: .9; } to { transform: scale(1.22); opacity: 0; } }
+.atlas-selected-fill { animation: atlas-sel-fill .35s ease-out 1; }
+@keyframes atlas-sel-fill { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .atlas-sel-ripple, .atlas-selected-fill, .atlas-selected-ring { animation: none; } }
 
 /* 390×844에서도 스크롤 없이 '출격 확정'이 보이게: 버튼 줄을 아래 탭 바로 위에 붙인다 */
 .st-sheet .st-confirm { position: sticky; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 3; background: #fff; margin: 0 -16px; padding: 10px 16px; box-shadow: 0 -10px 18px -14px rgba(15, 23, 42, .45); }
