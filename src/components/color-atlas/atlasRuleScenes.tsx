@@ -123,8 +123,8 @@ const Hex: React.FC<HexProps> = ({ x, y, s, terrain, team, img, show = true, sca
 
 const Img: React.FC<{ src: string; alt?: string }> = ({ src, alt = '' }) => <img src={src} alt={alt} onError={svgFallback} />;
 
-/** 보물 상자: 새 에셋(treasure-chest.png)이 있으면 그것을, 없으면 아이콘을 쓴다. */
-const CHEST_URL = `${import.meta.env.BASE_URL}color-atlas/assets/v2/treasure-chest.png`;
+/** 보물 상자: 새 에셋(item-treasure.png)이 있으면 그것을, 없으면 아이콘을 쓴다. */
+const CHEST_URL = `${import.meta.env.BASE_URL}color-atlas/assets/v2/item-treasure.png`;
 const Chest: React.FC = () => {
   const [ok, setOk] = React.useState(true);
   return ok ? (
