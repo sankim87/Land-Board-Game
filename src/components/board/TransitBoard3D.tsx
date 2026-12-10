@@ -164,6 +164,35 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
 
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('diorama');
   const [showCoords, setShowCoords] = useState(false);
+  /** 보드 가장자리에 박힌 체스판식 좌표 눈금(A·B·C / 1·2·3). 2D 지도와 같은 키로 기억한다. */
+  const [showRulers, setShowRulers] = useState(() => {
+    try {
+      return window.localStorage.getItem('junction.board.rulers') !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  const toggleRulers = () => {
+    setShowRulers((v) => {
+      try {
+        window.localStorage.setItem('junction.board.rulers', v ? 'off' : 'on');
+      } catch {
+        /* 저장 못 해도 켜고 끄기는 된다 */
+      }
+      return !v;
+    });
+  };
+  const rulerGroupRef = useRef<THREE.Group | null>(null);
+  const showRulersRef = useRef(showRulers);
+  showRulersRef.current = showRulers;
+  useEffect(() => {
+    if (rulerGroupRef.current) {
+      rulerGroupRef.current.visible = showRulers;
+      if (rendererRef.current) rendererRef.current.shadowMap.needsUpdate = true;
+      requestRenderRef.current();
+    }
+  }, [showRulers]);
+  const rulerTexturesRef = useRef<THREE.Texture[]>([]);
   const [showOwnerTags, setShowOwnerTags] = useState(false);
   const [resolveReplayNonce, setResolveReplayNonce] = useState(0);
   const [hoveredEdgeLabel, setHoveredEdgeLabel] = useState<string | null>(null);
@@ -373,15 +402,19 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
           id: `lm_${st.id}`,
           worldPos: new THREE.Vector3(base.x, 0.25, base.z + 0.52),
           kind: 'landmark',
-          text: st.name,
+          // 좌표를 켜면 이름 앞에 좌표도 붙인다(이름 있는 역도 몇 행·몇 열인지 보이게)
+          text: showCoords ? `${st.code} ${st.name}` : st.name,
           accent: Boolean(isDest),
         });
       } else if (showCoords) {
+        // 기차가 서 있는 역은 기차 이름표에 좌표가 가려지기 쉬워 우선순위를 높이고 역 아래쪽에 둔다.
+        const occupied = curTrains.some((t) => t.stationId === st.id);
         list.push({
           id: `cd_${st.id}`,
-          worldPos: new THREE.Vector3(base.x, 0.14, base.z + 0.38),
+          worldPos: new THREE.Vector3(base.x, 0.14, base.z + (occupied ? 0.62 : 0.38)),
           kind: 'stationCode',
           text: st.code,
+          accent: occupied,
         });
       }
     }
@@ -734,10 +767,19 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
       stationCode: 1,
     };
 
+    // 확대하면 좌표·이름표 글씨도 함께 커지게: 처음 카메라 거리 대비 배율을 CSS 변수로 넘긴다.
+    const baseCamDist = Math.max(1, initialPose.pos.distanceTo(initialPose.target));
+    let lastZoomVar = '';
     const projectLabels = () => {
       const cw = renderer.domElement.clientWidth;
       const ch = renderer.domElement.clientHeight;
       if (cw <= 0 || ch <= 0) return;
+      const camDist = camera.position.distanceTo(controls.target);
+      const zoomVar = Math.min(2.4, Math.max(0.9, baseCamDist / Math.max(0.5, camDist))).toFixed(2);
+      if (zoomVar !== lastZoomVar && containerRef.current) {
+        lastZoomVar = zoomVar;
+        containerRef.current.style.setProperty('--b3d-zoom', zoomVar);
+      }
 
       // U-4: Project and resolve 2D screen-space overlaps in priority order so badges stay legible.
       const items: Array<{
@@ -768,7 +810,10 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
         }
         const w = Math.max(24, el.offsetWidth || anchor.text.length * 8 + 14);
         const h = Math.max(18, el.offsetHeight || 22);
-        const prio = LABEL_PRIORITY[anchor.kind] + (anchor.accent ? 0.5 : 0);
+        const prio =
+          anchor.kind === 'stationCode' && anchor.accent
+            ? 8.7 // 기차가 서 있는 역 좌표는 기차 번호표보다 먼저 자리를 잡는다
+            : LABEL_PRIORITY[anchor.kind] + (anchor.accent ? 0.5 : 0);
         items.push({ anchor, el, sx, sy, w, h, prio });
       }
 
@@ -818,7 +863,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
         }
 
         const isLowPriority =
-          item.anchor.kind === 'ownerRail' || item.anchor.kind === 'stationCode';
+          item.anchor.kind === 'ownerRail' || (item.anchor.kind === 'stationCode' && !item.anchor.accent);
         if (!found && isLowPriority) {
           item.el.style.opacity = '0';
           continue;
@@ -1632,6 +1677,58 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
       group.add(landmark);
     }
 
+    // 10. 체스판식 좌표 눈금: 보드 가장자리(여백)에 박힌 큼직한 글자 타일. 위·아래에 A·B·C, 왼쪽·오른쪽에 1·2·3.
+    for (const t of rulerTexturesRef.current) t.dispose();
+    rulerTexturesRef.current = [];
+    const rulerGroup = new THREE.Group();
+    rulerGroup.name = 'coord-rulers';
+    const tileGeom = new THREE.BoxGeometry(0.74, 0.05, 0.74);
+    const tileSideMat = new THREE.MeshStandardMaterial({ color: 0x1b2632, roughness: 0.5 });
+    const makeRulerTile = (label: string, x: number, z: number) => {
+      const cvs = document.createElement('canvas');
+      cvs.width = 128;
+      cvs.height = 128;
+      const ctx = cvs.getContext('2d');
+      if (!ctx) return;
+      ctx.fillStyle = '#1b2632';
+      ctx.fillRect(0, 0, 128, 128);
+      ctx.strokeStyle = '#e0a42e';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(6, 6, 116, 116);
+      ctx.fillStyle = '#fce49c';
+      ctx.font = '900 92px "JetBrains Mono", "SFMono-Regular", Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, 64, 70);
+      const tex = new THREE.CanvasTexture(cvs);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      rulerTexturesRef.current.push(tex);
+      const topMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55 });
+      const tile = new THREE.Mesh(tileGeom, [tileSideMat, tileSideMat, topMat, tileSideMat, tileSideMat, tileSideMat]);
+      tile.position.set(x, 0.026, z);
+      tile.receiveShadow = true;
+      rulerGroup.add(tile);
+    };
+    const letters = 'ABCDEFGHIJ';
+    const zNorth = -boardD / 2 - marginZ * 0.62;
+    const zSouth = boardD / 2 + marginZ * 0.62;
+    const xWest = -boardW / 2 - marginX * 0.62;
+    const xEast = boardW / 2 + marginX * 0.62;
+    for (let c = 0; c < map.cols; c += 1) {
+      const p = worldOf(c, 0, 0);
+      makeRulerTile(letters[c] ?? '?', p.x, zNorth);
+      makeRulerTile(letters[c] ?? '?', p.x, zSouth);
+    }
+    for (let r = 0; r < map.rows; r += 1) {
+      const p = worldOf(0, r, 0);
+      makeRulerTile(String(r + 1), xWest, p.z);
+      makeRulerTile(String(r + 1), xEast, p.z);
+    }
+    rulerGroup.visible = showRulersRef.current;
+    group.add(rulerGroup);
+    rulerGroupRef.current = rulerGroup;
+
     if (rendererRef.current) {
       rendererRef.current.shadowMap.needsUpdate = true;
     }
@@ -2387,6 +2484,15 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
             aria-pressed={showCoords}
           >
             좌표 {showCoords ? 'ON' : 'OFF'}
+          </button>
+          <button
+            type="button"
+            className={`b3d-ctrl-btn ${showRulers ? 'is-active' : ''}`}
+            onClick={toggleRulers}
+            aria-pressed={showRulers}
+            title="보드 가장자리에 A·B·C / 1·2·3 좌표 눈금을 크게 보여 줍니다"
+          >
+            좌표 눈금 {showRulers ? 'ON' : 'OFF'}
           </button>
         </div>
       </div>

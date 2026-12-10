@@ -682,7 +682,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
             )}
 
             {/* VIEWPORT-FITTED 2-COLUMN STAGE (BOARD LEFT + TABBED OPS DRAWER RIGHT) */}
-            <div className="jx-live-grid is-board-first">
+            <div className="jx-live-grid is-board-first has-side-dock">
               {/* LEFT: FULL-HEIGHT LIVE 3D BOARD AT EYE LEVEL */}
               <section className="jx-board-stage" aria-label="실시간 철도 지도">
                 <div className="jx-board-stage-head">
@@ -702,13 +702,15 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                 </div>
               </section>
 
-              {/* 열차·학생 관리: 평소엔 닫힌 오른쪽 패널. 오른쪽 탭으로 연다. */}
+              {/* 열차·학생 관리: 넓은 화면에서는 지도 옆 칸에 붙어 있다(지도를 가리지 않음). 좁은 화면에서는 오른쪽 탭으로 연다. */}
               <SidePanel
                 title="열차 · 학생 관리"
                 tabLabel="열차·학생 관리"
                 tabIcon={<UsersIcon size={18} color="#F2C96B" />}
-                storageKey="junction.teacher.side"
-                width={460}
+                storageKey="junction.teacher.dock"
+                width={440}
+                dock
+                defaultOpen
                 className="jx-ops-side"
               >
                 <div className="jx-ops-tabs" role="tablist">
