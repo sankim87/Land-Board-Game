@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { StudentPrivateView } from '../../../games/junction/shared/types.js';
+import { soundEngine } from '../../../platform/audio/soundEngine.js';
 import { EyeOffIcon, MysteryBoxIcon, TargetIcon } from '../icons/GameIcons.js';
 
 type Send = (action: string, payload?: Record<string, unknown>) => void;
@@ -152,6 +153,7 @@ export function useSecretTrainBadge(send: Send, enabled: boolean) {
       window.requestAnimationFrame(() => setHonking(true));
       if (honkOffRef.current) window.clearTimeout(honkOffRef.current);
       honkOffRef.current = window.setTimeout(() => setHonking(false), 650);
+      soundEngine.playWhistle();
       try {
         navigator.vibrate?.([60, 40, 120]);
       } catch {

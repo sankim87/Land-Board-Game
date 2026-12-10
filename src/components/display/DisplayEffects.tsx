@@ -85,6 +85,7 @@ export const RoundCallouts: React.FC<{ view: PublicBoardView }> = ({ view }) => 
           else if (ev.kind === 'blocked') soundEngine.playBlocked();
           else if (ev.kind === 'pass') soundEngine.playPass();
           else if (ev.kind === 'plaza') soundEngine.playPlazaBloom();
+          else if (ev.kind === 'box') soundEngine.play('crate');
           else soundEngine.playRailClack();
         }, CALLOUT_START_MS + idx * CALLOUT_EACH_MS),
       );
