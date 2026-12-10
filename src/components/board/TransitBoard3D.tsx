@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BoardToolDrawer } from '../shell/BoardToolDrawer.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type {
@@ -2332,7 +2333,8 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
         })}
       </div>
 
-      {/* Minimal Floating 3D Camera Controls (Color Atlas Calm Bar) */}
+      {/* 보기 도구: 평소엔 버튼 1개, 누르면 서랍처럼 펼쳐진다 */}
+      <BoardToolDrawer compact={compact} label="보드 보기 도구">
       <div className="board-3d-toolbar">
         <div className="board-3d-presets" role="group" aria-label="3D 카메라 시점">
           {(
@@ -2388,6 +2390,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
           </button>
         </div>
       </div>
+      </BoardToolDrawer>
     </div>
   );
 };
