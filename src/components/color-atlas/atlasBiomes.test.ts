@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { generateAtlasBoard } from '../../../games/color-atlas/shared/hexGrid.js';
 import { computeBiomes, HEX_DIRS, riverPiece, type BiomeInfo } from './atlasBiomes.js';
 
 function board(radius: number, lakes: string[]) {
@@ -58,5 +59,24 @@ describe('atlasBiomes', () => {
         expect(got).toEqual([a, b].sort());
       }
     }
+  });
+
+  it('기존 강 옆 칸을 피해 돌아가는 두 번째 강도 만든다 (PR #24 리뷰 재현: 시드 281)', () => {
+    let seed = 281;
+    const rng = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 2 ** 32;
+    };
+    const b = generateAtlasBoard(16, { teamCount: 3, rng });
+    const tiles = [...b.tiles.values()].map((t: { key: string; q: number; r: number; terrain: string; isBase: boolean }) => ({
+      key: t.key,
+      q: t.q,
+      r: t.r,
+      terrain: t.terrain,
+      base: t.isBase,
+    }));
+    const m = computeBiomes(tiles, b.layout.lakes);
+    const springs = [...m.entries()].filter(([, v]) => v.spring).map(([k]) => k).sort();
+    expect(springs).toEqual(['-2,0', '0,-3']);
   });
 });

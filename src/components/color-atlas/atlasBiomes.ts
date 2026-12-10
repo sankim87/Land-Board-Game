@@ -141,8 +141,9 @@ export function computeBiomes(tiles: BiomeTileInput[], lakeKeys: Iterable<string
       let best: { tiles: string[]; mouthDir: number } | null = null;
       for (const src of springs) {
         if (touches(src.key)) continue;
-        const path = lowestPathToWater(src, byKey, field, used, isWater);
-        if (!path || path.tiles.length < minLen || path.tiles.some(touches)) continue;
+        // 기존 강과 닿는 칸은 탐색 단계에서부터 막는다. 그래야 돌아가는 길이 있을 때 두 번째 강이 사라지지 않는다.
+        const path = lowestPathToWater(src, byKey, field, touches, isWater);
+        if (!path || path.tiles.length < minLen) continue;
         if (!best || path.tiles.length > best.tiles.length) best = path;
       }
       if (!best) break;
@@ -175,7 +176,7 @@ function lowestPathToWater(
   src: BiomeTileInput,
   byKey: Map<string, BiomeTileInput>,
   field: Map<string, { elev: number; wet: number }>,
-  used: Set<string>,
+  blocked: (key: string) => boolean,
   isWater: (q: number, r: number) => boolean,
 ): { tiles: string[]; mouthDir: number } | null {
   const dist = new Map<string, number>([[src.key, 0]]);
@@ -208,7 +209,7 @@ function lowestPathToWater(
     for (const [dq, dr] of HEX_DIRS) {
       const k = `${t.q + dq},${t.r + dr}`;
       const n = byKey.get(k);
-      if (!n || !isLand(n) || used.has(k)) continue;
+      if (!n || !isLand(n) || blocked(k)) continue;
       // 내리막을 좋아하고 오르막은 싫어한다
       const step = 1 + Math.max(0, field.get(k)!.elev - field.get(cur)!.elev) * 6;
       const nd = cd + step;
