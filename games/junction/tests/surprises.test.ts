@@ -299,3 +299,26 @@ describe('광장 공정성', () => {
     }
   });
 });
+
+describe('리뷰 반영: 게임 중 설정 묶음 변경', () => {
+  it('게임 중 rounds와 단계 시간을 함께 넘기면 둘 다 적용된다', () => {
+    const engine = new JunctionEngine('U1', 'host');
+    spawnBots(engine, 4);
+    engine.startGame({ totalRounds: 3, rng: mulberry32(12) });
+    const res = engine.updateSettings({ rounds: 6, quizSec: 90, negotiateSec: 150 });
+    expect(res.ok).toBe(true);
+    expect(engine.totalRounds).toBe(6);
+    expect(engine.settings.rounds).toBe(6);
+    expect(engine.settings.quizSec).toBe(90);
+    expect(engine.settings.negotiateSec).toBe(150);
+  });
+
+  it('게임 중 잘못된 rounds면 단계 시간도 바뀌지 않는다', () => {
+    const engine = new JunctionEngine('U2', 'host');
+    spawnBots(engine, 4);
+    engine.startGame({ totalRounds: 3, rng: mulberry32(13) });
+    const before = engine.settings.quizSec;
+    expect(engine.updateSettings({ rounds: 0, quizSec: 90 }).ok).toBe(false);
+    expect(engine.settings.quizSec).toBe(before);
+  });
+});

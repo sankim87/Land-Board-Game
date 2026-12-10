@@ -364,9 +364,16 @@ export class JunctionEngine {
       if (typeof r !== 'number' || !Number.isInteger(r) || r < MIN_TOTAL_ROUNDS || r > MAX_TOTAL_ROUNDS) {
         return { ok: false, error: `라운드 수는 ${MIN_TOTAL_ROUNDS}~${MAX_TOTAL_ROUNDS} 사이의 정수여야 해요.` };
       }
-      if (!inSetup) return this.setTotalRounds(r);
-      next.rounds = r;
-      changed.push('라운드');
+      if (inSetup) {
+        next.rounds = r;
+        changed.push('라운드');
+      } else {
+        // 게임 중에는 진행 라운드 검사를 거친다. 실패하면 아무것도 바꾸지 않고, 성공하면 단계 시간도 이어서 적용한다.
+        const roundsRes = this.setTotalRounds(r);
+        if (!roundsRes.ok) return roundsRes;
+        next.rounds = this.totalRounds;
+        changed.push('라운드');
+      }
     }
     for (const key of Object.keys(PHASE_SEC_LIMITS) as Array<keyof typeof PHASE_SEC_LIMITS>) {
       const v = patch[key];

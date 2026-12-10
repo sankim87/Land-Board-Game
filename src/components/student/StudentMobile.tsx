@@ -353,8 +353,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
           )}
           <div className="jx-m-head-row">
             <span
-              key={`honk-${secretBadge.honkKey}`}
-              className={`jx-m-num mono ${secretBadge.honkKey > 0 ? 'jx-honk' : ''}`}
+              className={`jx-m-num mono ${secretBadge.honking ? 'jx-honk' : ''}`}
               {...secretBadge.badgeProps}
             >
               {myTrain ? `${myTrain.numberLabel}호` : <TrainIcon size={22} color="currentColor" />}

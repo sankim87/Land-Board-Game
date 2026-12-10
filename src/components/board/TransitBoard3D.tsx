@@ -180,6 +180,13 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
   const liveTrainPosRef = useRef<Map<string, THREE.Vector3>>(new Map());
 
   const waterTexRef = useRef<THREE.CanvasTexture | null>(null);
+  /** 물음표 상자 텍스처·재질·형상: 한 번만 만들고 언마운트 때 해제(장면을 다시 그릴 때마다 새로 만들면 GPU 메모리가 샌다) */
+  const mysteryBoxAssetsRef = useRef<{
+    tex: THREE.CanvasTexture;
+    sideMat: THREE.MeshStandardMaterial;
+    topMat: THREE.MeshStandardMaterial;
+    geom: THREE.BoxGeometry;
+  } | null>(null);
   const sandstoneTexRef = useRef<THREE.CanvasTexture | null>(null);
   const woodTexRef = useRef<WoodTableTextureSet | null>(null);
   const meadowTexRef = useRef<THREE.CanvasTexture | null>(null);
@@ -1283,6 +1290,13 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
       sandstoneTex.dispose();
       meadowTex.dispose();
       shadowTex.dispose();
+      if (mysteryBoxAssetsRef.current) {
+        mysteryBoxAssetsRef.current.tex.dispose();
+        mysteryBoxAssetsRef.current.sideMat.dispose();
+        mysteryBoxAssetsRef.current.topMat.dispose();
+        mysteryBoxAssetsRef.current.geom.dispose();
+        mysteryBoxAssetsRef.current = null;
+      }
       if (boardSurfaceTexRef.current) {
         boardSurfaceTexRef.current.westMap.dispose();
         boardSurfaceTexRef.current.westBump.dispose();
@@ -1695,27 +1709,33 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
     // 2.5 물음표 상자: 역 옆에 떠 있는 보라색 큐브(네 옆면에 "?")
     const boxes = map.mysteryBoxes ?? [];
     if (boxes.length > 0) {
-      const qCanvas = document.createElement('canvas');
-      qCanvas.width = 128;
-      qCanvas.height = 128;
-      const qx = qCanvas.getContext('2d');
-      if (qx) {
-        qx.fillStyle = '#7C3AED';
-        qx.fillRect(0, 0, 128, 128);
-        qx.strokeStyle = '#F5F3FF';
-        qx.lineWidth = 10;
-        qx.strokeRect(5, 5, 118, 118);
-        qx.fillStyle = '#FEF3C7';
-        qx.font = '900 92px system-ui, sans-serif';
-        qx.textAlign = 'center';
-        qx.textBaseline = 'middle';
-        qx.fillText('?', 64, 70);
+      if (!mysteryBoxAssetsRef.current) {
+        const qCanvas = document.createElement('canvas');
+        qCanvas.width = 128;
+        qCanvas.height = 128;
+        const qx = qCanvas.getContext('2d');
+        if (qx) {
+          qx.fillStyle = '#7C3AED';
+          qx.fillRect(0, 0, 128, 128);
+          qx.strokeStyle = '#F5F3FF';
+          qx.lineWidth = 10;
+          qx.strokeRect(5, 5, 118, 118);
+          qx.fillStyle = '#FEF3C7';
+          qx.font = '900 92px system-ui, sans-serif';
+          qx.textAlign = 'center';
+          qx.textBaseline = 'middle';
+          qx.fillText('?', 64, 70);
+        }
+        const tex = new THREE.CanvasTexture(qCanvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        mysteryBoxAssetsRef.current = {
+          tex,
+          sideMat: new THREE.MeshStandardMaterial({ map: tex, roughness: 0.4, emissive: 0x3b0764, emissiveIntensity: 0.25 }),
+          topMat: new THREE.MeshStandardMaterial({ color: 0xa78bfa, roughness: 0.35 }),
+          geom: new THREE.BoxGeometry(0.42, 0.42, 0.42),
+        };
       }
-      const qTex = new THREE.CanvasTexture(qCanvas);
-      qTex.colorSpace = THREE.SRGBColorSpace;
-      const sideMat = new THREE.MeshStandardMaterial({ map: qTex, roughness: 0.4, emissive: 0x3b0764, emissiveIntensity: 0.25 });
-      const topMat = new THREE.MeshStandardMaterial({ color: 0xa78bfa, roughness: 0.35 });
-      const boxGeom = new THREE.BoxGeometry(0.42, 0.42, 0.42);
+      const { sideMat, topMat, geom: boxGeom } = mysteryBoxAssetsRef.current;
       for (const box of boxes) {
         const st = map.stations[box.stationId];
         if (!st) continue;

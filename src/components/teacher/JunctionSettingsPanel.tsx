@@ -54,7 +54,7 @@ export const JunctionSettingsPanel: React.FC<Props> = ({ settings, send }) => {
 
   return (
     <div className="jx-setup-panel" aria-label="게임 설정">
-      <div className="jx-setup-row">
+      <div className="jx-setup-row is-inline">
         <span className="jx-setup-label">라운드</span>
         <div className="jx-stepper" role="group" aria-label="라운드 수">
           <button type="button" onClick={() => setRounds(settings.rounds - 1)} disabled={settings.rounds <= 1} aria-label="라운드 줄이기">
@@ -68,6 +68,16 @@ export const JunctionSettingsPanel: React.FC<Props> = ({ settings, send }) => {
         <span className="jx-setup-hint">약 {estimateMinutes(settings)}분 · 게임 중에도 늘리고 줄일 수 있어요</span>
       </div>
 
+      <details className="jx-setup-more">
+        <summary>
+          <span>세부 설정</span>
+          <em>
+            {TIME_PRESETS.find((p) => p.id === timePreset)?.title ?? '사용자 시간'} ·{' '}
+            {MAP_OPTIONS.find((o) => o.id === settings.mapVariation)?.title} ·{' '}
+            {BOX_OPTIONS.find((o) => o.id === settings.mysteryBoxes)?.title} · 비밀 미션{' '}
+            {settings.secretMissions ? '켬' : '끔'}
+          </em>
+        </summary>
       <div className="jx-setup-row">
         <span className="jx-setup-label">단계 시간</span>
         <div className="jx-mode-strip">
@@ -132,6 +142,7 @@ export const JunctionSettingsPanel: React.FC<Props> = ({ settings, send }) => {
           <strong>비밀 미션</strong> 열차마다 자기 폰에만 보이는 미션 1개 (달성 +3점)
         </span>
       </label>
+      </details>
     </div>
   );
 };
