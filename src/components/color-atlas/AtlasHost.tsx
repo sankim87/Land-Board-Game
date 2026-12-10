@@ -388,6 +388,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
           )}
           <AtlasBoardView
             tiles={pub.tiles}
+            lakeKeys={pub.lakes}
             teams={teamsForBoard}
             capturedKeys={reveal?.capturedKeys}
             flippedKeys={reveal?.flippedKeys}

@@ -189,6 +189,14 @@ describe('보물 상자', () => {
     expect(g.tiles[k!].ownerTeamId).toBeNull();
   });
 
+  it('한 라운드에 여러 개 열리면 다음 라운드 시작 때 그만큼 다시 채운다', () => {
+    const { g, rng } = game();
+    for (const t of Object.values(g.tiles)) t.treasure = false;
+    g.phase = 'REVEAL';
+    advancePhase(g, 5000, rng); // 2라운드 시작
+    expect(Object.values(g.tiles).filter((t) => t.treasure).length).toBe(g.teams.length);
+  });
+
   it('공개 화면에는 상자 위치만 보이고 내용은 열 때 정해진다', () => {
     const { g } = game();
     const pub = projectPublic(g, 0);
@@ -240,6 +248,13 @@ describe('학생 폰 비밀 기믹', () => {
     while (g.phase !== 'RESULT') advancePhase(g, (now += 1000), rng);
     const aw = projectPublic(g, now).awards!;
     expect(aw.classAwards.find((a) => a.id === 'explorer')?.name).toBe('지우');
+  });
+
+  it('엠블럼 연타는 결산·로비에서 세지 않는다 (어워드 사후 변경 방지)', () => {
+    const { g, rng } = game();
+    g.phase = 'RESULT';
+    applyAction(g, 'p1', { type: 'secret:tap' }, 1, rng);
+    expect(g.players.p1.stats.secrets).toBe(0);
   });
 
   it('공개 상태에는 비밀 기믹 정보가 없다', () => {

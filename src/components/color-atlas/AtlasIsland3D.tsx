@@ -807,6 +807,7 @@ const START_POLAR = THREE.MathUtils.degToRad(54);
 
 export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
   tiles,
+  lakeKeys,
   teams,
   selectedKey,
   highlightKeys = [],
@@ -880,13 +881,14 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
   const radius = useMemo(() => tiles.reduce((m, t) => Math.max(m, hexDist(t.q, t.r)), 0) || 3, [tiles]);
   // 호수 칸: 반경 안인데 타일이 없는 칸. 판이 바뀌어 호수가 달라지면 섬을 다시 만든다.
   const lakeKey = useMemo(() => {
+    if (lakeKeys) return lakeKeys.slice().sort().join('|');
     const have = new Set(tiles.map((t) => t.key));
     const out: string[] = [];
     for (let q = -radius; q <= radius; q++) {
       for (let r = Math.max(-radius, -q - radius); r <= Math.min(radius, -q + radius); r++) if (!have.has(`${q},${r}`)) out.push(`${q},${r}`);
     }
     return tiles.length ? out.join('|') : '';
-  }, [tiles, radius]);
+  }, [tiles, radius, lakeKeys]);
 
   // ------------------------------------------------------------ 장면 준비 (반경이 바뀔 때만)
   useEffect(() => {
@@ -1283,6 +1285,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     anchorKeys,
     radius,
     compact,
+    lakeKey,
   ]);
   const overlayKey = JSON.stringify([showLabels, pings]);
   useEffect(() => {

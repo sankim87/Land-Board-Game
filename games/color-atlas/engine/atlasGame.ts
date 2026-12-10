@@ -970,7 +970,8 @@ export function applyAction(
       return { ok: true, notice: `몰래 찾았다! 황금 붓 물감 +${SECRET_BRUSH_PAINT}` };
     }
     case 'secret:tap': {
-      if (p.secret.tapFound) return { ok: true };
+      // 로비·결산에서는 세지 않는다 (결산 어워드가 사후에 바뀌지 않게)
+      if (s.phase === 'LOBBY' || s.phase === 'RESULT' || p.secret.tapFound) return { ok: true };
       p.secret.tapFound = true;
       p.stats.secrets += 1;
       s.seq += 1;
@@ -1076,12 +1077,15 @@ function beginRound(s: AtlasState, now: number, rng: () => number = Math.random)
     s.sosPings[t.id] = null;
   }
   grantUnderdogCrates(s, now);
-  spawnTreasure(s, now, rng);
+  // 열린 상자 수만큼 채운다 (자리가 없으면 멈춤)
+  while (spawnTreasure(s, now, rng)) {
+    /* 부족분을 모두 채울 때까지 */
+  }
   setPhase(s, 'CHARGE', now);
 }
 
 /**
- * 라운드 시작 때 열린 보물 상자 수만큼 비면 중립 초원에 1개를 새로 떨어뜨린다.
+ * 살아 있는 보물 상자가 팀 수보다 적으면 중립 초원에 1개를 새로 떨어뜨린다. beginRound가 부족분만큼 반복해 부른다.
  * 자리: 팀별 "가장 가까운 우리 땅까지 거리"의 차이가 가장 작은 칸들 중 무작위 (특정 팀 앞마당에 떨어지지 않게).
  */
 export function spawnTreasure(s: AtlasState, now: number, rng: () => number = Math.random): string | null {

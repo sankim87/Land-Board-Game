@@ -4,7 +4,7 @@
 // 이슈 #8 U-2: 출격은 "타일 → 행동 → 물감 → 확정" 4단계를 하단 시트 한 곳에 둔다.
 // ============================================================================
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DRONE_MS, WRONG_COOLDOWN_MS, type CardKind } from '../../../games/color-atlas/engine/atlasGame.js';
+import { DRONE_MS, SECRET_LUCKY_PAINT, WRONG_COOLDOWN_MS, type CardKind } from '../../../games/color-atlas/engine/atlasGame.js';
 import type {
   AskedQuestion,
   AtlasAction,
@@ -217,11 +217,32 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
     const id = window.setTimeout(() => setEmblemFx(null), emblemFx === 'spin' ? 1200 : 380);
     return () => window.clearTimeout(id);
   }, [emblemFx]);
+  // 황금 붓은 7초마다 2초만 나타난다. 숨은 동안에는 그리지 않아 다른 버튼 터치를 막지 않는다.
+  const brushOn = priv?.secret.brushSpot != null;
+  const [brushPeek, setBrushPeek] = useState(false);
+  useEffect(() => {
+    if (!brushOn) {
+      setBrushPeek(false);
+      return undefined;
+    }
+    let hide = 0;
+    const show = () => {
+      setBrushPeek(true);
+      hide = window.setTimeout(() => setBrushPeek(false), 2000);
+    };
+    const first = window.setTimeout(show, 4000);
+    const loop = window.setInterval(show, 7000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearTimeout(hide);
+      window.clearInterval(loop);
+    };
+  }, [brushOn]);
   const [secretFlash, setSecretFlash] = useState<{ id: number; text: string } | null>(null);
   useEffect(() => {
     const r = priv?.lastResult;
     if (!r?.secret) return undefined;
-    setSecretFlash({ id: r.at, text: r.secret === 'BRUSH' ? `황금 붓을 몰래 찾았어요 · 물감 +${r.gained}` : '방금 문제는 행운 문제였어요 · 물감 +5 더' });
+    setSecretFlash({ id: r.at, text: r.secret === 'BRUSH' ? `황금 붓을 몰래 찾았어요 · 물감 +${r.gained}` : `방금 문제는 행운 문제였어요 · 물감 +${SECRET_LUCKY_PAINT} 더` });
     const id = window.setTimeout(() => setSecretFlash(null), 2600);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -331,6 +352,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const board = (interactive: boolean) => (
     <AtlasBoard
       tiles={pub.tiles}
+      lakeKeys={pub.lakes}
       teams={pub.teams.map((t) => ({ id: t.id, name: t.name, main: t.main, border: t.border }))}
       highlightKeys={interactive ? legalFor : []}
       selectedKey={interactive ? selKey : null}
@@ -424,7 +446,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
         </div>
       </header>
       <AtlasGuide open={guideOpen} onClose={closeGuide} initialTab="faq" />
-      {priv.secret.brushSpot !== null && (
+      {priv.secret.brushSpot !== null && brushPeek && (
         <button
           type="button"
           className={`st-brush is-spot-${priv.secret.brushSpot}`}

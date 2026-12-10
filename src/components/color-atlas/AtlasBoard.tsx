@@ -45,6 +45,8 @@ export interface AtlasBoardProps {
   onToggleLabels?: () => void;
   /** 공개 외교 표적 핀 (전광판·학생 공통) */
   pings?: BoardPing[];
+  /** 호수 칸 좌표 (공개 상태 pub.lakes). 없으면 타일 반경 안의 빈 칸으로 계산한다. */
+  lakeKeys?: string[];
 }
 
 export interface BoardPing {
@@ -126,6 +128,7 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
   onSwitchTo3D,
   onToggleLabels,
   pings = [],
+  lakeKeys,
 }) => {
   const baseZoom = compact ? 1.08 : 1;
   const [cam, setCam] = useState<Camera>({ zoom: baseZoom, panX: 0, panY: 0, rot: initialRotation });
@@ -264,7 +267,10 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
 
   const sorted = useMemo(() => tiles.slice().sort((a, b) => a.r - b.r || a.q - b.q), [tiles]);
   // 호수: 섬 반경 안인데 타일이 없는 칸 (판마다 랜덤으로 생긴다)
-  const lakes = useMemo(() => lakeCells(tiles), [tiles]);
+  const lakes = useMemo(
+    () => (lakeKeys ? lakeKeys.map((key) => { const [q, r] = key.split(',').map(Number); return { key, q, r }; }) : lakeCells(tiles)),
+    [tiles, lakeKeys],
+  );
   const markersByTile = useMemo(() => {
     const m = new Map<string, BoardMarker[]>();
     for (const mk of markers) {
