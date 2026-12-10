@@ -4,6 +4,7 @@ import { soundEngine } from '../../../platform/audio/soundEngine.js';
 import {
   FountainIcon,
   MegaphoneIcon,
+  MysteryBoxIcon,
   RailIcon,
   StopGateIcon,
   TicketIcon,
@@ -32,6 +33,7 @@ const EVENT_STYLE: Record<PublicEvent['kind'], { tone: string; order: number }> 
   pass: { tone: 'emerald', order: 3 },
   build: { tone: 'blue', order: 4 },
   teacher: { tone: 'slate', order: 5 },
+  box: { tone: 'violet', order: 1 },
 };
 
 function renderEventIcon(kind: PublicEvent['kind']) {
@@ -42,6 +44,7 @@ function renderEventIcon(kind: PublicEvent['kind']) {
     case 'pass': return <TicketIcon size={24} color="#6EE7B7" />;
     case 'build': return <RailIcon size={24} color="#93C5FD" />;
     case 'teacher': return <MegaphoneIcon size={24} color="#CBD5E1" />;
+    case 'box': return <MysteryBoxIcon size={24} color="#C4B5FD" />;
   }
 }
 
@@ -82,6 +85,7 @@ export const RoundCallouts: React.FC<{ view: PublicBoardView }> = ({ view }) => 
           else if (ev.kind === 'blocked') soundEngine.playBlocked();
           else if (ev.kind === 'pass') soundEngine.playPass();
           else if (ev.kind === 'plaza') soundEngine.playPlazaBloom();
+          else if (ev.kind === 'box') soundEngine.play('crate');
           else soundEngine.playRailClack();
         }, CALLOUT_START_MS + idx * CALLOUT_EACH_MS),
       );

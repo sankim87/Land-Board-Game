@@ -2,6 +2,7 @@ import type {
   DeliveryCard,
   JunctionMapState,
   MapPresetId,
+  MapVariation,
   PlazaBlock,
   RailEdge,
   StationNode,
@@ -258,7 +259,24 @@ export function selectMapPreset(trainCount: number, forceTenByTen = false): MapP
  * - Named zones mapped to CSV categories (시장, 해양, 생태, 대기, 생활)
  * - Explicitly marked Plaza blocks (광장)
  */
-export function createJunctionMap(preset: MapPresetId): JunctionMapState {
+export function createJunctionMap(
+  preset: MapPresetId,
+  options?: { variation?: MapVariation; rng?: () => number },
+): JunctionMapState {
+  const variation = options?.variation ?? 'classic';
+  if (variation !== 'classic') {
+    const rng = options?.rng ?? Math.random;
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      const candidate = createRandomizedJunctionMap(preset, variation, rng);
+      const wantPlazas = preset === '6x6' ? 2 : preset === '8x8' ? 3 : 4;
+      if (validateJunctionMap(candidate).ok && candidate.plazas.length >= wantPlazas) return candidate;
+    }
+    // 40번 모두 실패하면(사실상 일어나지 않음) 검증된 고정 맵으로 돌아간다.
+  }
+  return createClassicJunctionMap(preset);
+}
+
+function createClassicJunctionMap(preset: MapPresetId): JunctionMapState {
   const size = preset === '6x6' ? 6 : preset === '8x8' ? 8 : 10;
   const rows = size;
   const cols = size;
@@ -532,8 +550,9 @@ function shuffleWithRng<T>(items: T[], rng: () => number): T[] {
  */
 function buildCorridorStarterEdges(map: JunctionMapState): RailEdge[] {
   const { rows, cols, riverAfterCol } = map;
-  const bandRows =
-    rows === 6
+  const bandRows = map.corridorRows && map.corridorRows.length >= 2
+    ? map.corridorRows
+    : rows === 6
       ? [2, 3, 1, 4]
       : rows === 8
         ? [2, 5, 3, 4, 1, 6]
@@ -541,10 +560,15 @@ function buildCorridorStarterEdges(map: JunctionMapState): RailEdge[] {
 
   const picked: RailEdge[] = [];
   const seen = new Set<string>();
+  // 판마다 바뀌는 맵에서는 광장 변을 시작 선로로 쓰지 않는다(쓰면 광장이 1라운드에 저절로 포위된다).
+  // 광장 변은 아래 '나머지 후보'에서 맨 뒤로 밀린다. 고정 맵은 예전 순서를 그대로 둔다.
+  const plazaEdgeIds = new Set(
+    map.variation && map.variation !== 'classic' ? map.plazas.flatMap((p) => p.edgeIds) : [],
+  );
   const tryAdd = (r1: number, c1: number, r2: number, c2: number) => {
     const id = edgeIdOf(stationIdOf(r1, c1), stationIdOf(r2, c2));
     const edge = map.edges[id];
-    if (edge && edge.kind === 'candidate' && !seen.has(edge.id)) {
+    if (edge && edge.kind === 'candidate' && !seen.has(edge.id) && !plazaEdgeIds.has(edge.id)) {
       seen.add(edge.id);
       picked.push(edge);
     }
@@ -568,6 +592,12 @@ function buildCorridorStarterEdges(map: JunctionMapState): RailEdge[] {
     }
   }
 
+  for (const e of Object.values(map.edges)) {
+    if (e.kind === 'candidate' && !seen.has(e.id) && !plazaEdgeIds.has(e.id)) {
+      seen.add(e.id);
+      picked.push(e);
+    }
+  }
   for (const e of Object.values(map.edges)) {
     if (e.kind === 'candidate' && !seen.has(e.id)) {
       seen.add(e.id);
@@ -803,4 +833,346 @@ export function generateValidatedDeliveryCard(
     shortestPrivateTurnsAtIssue: picked.metrics.allTracksTurns,
     selfBuildTurnsAtIssue: picked.metrics.selfBuildTurns,
   };
+}
+
+// ===========================================================================
+// 판마다 달라지는 맵 (variation: 'shuffle' | 'chaos')
+// ===========================================================================
+
+export interface MapValidationResult {
+  ok: boolean;
+  problems: string[];
+}
+
+/**
+ * 공정성·풀이 가능성 검사.
+ * 1) 모든 역이 어떤 선로로든 서로 이어져 있다.
+ * 2) 모든 역이 공용(무료) 선로만으로도 이어져 있다 → 어떤 목적지도 협상 없이 언젠가 갈 수 있다.
+ * 3) 모든 역에 선로가 2개 이상 붙어 있다 → 막다른 역이 없다.
+ * 4) 광장 네 변이 모두 실제 선로다.
+ */
+export function validateJunctionMap(map: JunctionMapState): MapValidationResult {
+  const problems: string[] = [];
+  const stationIds = Object.keys(map.stations);
+  const root = stationIds[0];
+  if (!root) return { ok: false, problems: ['역이 없음'] };
+
+  const reach = (pred: (e: RailEdge) => boolean) => computeDistanceMap(map, root, pred).size;
+  if (reach(() => true) !== stationIds.length) problems.push('끊긴 역이 있음');
+  if (reach((e) => e.kind === 'public') !== stationIds.length) problems.push('공용 선로만으로 못 가는 역이 있음');
+  for (const sid of stationIds) {
+    if (getAdjacentEdges(map, sid).length < 2) problems.push(`${sid} 선로 1개 이하`);
+  }
+  for (const plaza of map.plazas) {
+    if (plaza.edgeIds.some((eid) => !map.edges[eid])) problems.push(`${plaza.id} 변 누락`);
+  }
+  return { ok: problems.length === 0, problems };
+}
+
+function pickRandom<T>(items: T[], rng: () => number): T | undefined {
+  if (items.length === 0) return undefined;
+  return items[Math.floor(rng() * items.length) % items.length];
+}
+
+const PLAZA_NAME_POOL = [
+  '중앙 분수 광장',
+  '시청 앞 광장',
+  '시장 남쪽 광장',
+  '강변 시계 광장',
+  '천문대 광장',
+  '남부 시계 광장',
+  '도서관 광장',
+  '분수 정원 광장',
+  '해돋이 광장',
+];
+
+function createRandomizedJunctionMap(
+  preset: MapPresetId,
+  variation: Exclude<MapVariation, 'classic'>,
+  rng: () => number,
+): JunctionMapState {
+  const size = preset === '6x6' ? 6 : preset === '8x8' ? 8 : 10;
+  const rows = size;
+  const cols = size;
+  const riverAfterCol = cols - 2;
+  const half = Math.floor(rows / 2);
+  const chaos = variation === 'chaos';
+
+  // 1) 구역: 바다(맨 동쪽 열)를 뺀 4개 구역의 위치를 섞는다.
+  const quadCats = shuffleWithRng(['시장', '대기', '생태', '생활'], rng);
+  const quadOf = (r: number, c: number) => (r < half ? 0 : 2) + (c < Math.floor(cols / 2) ? 0 : 1);
+
+  const stations: Record<string, StationNode> = {};
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      const id = stationIdOf(r, c);
+      stations[id] = {
+        id,
+        row: r,
+        col: c,
+        code: stationCodeOf(r, c),
+        zoneCategory: c >= cols - 1 ? '해양' : quadCats[quadOf(r, c)],
+      };
+    }
+  }
+
+  // 2) 다리: 북쪽·남쪽 공용 다리 1개씩 + 가운데 협상용 다리(6x6은 1개, 그 외 2개)
+  const northPublic = rng() < 0.6 ? 0 : 1;
+  const southPublic = rng() < 0.6 ? rows - 1 : rows - 2;
+  const interiorRows: number[] = [];
+  for (let r = 2; r <= rows - 3; r += 1) interiorRows.push(r);
+  const wantCandidateBridges = size === 6 ? 1 : 2;
+  let candidateBridgeRows: number[] = [];
+  for (let tries = 0; tries < 30 && candidateBridgeRows.length < wantCandidateBridges; tries += 1) {
+    const picked = shuffleWithRng(interiorRows, rng).slice(0, wantCandidateBridges).sort((a, b) => a - b);
+    const spaced = picked.every((r, i) => i === 0 || r - picked[i - 1] >= (size === 10 ? 3 : 2));
+    if (spaced) candidateBridgeRows = picked;
+  }
+  if (candidateBridgeRows.length < wantCandidateBridges) {
+    candidateBridgeRows = size === 6 ? [2] : size === 8 ? [2, 5] : [3, 6];
+  }
+  const bridgeRows = new Set([northPublic, southPublic, ...candidateBridgeRows]);
+  const bridgeNamePool = shuffleWithRng(['동쪽 다리', '남동 철교', '항만 교량', '무지개 다리', '등대 철교'], rng);
+  const bridgeNames: Record<number, string> = {
+    [northPublic]: '북쪽 철교',
+    [southPublic]: '남쪽 다리',
+  };
+  candidateBridgeRows.forEach((r, i) => {
+    bridgeNames[r] = bridgeNamePool[i] ?? `다리 ${i + 1}`;
+  });
+
+  // 3) 시작 사유 선로를 깔 회랑: 협상용 다리가 있는 행이 1순위, 모자라면 다른 내부 행
+  const primaryCorridors = [...candidateBridgeRows];
+  for (const r of shuffleWithRng(interiorRows, rng)) {
+    if (primaryCorridors.length >= 2) break;
+    if (!primaryCorridors.includes(r)) primaryCorridors.push(r);
+  }
+  const secondaryCorridors = shuffleWithRng(
+    Array.from({ length: rows - 2 }, (_, i) => i + 1).filter((r) => !primaryCorridors.includes(r)),
+    rng,
+  );
+  const corridorRows = [...primaryCorridors, ...secondaryCorridors];
+  const primarySet = new Set(primaryCorridors);
+
+  // 4) 격자 선로
+  const edges: Record<string, RailEdge> = {};
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      const a = stationIdOf(r, c);
+      if (c + 1 < cols) {
+        const isRiverCrossing = c === riverAfterCol;
+        if (!isRiverCrossing || bridgeRows.has(r)) {
+          const b = stationIdOf(r, c + 1);
+          const id = edgeIdOf(a, b);
+          edges[id] = {
+            id,
+            from: a,
+            to: b,
+            kind: 'candidate',
+            ownerTrainId: null,
+            isBridge: isRiverCrossing,
+            bridgeName: isRiverCrossing ? bridgeNames[r] : undefined,
+          };
+        }
+      }
+      if (r + 1 < rows) {
+        const b = stationIdOf(r + 1, c);
+        const id = edgeIdOf(a, b);
+        edges[id] = { id, from: a, to: b, kind: 'candidate', ownerTrainId: null };
+      }
+    }
+  }
+
+  const draft = (): JunctionMapState => ({
+    preset,
+    rows,
+    cols,
+    riverAfterCol,
+    stations,
+    edges,
+    plazas: [],
+  });
+
+  const isPerimeter = (e: RailEdge) => {
+    const a = stations[e.from];
+    const b = stations[e.to];
+    if (a.row === b.row) return a.row === 0 || a.row === rows - 1;
+    return a.col === 0 || a.col === cols - 1;
+  };
+  const isRiverBankVertical = (e: RailEdge) => {
+    const a = stations[e.from];
+    const b = stations[e.to];
+    return a.col === b.col && a.col === riverAfterCol;
+  };
+  const isHorizontal = (e: RailEdge) => stations[e.from].row === stations[e.to].row;
+  const isPrimaryCorridorHorizontal = (e: RailEdge) =>
+    isHorizontal(e) && primarySet.has(stations[e.from].row);
+
+  // 5) 어긋난 선로: 일부 내부 선로를 아예 없앤다(막다른 역·끊긴 역은 만들지 않음).
+  const removeTarget = Math.round((size === 6 ? 3 : size === 8 ? 6 : 9) * (chaos ? 1.6 : 1));
+  const removable = shuffleWithRng(
+    Object.values(edges).filter(
+      (e) => !e.isBridge && !isPerimeter(e) && !isRiverBankVertical(e) && !isPrimaryCorridorHorizontal(e),
+    ),
+    rng,
+  );
+  let removed = 0;
+  for (const e of removable) {
+    if (removed >= removeTarget) break;
+    const degree = (sid: string) =>
+      Object.values(edges).filter((x) => x.from === sid || x.to === sid).length;
+    if (degree(e.from) <= 2 || degree(e.to) <= 2) continue;
+    delete edges[e.id];
+    // 남은 선로로 두 끝이 여전히 이어지는지 확인(새 객체라 인접 캐시가 새로 만들어짐)
+    if (!Number.isFinite(shortestDistance(draft(), e.from, e.to, () => true))) {
+      edges[e.id] = e;
+      continue;
+    }
+    removed += 1;
+  }
+
+  // 6) 공용(무료) 선로: 외곽 순환로 + 강변 세로축 + 내부 세로 선로 일부 + 섞인 가로 선로 몇 개
+  const verticalPublicP = chaos ? 0.62 : 0.78;
+  const horizontalPublicP = chaos ? 0.14 : 0.08;
+  for (const e of Object.values(edges)) {
+    const a = stations[e.from];
+    if (e.isBridge) {
+      if (a.row === northPublic || a.row === southPublic) e.kind = 'public';
+      continue;
+    }
+    if (isPerimeter(e) || isRiverBankVertical(e)) {
+      e.kind = 'public';
+    } else if (!isHorizontal(e)) {
+      if (rng() < verticalPublicP) e.kind = 'public';
+    } else if (!primarySet.has(a.row) && rng() < horizontalPublicP) {
+      e.kind = 'public';
+    }
+  }
+
+  // 공용 선로만으로 모든 역에 갈 수 있도록 보수(세로 선로 우선, 회랑 가로 선로는 최후)
+  const root = stationIdOf(0, 0);
+  for (let guard = 0; guard < rows * cols * 2; guard += 1) {
+    const m = draft();
+    const reachable = computeDistanceMap(m, root, (e) => e.kind === 'public');
+    if (reachable.size === rows * cols) break;
+    let fixed = false;
+    for (const s of Object.values(stations)) {
+      if (reachable.has(s.id)) continue;
+      const links = getAdjacentEdges(m, s.id)
+        .filter((e) => !e.isBridge && e.kind === 'candidate' && reachable.has(getOtherStation(e, s.id)))
+        .sort((x, y) => Number(isPrimaryCorridorHorizontal(x)) - Number(isPrimaryCorridorHorizontal(y)));
+      if (links[0]) {
+        links[0].kind = 'public';
+        fixed = true;
+        break;
+      }
+    }
+    if (!fixed) {
+      // 도달 가능한 역과 이어진 비공용 선로 아무거나 연다(다리 포함).
+      const bridgeLink = Object.values(edges).find(
+        (e) => e.kind === 'candidate' && reachable.has(e.from) !== reachable.has(e.to),
+      );
+      if (!bridgeLink) break;
+      bridgeLink.kind = 'public';
+    }
+  }
+
+  // 7) 랜드마크: 구역에 맞춰 판마다 다른 역에 놓는다.
+  const usedLandmark = new Set<string>();
+  const placeLandmark = (
+    name: string,
+    landmark: StationNode['landmark'],
+    filter: (s: StationNode) => boolean,
+  ) => {
+    const pool = Object.values(stations).filter((s) => !usedLandmark.has(s.id) && !s.name && filter(s));
+    const s = pickRandom(pool, rng);
+    if (!s) return;
+    s.name = name;
+    s.landmark = landmark;
+    usedLandmark.add(s.id);
+  };
+  const inZone = (cat: string) => (s: StationNode) => s.col <= riverAfterCol && s.zoneCategory === cat;
+  placeLandmark('등대 터미널', 'harbor', (s) => s.col === cols - 1 && s.row < half);
+  placeLandmark('항구', 'harbor', (s) => s.col === cols - 1 && s.row >= half);
+  placeLandmark('시장', 'market', inZone('시장'));
+  placeLandmark('천문대', 'observatory', inZone('대기'));
+  placeLandmark('생태 공원', 'park', inZone('생태'));
+  placeLandmark('중앙역', 'station', (s) => {
+    const dr = Math.abs(s.row - (rows - 1) / 2);
+    const dc = Math.abs(s.col - (riverAfterCol - 1) / 2);
+    return dr + dc <= 2;
+  });
+  if (size >= 8) {
+    placeLandmark('남부 공방', 'factory', inZone('생활'));
+    placeLandmark('환승 광장역', 'station', (s) => s.col <= riverAfterCol && (s.row === 0 || s.col === 0));
+  }
+
+  // 8) 광장: 네 변이 모두 있는 2x2 칸 중에서 판마다 다르게 고른다.
+  const plazaCount = size === 6 ? 2 : size === 8 ? 3 : 4;
+  const blockEdges = (r: number, c: number) => {
+    const tl = stationIdOf(r, c);
+    const tr = stationIdOf(r, c + 1);
+    const bl = stationIdOf(r + 1, c);
+    const br = stationIdOf(r + 1, c + 1);
+    return [edgeIdOf(tl, tr), edgeIdOf(tr, br), edgeIdOf(bl, br), edgeIdOf(tl, bl)] as [
+      string,
+      string,
+      string,
+      string,
+    ];
+  };
+  const blocks: Array<{ r: number; c: number }> = [];
+  for (let r = 1; r <= rows - 3; r += 1) {
+    for (let c = 1; c + 1 <= riverAfterCol; c += 1) {
+      if (blockEdges(r, c).every((eid) => edges[eid])) blocks.push({ r, c });
+    }
+  }
+  const chosenBlocks: Array<{ r: number; c: number }> = [];
+  for (const b of shuffleWithRng(blocks, rng)) {
+    if (chosenBlocks.length >= plazaCount) break;
+    const clash = chosenBlocks.some((o) => Math.abs(o.r - b.r) + Math.abs(o.c - b.c) <= 1);
+    if (!clash) chosenBlocks.push(b);
+  }
+  const plazaNames = shuffleWithRng(PLAZA_NAME_POOL, rng);
+  const plazas: PlazaBlock[] = chosenBlocks.map((b, i) => ({
+    id: `plaza_${i + 1}`,
+    name: plazaNames[i] ?? `광장 ${i + 1}`,
+    row: b.r,
+    col: b.c,
+    edgeIds: blockEdges(b.r, b.c),
+    surroundedRound: null,
+    participantTrainIds: [],
+    freeActiveRound: null,
+  }));
+
+  const map: JunctionMapState = {
+    preset,
+    rows,
+    cols,
+    riverAfterCol,
+    stations,
+    edges,
+    plazas,
+    variation,
+    corridorRows,
+  };
+
+  // 광장마다 건설 가능한 변을 2개 이상 남긴다(공용 연결이 끊기지 않을 때만).
+  for (const plaza of plazas) {
+    let candidateCount = plaza.edgeIds.filter((eid) => edges[eid]?.kind === 'candidate').length;
+    for (const eid of plaza.edgeIds) {
+      if (candidateCount >= 2) break;
+      const e = edges[eid];
+      if (!e || e.kind !== 'public') continue;
+      e.kind = 'candidate';
+      const probe: JunctionMapState = { ...map, edges: { ...edges } };
+      if (computeDistanceMap(probe, root, (x) => x.kind === 'public').size !== rows * cols) {
+        e.kind = 'public';
+      } else {
+        candidateCount += 1;
+      }
+    }
+  }
+
+  return map;
 }

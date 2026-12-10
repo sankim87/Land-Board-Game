@@ -1133,6 +1133,36 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
               );
             })}
 
+            {/* 8.5 물음표 상자: 역 오른쪽 위에 떠 있는 보라색 상자. 내용은 열어야 안다. */}
+            {(map.mysteryBoxes ?? []).map((box) => {
+              if (!map.stations[box.stationId]) return null;
+              const { x, y } = posOf(box.stationId);
+              const s = compact ? 20 : 24;
+              // 강변 열(다리 이름표가 오른쪽 위에 붙음)에서는 상자를 왼쪽 위로 옮긴다.
+              const onRiverBank = map.stations[box.stationId].col === map.riverAfterCol;
+              const bx = onRiverBank ? x - (compact ? 10 : 12) - s : x + (compact ? 10 : 12);
+              const by = y - (compact ? 32 : 38);
+              return (
+                <g key={box.id} className="jx-mystery-box" pointerEvents="none" aria-label="물음표 상자">
+                  <title>물음표 상자 · 이 역에 들어가면 열려요</title>
+                  <rect x={bx + 2} y={by + 4} width={s} height={s} rx={6} fill="#2E1065" opacity={0.28} />
+                  <rect x={bx} y={by} width={s} height={s} rx={6} fill="#7C3AED" stroke="#F5F3FF" strokeWidth={2} />
+                  <rect x={bx + 3} y={by + 3} width={s - 6} height={(s - 6) / 2.4} rx={3} fill="#A78BFA" opacity={0.55} />
+                  <text
+                    x={bx + s / 2}
+                    y={by + s / 2 + (compact ? 6 : 7)}
+                    textAnchor="middle"
+                    fontSize={compact ? 16 : 19}
+                    fontWeight={900}
+                    fill="#FEF3C7"
+                    fontFamily="inherit"
+                  >
+                    ?
+                  </text>
+                </g>
+              );
+            })}
+
             {/* 9. HANDCRAFTED 2.5D MINIATURE LACQUERED LOCOMOTIVE TOKENS */}
             {Array.from(trainsByStation.entries()).map(([stId, stationTrains]) => {
               const base = posOf(stId);

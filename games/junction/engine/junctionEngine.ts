@@ -7,6 +7,7 @@ import type {
 } from '../../../platform/plugin.js';
 import {
   assignStarterPositionsAndRails,
+  computeDistanceMap,
   createJunctionMap,
   evaluateDeliveryOption,
   generateValidatedDeliveryCard,
@@ -17,9 +18,26 @@ import {
   selectMapPreset,
 } from '../shared/maps.js';
 import { getTrainTheme } from '../shared/themes.js';
+import {
+  BONUS_QUIZ_CREDITS,
+  BONUS_QUIZ_POINTS,
+  BOX_CREDITS,
+  BOX_POINTS,
+  SECRET_COIN_CREDITS,
+  SECRET_TAP_REACTIONS,
+  assignSecretMissions,
+  emptyTrainStats,
+  missionProgress,
+  refillMysteryBoxes,
+  rollMysteryBox,
+} from './surprises.js';
 import type {
   AuthoritativeTrain,
   BuildChoice,
+  JunctionGameSettings,
+  MapVariation,
+  MysteryBoxEffect,
+  MysteryBoxMode,
   JunctionMapState,
   JunctionPhase,
   OfferType,
@@ -30,6 +48,7 @@ import type {
   PublicPosting,
   PublicResolutionSummary,
   PublicTrainSummary,
+  RailEdge,
   StudentPrivateView,
   TeacherAdjustmentLog,
   TeacherControlView,
@@ -55,7 +74,30 @@ export const MAX_ROUTE_STEPS = 3;
 export const INITIAL_CREDITS = 4;
 export const DEFAULT_TOTAL_ROUNDS = 5;
 export const MIN_TOTAL_ROUNDS = 1;
-export const MAX_TOTAL_ROUNDS = 10;
+export const MAX_TOTAL_ROUNDS = 12;
+/** 교사가 고를 수 있는 단계 시간 범위(초) */
+export const PHASE_SEC_LIMITS = {
+  quizSec: [30, 180],
+  negotiateSec: [45, 300],
+  finalizeSec: [20, 120],
+  resolveSec: [15, 90],
+} as const;
+
+const VALID_MAP_VARIATIONS = new Set<MapVariation>(['classic', 'shuffle', 'chaos']);
+const VALID_BOX_MODES = new Set<MysteryBoxMode>(['off', 'normal', 'many']);
+
+export function defaultJunctionSettings(): JunctionGameSettings {
+  return {
+    rounds: DEFAULT_TOTAL_ROUNDS,
+    mapVariation: 'shuffle',
+    mysteryBoxes: 'normal',
+    secretMissions: true,
+    quizSec: PHASE_DURATIONS_SEC.QUIZ,
+    negotiateSec: PHASE_DURATIONS_SEC.NEGOTIATE,
+    finalizeSec: PHASE_DURATIONS_SEC.FINALIZE,
+    resolveSec: PHASE_DURATIONS_SEC.RESOLVE,
+  };
+}
 export const MAX_TEACHER_CREDIT_DELTA = 10;
 export const MAX_TEACHER_SCORE_DELTA = 10;
 export const OFFLINE_TAKEOVER_GRACE_MS = 15_000;
@@ -124,6 +166,7 @@ export interface JunctionEngineSnapshot {
   csvPackName: string;
   questions: CsvQuestion[];
   questionReuseActive?: boolean;
+  settings?: JunctionGameSettings;
   map: JunctionMapState;
   participants: Map<string, RoomParticipant>;
   trains: Map<string, AuthoritativeTrain>;
@@ -165,6 +208,10 @@ export class JunctionEngine {
     beatIdx: 0,
   };
   public map: JunctionMapState;
+  /** 교사 설정. 맵 변형·상자·미션은 로비에서만, 라운드·시간은 게임 중에도 바꿀 수 있다. */
+  public settings: JunctionGameSettings = defaultJunctionSettings();
+  /** 상자·미션 추첨용 난수. startGame에서 받은 rng를 쓰고, 스냅샷 복원 뒤에는 Math.random. */
+  private rng: () => number = Math.random;
 
   public participants = new Map<string, RoomParticipant>();
   public trains = new Map<string, AuthoritativeTrain>();
@@ -280,6 +327,96 @@ export class JunctionEngine {
     }
     this.pairingMode = mode;
     return { ok: true };
+  }
+
+  /**
+   * 교사 게임 설정 변경.
+   * - 맵 변형·물음표 상자·비밀 미션: 로비(또는 게임 종료 후)에서만
+   * - 라운드 수: 로비에서는 다음 게임 기본값, 게임 중에는 setTotalRounds 로 넘긴다
+   * - 단계 시간: 언제든. 다음 단계부터 적용된다.
+   */
+  public updateSettings(patch: Partial<JunctionGameSettings>): EngineActionResult {
+    if (!patch || typeof patch !== 'object') return { ok: false, error: '설정 형식이 올바르지 않아요.' };
+    const inSetup = this.phase === 'LOBBY' || this.phase === 'DEBRIEF';
+    const next: JunctionGameSettings = { ...this.settings };
+    const changed: string[] = [];
+
+    if (patch.mapVariation !== undefined) {
+      if (!inSetup) return { ok: false, error: '맵 변형은 게임 시작 전에만 바꿀 수 있어요.' };
+      if (!VALID_MAP_VARIATIONS.has(patch.mapVariation)) return { ok: false, error: '올바른 맵 변형이 아니에요.' };
+      next.mapVariation = patch.mapVariation;
+      changed.push('맵');
+    }
+    if (patch.mysteryBoxes !== undefined) {
+      if (!inSetup) return { ok: false, error: '물음표 상자 설정은 게임 시작 전에만 바꿀 수 있어요.' };
+      if (!VALID_BOX_MODES.has(patch.mysteryBoxes)) return { ok: false, error: '올바른 상자 설정이 아니에요.' };
+      next.mysteryBoxes = patch.mysteryBoxes;
+      changed.push('물음표 상자');
+    }
+    if (patch.secretMissions !== undefined) {
+      if (!inSetup) return { ok: false, error: '비밀 미션 설정은 게임 시작 전에만 바꿀 수 있어요.' };
+      if (typeof patch.secretMissions !== 'boolean') return { ok: false, error: '비밀 미션 값이 올바르지 않아요.' };
+      next.secretMissions = patch.secretMissions;
+      changed.push('비밀 미션');
+    }
+    if (patch.rounds !== undefined) {
+      const r = patch.rounds;
+      if (typeof r !== 'number' || !Number.isInteger(r) || r < MIN_TOTAL_ROUNDS || r > MAX_TOTAL_ROUNDS) {
+        return { ok: false, error: `라운드 수는 ${MIN_TOTAL_ROUNDS}~${MAX_TOTAL_ROUNDS} 사이의 정수여야 해요.` };
+      }
+      if (inSetup) {
+        next.rounds = r;
+        changed.push('라운드');
+      } else {
+        // 게임 중에는 진행 라운드 검사를 거친다. 실패하면 아무것도 바꾸지 않고, 성공하면 단계 시간도 이어서 적용한다.
+        const roundsRes = this.setTotalRounds(r);
+        if (!roundsRes.ok) return roundsRes;
+        next.rounds = this.totalRounds;
+        changed.push('라운드');
+      }
+    }
+    for (const key of Object.keys(PHASE_SEC_LIMITS) as Array<keyof typeof PHASE_SEC_LIMITS>) {
+      const v = patch[key];
+      if (v === undefined) continue;
+      const [lo, hi] = PHASE_SEC_LIMITS[key];
+      if (typeof v !== 'number' || !Number.isFinite(v)) return { ok: false, error: '단계 시간 값이 올바르지 않아요.' };
+      next[key] = Math.max(lo, Math.min(hi, Math.round(v)));
+      changed.push('단계 시간');
+    }
+    if (changed.length === 0) return { ok: false, error: '바꿀 설정이 없어요.' };
+    this.settings = next;
+    return { ok: true, notice: `${Array.from(new Set(changed)).join('·')} 설정을 바꿨어요.` };
+  }
+
+  /**
+   * 게임 중 총 라운드 수 조정. 이미 끝낸 라운드보다 적게는 못 줄인다.
+   * 현재 라운드와 같게 하면 이번 라운드가 마지막이 된다.
+   */
+  public setTotalRounds(total: number): EngineActionResult {
+    if (this.isPractice) return { ok: false, error: '연습 라운드는 1라운드로 고정이에요.' };
+    if (typeof total !== 'number' || !Number.isInteger(total)) {
+      return { ok: false, error: '라운드 수는 정수여야 해요.' };
+    }
+    if (this.phase === 'LOBBY' || this.phase === 'DEBRIEF') {
+      return this.updateSettings({ rounds: total });
+    }
+    const min = Math.max(MIN_TOTAL_ROUNDS, this.round);
+    if (total < min || total > MAX_TOTAL_ROUNDS) {
+      return { ok: false, error: `지금은 ${min}~${MAX_TOTAL_ROUNDS}라운드 사이로만 바꿀 수 있어요.` };
+    }
+    const before = this.totalRounds;
+    this.totalRounds = total;
+    this.settings = { ...this.settings, rounds: total };
+    if (total === before) return { ok: true, notice: `총 ${total}라운드 그대로예요.` };
+    return {
+      ok: true,
+      notice:
+        total > before
+          ? `총 ${total}라운드로 늘렸어요 (+${total - before}).`
+          : total === this.round
+            ? `이번 ${this.round}라운드가 마지막 라운드가 돼요.`
+            : `총 ${total}라운드로 줄였어요.`,
+    };
   }
 
   public swapParticipants(playerIdA: string, playerIdB: string): EngineActionResult {
@@ -513,7 +650,7 @@ export class JunctionEngine {
     }
 
     const practice = Boolean(options?.practice);
-    let requestedRounds = DEFAULT_TOTAL_ROUNDS;
+    let requestedRounds = this.settings.rounds ?? DEFAULT_TOTAL_ROUNDS;
     if (!practice && options?.totalRounds !== undefined) {
       if (
         typeof options.totalRounds !== 'number' ||
@@ -531,6 +668,7 @@ export class JunctionEngine {
     }
 
     const rng = options?.rng ?? Math.random;
+    this.rng = rng;
 
     this.isPractice = practice;
     this.totalRounds = this.isPractice ? 1 : requestedRounds;
@@ -563,7 +701,8 @@ export class JunctionEngine {
     }
 
     const preset = selectMapPreset(groups.length, this.pairingMode === 'solo');
-    this.map = createJunctionMap(preset);
+    // 판마다 다른 맵: 다리 위치·광장·명소·구역·공용 선로·끊긴 선로가 바뀐다(검증 통과한 맵만 사용).
+    this.map = createJunctionMap(preset, { variation: this.settings.mapVariation, rng });
 
     // R-1: Train slots, starter rails, starting stations, and initial priority order are randomized
     // so join order never determines who wins!
@@ -632,6 +771,11 @@ export class JunctionEngine {
           rewardApplied: false,
         },
         lastReceipt: null,
+        bonusQuiz: null,
+        pendingBonusQuiz: false,
+        secretMission: null,
+        stats: emptyTrainStats(),
+        secretCoinFound: false,
       };
 
       this.trains.set(id, train);
@@ -640,6 +784,32 @@ export class JunctionEngine {
     });
 
     this.priorityOrder = shuffleArray(trainIds, rng);
+
+    // 비밀 미션(연습 라운드에는 없음)
+    if (this.settings.secretMissions && !this.isPractice) {
+      const missions = assignSecretMissions(
+        trainIds,
+        this.totalRounds,
+        this.settings.mysteryBoxes !== 'off',
+        rng,
+      );
+      for (const [tid, mission] of Object.entries(missions)) {
+        const t = this.trains.get(tid);
+        if (t) t.secretMission = mission;
+      }
+    }
+
+    // 물음표 상자 첫 배치
+    this.map.mysteryBoxes = [];
+    this.map.mysteryBoxes = refillMysteryBoxes(
+      this.map,
+      Array.from(this.trains.values()),
+      this.settings.mysteryBoxes,
+      0,
+      rng,
+      () => this.nextId('box'),
+    );
+
     this.tutorialSync = { active: false, stepIdx: 0, beatIdx: 0 };
     this.startNextRound();
     return {
@@ -725,6 +895,23 @@ export class JunctionEngine {
         train.quiz.questionsByPlayerId[pid] = drawn;
         train.quiz.attemptsByPlayerId[pid] = [];
       }
+
+      // 물음표 상자에서 받은 도전 문제: 이번 라운드 퀴즈 단계에서만 풀 수 있다.
+      train.bonusQuiz = null;
+      if (train.pendingBonusQuiz) {
+        train.pendingBonusQuiz = false;
+        const pool = this.questions.filter((q) => !roundAssignedForTrain.has(q.id));
+        const hardFirst = [
+          ...pool.filter((q) => q.difficulty === 'hard'),
+          ...pool.filter((q) => q.difficulty === 'medium'),
+          ...pool.filter((q) => q.difficulty === 'easy'),
+        ];
+        const top = hardFirst.slice(0, Math.max(1, Math.min(6, hardFirst.length)));
+        const picked = top[Math.floor(this.rng() * top.length)] ?? this.questions[0];
+        if (picked) {
+          train.bonusQuiz = { question: picked, answered: false, correct: null, round: this.round };
+        }
+      }
     }
 
     this.enterPhase('QUIZ');
@@ -799,10 +986,26 @@ export class JunctionEngine {
   private enterPhase(next: JunctionPhase): void {
     this.phase = next;
     this.paused = false;
-    this.phaseDurationSec = PHASE_DURATIONS_SEC[next];
+    this.phaseDurationSec = this.phaseDurationFor(next);
     this.timerRemainingSec = this.phaseDurationSec;
     this.timerEndsAt =
       this.phaseDurationSec > 0 ? Date.now() + this.phaseDurationSec * 1000 : null;
+  }
+
+  private phaseDurationFor(phase: JunctionPhase): number {
+    const st = this.settings ?? defaultJunctionSettings();
+    switch (phase) {
+      case 'QUIZ':
+        return st.quizSec ?? PHASE_DURATIONS_SEC.QUIZ;
+      case 'NEGOTIATE':
+        return st.negotiateSec ?? PHASE_DURATIONS_SEC.NEGOTIATE;
+      case 'FINALIZE':
+        return st.finalizeSec ?? PHASE_DURATIONS_SEC.FINALIZE;
+      case 'RESOLVE':
+        return st.resolveSec ?? PHASE_DURATIONS_SEC.RESOLVE;
+      default:
+        return PHASE_DURATIONS_SEC[phase];
+    }
   }
 
   public tickSecond(): { phaseChanged: boolean; newPhase: JunctionPhase } {
@@ -1061,6 +1264,10 @@ export class JunctionEngine {
       explanation: q.explanation,
     });
     train.quiz.attemptsByPlayerId[playerId] = attempts;
+    if (correct) {
+      train.stats = train.stats ?? emptyTrainStats();
+      train.stats.quizCorrect += 1;
+    }
 
     // Record global classroom mistake statistics for post-game review
     const stat = this.questionStats.get(q.id) ?? { question: q, attempts: 0, wrongCount: 0 };
@@ -1074,6 +1281,65 @@ export class JunctionEngine {
       correctAnswer: q.answer,
       explanation: q.explanation,
     };
+  }
+
+  /** 물음표 상자 도전 문제 제출. 열차당 한 번, 퀴즈 단계에서만. */
+  public submitBonusQuiz(
+    playerId: string,
+    submitted: string,
+    actionId?: string,
+  ): EngineActionResult & { correct?: boolean; correctAnswer?: string; explanation?: string } {
+    if (this.checkIdempotency(actionId)) return { ok: true, duplicate: true };
+    if (this.phase !== 'QUIZ') return { ok: false, error: '도전 문제는 퀴즈 시간에만 풀 수 있어요.' };
+    if (typeof submitted !== 'string') return { ok: false, error: '올바른 답안 형식이 아니에요.' };
+    const trainId = this.playerToTrainId.get(playerId);
+    const train = trainId ? this.trains.get(trainId) : undefined;
+    const bq = train?.bonusQuiz;
+    if (!train || !bq || bq.round !== this.round) return { ok: false, error: '풀 수 있는 도전 문제가 없어요.' };
+    if (bq.answered) return { ok: false, error: '이미 도전 문제를 풀었어요.' };
+
+    const correct = gradeAnswer(bq.question, submitted.slice(0, 120));
+    bq.answered = true;
+    bq.correct = correct;
+    if (correct) {
+      train.credits += BONUS_QUIZ_CREDITS;
+      train.score += BONUS_QUIZ_POINTS;
+      train.stats = train.stats ?? emptyTrainStats();
+      train.stats.quizCorrect += 1;
+    }
+    return {
+      ok: true,
+      correct,
+      correctAnswer: bq.question.answer,
+      explanation: bq.question.explanation,
+      notice: correct
+        ? `도전 문제 정답! +${BONUS_QUIZ_CREDITS}C, +${BONUS_QUIZ_POINTS}점`
+        : '아쉽게 틀렸어요. 다음 상자를 노려 보세요!',
+    };
+  }
+
+  /**
+   * 학생 폰 숨은 동전(이스터에그). 열차 번호판을 7번 두드리면 부른다.
+   * 열차당 한 번만 +1C. 그 뒤로는 장난스러운 반응만 돌려준다.
+   */
+  public secretTap(playerId: string): EngineActionResult & { found?: boolean } {
+    if (this.phase === 'LOBBY' || this.phase === 'DEBRIEF' || this.isPractice) {
+      return { ok: true, found: false, notice: SECRET_TAP_REACTIONS[0] };
+    }
+    const trainId = this.playerToTrainId.get(playerId);
+    const train = trainId ? this.trains.get(trainId) : undefined;
+    if (!train) return { ok: false, error: '배정된 열차가 없어요.' };
+    if (!train.secretCoinFound) {
+      train.secretCoinFound = true;
+      train.credits += SECRET_COIN_CREDITS;
+      return {
+        ok: true,
+        found: true,
+        notice: `기관실 바닥에서 숨은 동전을 찾았어요! +${SECRET_COIN_CREDITS}C (다른 열차에는 비밀)`,
+      };
+    }
+    const reaction = SECRET_TAP_REACTIONS[Math.floor(Math.random() * SECRET_TAP_REACTIONS.length)];
+    return { ok: true, found: false, notice: reaction };
   }
 
   public chooseQuizReward(
@@ -1817,6 +2083,8 @@ export class JunctionEngine {
       edge.kind = 'private';
       edge.ownerTrainId = winner.trainId;
       edge.builtRound = this.round;
+      winnerTrain.stats = winnerTrain.stats ?? emptyTrainStats();
+      winnerTrain.stats.edgesBuilt += 1;
       if (winner.useBoost) {
         winnerTrain.hasPriorityBoost = false;
       }
@@ -1972,9 +2240,31 @@ export class JunctionEngine {
     const executedOfferIds = new Set<string>(atomicSwapDiffOfferIds);
     const deliveredByTrain = new Map<string, boolean>();
     const stoppedReasonByTrain = new Map<string, string | undefined>();
+    const boxSummaryByTrain = new Map<string, string>();
+    const openedBoxes: NonNullable<PublicResolutionSummary['openedBoxes']> = [];
 
-    for (const train of this.trains.values()) {
+    // 운행 순서 = 이번 라운드 건설 우선순위(매 라운드 돈다). 같은 상자에 두 열차가 닿으면 먼저 움직인 열차가 연다.
+    const movementOrder = [
+      ...this.priorityOrder.map((tid) => this.trains.get(tid)).filter((t): t is AuthoritativeTrain => Boolean(t)),
+      ...Array.from(this.trains.values()).filter((t) => !this.priorityOrder.includes(t.id)),
+    ];
+
+    for (const train of movementOrder) {
       const startStationId = train.stationId;
+      let boxHit: { boxId: string; stationId: string } | null = null;
+      const stats = (train.stats = train.stats ?? emptyTrainStats());
+      const noteStationVisit = (sid: string, viaEdge: RailEdge) => {
+        if (viaEdge.isBridge) stats.bridgesCrossed += 1;
+        const st = this.map.stations[sid];
+        if (st?.name && !stats.landmarksVisited.includes(sid)) stats.landmarksVisited.push(sid);
+        if (!boxHit) {
+          const box = (this.map.mysteryBoxes ?? []).find((b) => b.stationId === sid);
+          if (box) {
+            boxHit = { boxId: box.id, stationId: sid };
+            this.map.mysteryBoxes = (this.map.mysteryBoxes ?? []).filter((b) => b.id !== box.id);
+          }
+        }
+      };
       let currStationId = startStationId;
       const steps: TrainEdgeTraversalPublic[] = [];
       const usedOwners = new Set<string>();
@@ -2025,6 +2315,7 @@ export class JunctionEngine {
             outcome: 'public_ok',
           });
           currStationId = nextStationId;
+          noteStationVisit(currStationId, edge);
         } else if (edge.ownerTrainId === train.id) {
           steps.push({
             edgeId: eid,
@@ -2034,6 +2325,7 @@ export class JunctionEngine {
             outcome: 'own_ok',
           });
           currStationId = nextStationId;
+          noteStationVisit(currStationId, edge);
         } else if (myFreePlazaEdges.has(eid)) {
           // Plaza surround grants FREE passage -> does NOT bill paid pass or grant +1 contribution!
           steps.push({
@@ -2045,6 +2337,7 @@ export class JunctionEngine {
             badgeText: `${train.numberLabel} ✓ 무료`,
           });
           currStationId = nextStationId;
+          noteStationVisit(currStationId, edge);
           publicEvents.push({
             id: this.nextId('ev'),
             kind: 'pass',
@@ -2066,6 +2359,7 @@ export class JunctionEngine {
               badgeText: `${train.numberLabel} ✓ 통과`,
             });
             currStationId = nextStationId;
+          noteStationVisit(currStationId, edge);
             usedOwners.add(ownerId);
             if (passGrant.offer && passGrant.offer.buyerTrainId === train.id) {
               executedOfferIds.add(passGrant.offer.id);
@@ -2114,34 +2408,33 @@ export class JunctionEngine {
       stoppedReasonByTrain.set(train.id, stoppedReason);
 
       if (delivered && deliveredStationId) {
-        train.score += 4;
-        train.deliveriesCompleted += 1;
-        const destLabel = getStationLabel(this.map, deliveredStationId);
-        publicEvents.push({
-          id: this.nextId('ev'),
-          kind: 'delivery',
-          trainId: train.id,
-          text: `${train.numberLabel}호 ${destLabel} 배송 완료 (+4점)`,
-        });
+        this.completeDelivery(train, deliveredStationId, Array.from(usedOwners)[0] ?? null, publicEvents);
+      }
 
-        // Advance delivery card; prefer a different helpful owner on subsequent deliveries!
-        const lastUsedOwner = Array.from(usedOwners)[0] ?? null;
-        train.currentDelivery = train.nextDelivery;
-        train.nextDelivery = generateValidatedDeliveryCard(
-          this.map,
-          train.id,
-          train.currentDelivery.destinationStationId,
-          train.deliveriesCompleted + 2,
-          new Set([currStationId]),
-          lastUsedOwner,
-        );
-        train.nextDeliveryPreviewUnlocked = false;
+      // 물음표 상자: 이번 운행 중 처음 닿은 상자 하나를 연다.
+      const hit = boxHit as { boxId: string; stationId: string } | null;
+      if (hit) {
+        const opened = this.openMysteryBox(train, hit.stationId, delivered, steps, publicEvents);
+        stats.boxesOpened += 1;
+        if (opened.delivered && !delivered) {
+          delivered = true;
+          deliveredStationId = train.stationId;
+          deliveredByTrain.set(train.id, true);
+        }
+        boxSummaryByTrain.set(train.id, opened.summary);
+        openedBoxes.push({
+          boxId: hit.boxId,
+          stationId: hit.stationId,
+          trainId: train.id,
+          effect: opened.effect,
+          label: opened.label,
+        });
       }
 
       movements.push({
         trainId: train.id,
         startStationId,
-        endStationId: currStationId,
+        endStationId: train.stationId,
         steps,
         delivered,
         deliveredStationId,
@@ -2238,6 +2531,8 @@ export class JunctionEngine {
         ownerHistory.some((h) => h.partnerTrainId === travelerId && h.round >= recentCutoff);
 
       usedPairsThisRound.add(unorderedPairKey(ownerId, travelerId));
+      owner.stats = owner.stats ?? emptyTrainStats();
+      owner.stats.passesGiven += 1;
 
       if (isRecentSamePartner) {
         // Price-agnostic recent-partner restriction: skip +1pt AND suppress +1pt FX!
@@ -2267,6 +2562,32 @@ export class JunctionEngine {
         }
       }
       train.recentPassPartnerHistory = prevHist;
+    }
+
+    // 비밀 미션 달성 확인(자기 폰에만 알림, 점수는 바로 반영)
+    const missionPointsByTrain = new Map<string, number>();
+    for (const train of this.trains.values()) {
+      const m = train.secretMission;
+      if (!m || m.completed) continue;
+      m.progress = Math.min(m.target, missionProgress(train));
+      if (m.progress >= m.target) {
+        m.completed = true;
+        m.completedRound = this.round;
+        train.score += m.reward;
+        missionPointsByTrain.set(train.id, m.reward);
+      }
+    }
+
+    // 다음 라운드용 물음표 상자 보충
+    if (this.settings.mysteryBoxes !== 'off' && this.round < this.totalRounds) {
+      this.map.mysteryBoxes = refillMysteryBoxes(
+        this.map,
+        Array.from(this.trains.values()),
+        this.settings.mysteryBoxes,
+        this.round,
+        this.rng,
+        () => this.nextId('box'),
+      );
     }
 
     // D) Credit maintenance payouts (available next round) & build private receipts
@@ -2299,6 +2620,10 @@ export class JunctionEngine {
         teacherScoreDelta: tDelta.score,
         walletAfter: train.credits,
         scoreAfter: train.score,
+        ...(boxSummaryByTrain.has(train.id) ? { boxSummary: boxSummaryByTrain.get(train.id) } : {}),
+        ...(missionPointsByTrain.has(train.id)
+          ? { secretMissionPoints: missionPointsByTrain.get(train.id) }
+          : {}),
       };
     }
 
@@ -2309,9 +2634,189 @@ export class JunctionEngine {
       movements,
       publicEvents,
       passContributionAwardedTrainIds,
+      openedBoxes,
     };
 
     return this.lastResolution;
+  }
+
+  /** 배송 완료 처리: +4점, 다음 카드로 넘김. 운행과 순풍 상자가 같이 쓴다. */
+  private completeDelivery(
+    train: AuthoritativeTrain,
+    stationId: string,
+    lastUsedOwner: string | null,
+    publicEvents: PublicResolutionSummary['publicEvents'],
+  ): void {
+    train.score += 4;
+    train.deliveriesCompleted += 1;
+    const destLabel = getStationLabel(this.map, stationId);
+    publicEvents.push({
+      id: this.nextId('ev'),
+      kind: 'delivery',
+      trainId: train.id,
+      text: `${train.numberLabel}호 ${destLabel} 배송 완료 (+4점)`,
+    });
+
+    // Advance delivery card; prefer a different helpful owner on subsequent deliveries!
+    train.currentDelivery = train.nextDelivery;
+    train.nextDelivery = generateValidatedDeliveryCard(
+      this.map,
+      train.id,
+      train.currentDelivery.destinationStationId,
+      train.deliveriesCompleted + 2,
+      new Set([stationId]),
+      lastUsedOwner,
+    );
+    train.nextDeliveryPreviewUnlocked = false;
+  }
+
+  /**
+   * 물음표 상자 열기. 결과는 공개 사건으로 알리고(가격 정보 없음), 영수증에 한 줄 남긴다.
+   * 순풍·역풍은 공용 선로나 자기 선로로만 움직인다(남의 사유 선로는 통행표 없이 못 지나감).
+   */
+  private openMysteryBox(
+    train: AuthoritativeTrain,
+    stationId: string,
+    deliveredThisRound: boolean,
+    steps: TrainEdgeTraversalPublic[],
+    publicEvents: PublicResolutionSummary['publicEvents'],
+  ): { effect: MysteryBoxEffect; label: string; summary: string; delivered: boolean } {
+    const isFinalRound = this.round >= this.totalRounds;
+    const rolled = rollMysteryBox(this.rng);
+    const { effect } = rolled;
+    let { label } = rolled;
+    let summary = label;
+    let delivered = false;
+    const stationLabel = getStationLabel(this.map, stationId);
+    const canUse = (e: RailEdge) => e.kind === 'public' || e.ownerTrainId === train.id;
+
+    switch (effect) {
+      case 'dud':
+        summary = '꽝! 상자 안에는 먼지뿐이었어요.';
+        break;
+      case 'credits':
+        train.credits += BOX_CREDITS;
+        summary = `상자에서 +${BOX_CREDITS}C를 찾았어요.`;
+        break;
+      case 'points':
+        train.score += BOX_POINTS;
+        summary = `보너스 +${BOX_POINTS}점!`;
+        break;
+      case 'quiz':
+        if (isFinalRound) {
+          train.score += BONUS_QUIZ_POINTS;
+          label = `도전 문제 카드(마지막 라운드라 +${BONUS_QUIZ_POINTS}점)`;
+          summary = `마지막 라운드라 도전 문제 대신 +${BONUS_QUIZ_POINTS}점을 받았어요.`;
+        } else {
+          train.pendingBonusQuiz = true;
+          summary = `다음 퀴즈 시간에 도전 문제가 나와요. 맞히면 +${BONUS_QUIZ_CREDITS}C, +${BONUS_QUIZ_POINTS}점.`;
+        }
+        break;
+      case 'tailwind': {
+        if (deliveredThisRound) {
+          train.credits += 1;
+          label = '순풍(이미 배송 완료라 +1C)';
+          summary = '순풍이 불었지만 이미 배송을 마쳐서 +1C로 바꿔 받았어요.';
+          break;
+        }
+        const goal = train.currentDelivery.destinationStationId;
+        const distToGoal = computeDistanceMap(this.map, goal, canUse);
+        const here = distToGoal.get(train.stationId) ?? Infinity;
+        const forward = getAdjacentEdges(this.map, train.stationId)
+          .filter(canUse)
+          .map((e) => ({ e, to: getOtherStation(e, train.stationId) }))
+          .filter((x) => (distToGoal.get(x.to) ?? Infinity) < here)[0];
+        if (!forward) {
+          train.credits += 1;
+          label = '순풍(앞길이 막혀 +1C)';
+          summary = '순풍이 불었지만 무료로 갈 길이 없어 +1C로 바꿔 받았어요.';
+          break;
+        }
+        steps.push({
+          edgeId: forward.e.id,
+          fromStationId: train.stationId,
+          toStationId: forward.to,
+          ownerTrainId: forward.e.ownerTrainId,
+          outcome: forward.e.kind === 'public' ? 'public_ok' : 'own_ok',
+          badgeText: `${train.numberLabel} 순풍`,
+        });
+        train.stationId = forward.to;
+        summary = `순풍! ${getStationLabel(this.map, forward.to)}까지 한 칸 더 갔어요.`;
+        if (forward.to === goal) {
+          this.completeDelivery(train, goal, null, publicEvents);
+          delivered = true;
+          summary += ' 그대로 배송 완료!';
+        }
+        break;
+      }
+      case 'headwind': {
+        if (deliveredThisRound) {
+          label = '역풍(이미 배송 완료라 무사)';
+          summary = '역풍이 불었지만 이미 배송을 마쳐서 아무 일도 없었어요.';
+          break;
+        }
+        const goal = train.currentDelivery.destinationStationId;
+        const lastMove = [...steps].reverse().find((st) => st.outcome !== 'blocked');
+        const backTo = lastMove?.fromStationId;
+        const backEdge = lastMove ? this.map.edges[lastMove.edgeId] : undefined;
+        if (!backTo || !backEdge || backTo === goal) {
+          label = '역풍(버텨냈어요)';
+          summary = '역풍이 불었지만 열차가 버텨냈어요.';
+          break;
+        }
+        steps.push({
+          edgeId: backEdge.id,
+          fromStationId: train.stationId,
+          toStationId: backTo,
+          ownerTrainId: backEdge.ownerTrainId,
+          outcome: backEdge.kind === 'public' ? 'public_ok' : backEdge.ownerTrainId === train.id ? 'own_ok' : 'pass_ok',
+          badgeText: `${train.numberLabel} 역풍`,
+        });
+        train.stationId = backTo;
+        summary = `역풍! ${getStationLabel(this.map, backTo)}로 한 칸 밀려났어요.`;
+        break;
+      }
+      case 'reroute': {
+        const avoid = new Set([train.stationId, train.nextDelivery.destinationStationId]);
+        const fresh = generateValidatedDeliveryCard(
+          this.map,
+          train.id,
+          train.stationId,
+          train.deliveriesCompleted + 50,
+          avoid,
+          null,
+          this.rng,
+        );
+        if (fresh.destinationStationId === train.currentDelivery.destinationStationId) {
+          label = '행선지 변경(그대로)';
+          summary = '행선지 변경 상자였지만 같은 목적지가 다시 나왔어요.';
+          break;
+        }
+        train.currentDelivery = fresh;
+        summary = `행선지가 ${getStationLabel(this.map, fresh.destinationStationId)}(으)로 바뀌었어요.`;
+        break;
+      }
+      case 'boost':
+        if (train.hasPriorityBoost) {
+          train.credits += 1;
+          label = '건설 우선권(이미 있어 +1C)';
+          summary = '이미 우선권이 있어서 +1C로 바꿔 받았어요.';
+        } else {
+          train.hasPriorityBoost = true;
+          summary = '다음 건설 경합에서 쓸 우선권을 얻었어요.';
+        }
+        break;
+      default:
+        break;
+    }
+
+    publicEvents.push({
+      id: this.nextId('ev'),
+      kind: 'box',
+      trainId: train.id,
+      text: `${train.numberLabel}호 ${stationLabel} 물음표 상자: ${label}`,
+    });
+    return { effect, label, summary, delivered };
   }
 
   // =========================================================================
@@ -2472,7 +2977,8 @@ export class JunctionEngine {
       csvPackName: this.csvPackName,
       csvQuestionCount: this.questions.length,
       tutorialSync: { ...this.tutorialSync },
-      map: structuredClone(this.map),
+      settings: { ...this.settings },
+      map: { ...structuredClone(this.map), mysteryBoxes: [...(this.map.mysteryBoxes ?? [])] },
       trains,
       publicPostings: Array.from(this.publicPostings.values()).map((p) => ({ ...p })),
       lastResolution: this.lastResolution ? structuredClone(this.lastResolution) : null,
@@ -2649,6 +3155,26 @@ export class JunctionEngine {
       myQuiz: myQuizView,
       myOffers,
       myReceipt,
+      myBonusQuiz:
+        train?.bonusQuiz && train.bonusQuiz.round === this.round && this.phase === 'QUIZ'
+          ? {
+              question: {
+                id: train.bonusQuiz.question.id,
+                question: train.bonusQuiz.question.question,
+                choices: train.bonusQuiz.question.choices,
+                type: train.bonusQuiz.question.type,
+                difficulty: train.bonusQuiz.question.difficulty,
+                category: train.bonusQuiz.question.category,
+                hint: train.bonusQuiz.question.hint,
+              },
+              answered: train.bonusQuiz.answered,
+              correct: train.bonusQuiz.correct,
+            }
+          : null,
+      mySecretMission: train?.secretMission
+        ? { ...train.secretMission, progress: Math.min(train.secretMission.target, missionProgress(train)) }
+        : null,
+      secretCoinFound: Boolean(train?.secretCoinFound),
     };
   }
 
@@ -2741,6 +3267,7 @@ export class JunctionEngine {
       csvPackName: this.csvPackName,
       questions: this.questions,
       questionReuseActive: this.questionReuseActive,
+      settings: this.settings,
       map: this.map,
       participants: this.participants,
       trains: this.trains,
@@ -2774,7 +3301,10 @@ export class JunctionEngine {
     engine.csvPackName = snap.csvPackName;
     engine.questions = snap.questions ?? [];
     engine.questionReuseActive = Boolean(snap.questionReuseActive);
+    engine.settings = { ...defaultJunctionSettings(), ...(snap.settings ?? {}) };
     engine.map = snap.map;
+    // 예전 스냅샷(상자 도입 전)에는 mysteryBoxes가 없다.
+    if (engine.map && !Array.isArray(engine.map.mysteryBoxes)) engine.map.mysteryBoxes = [];
     engine.participants =
       snap.participants instanceof Map ? snap.participants : new Map(Object.entries(snap.participants ?? {}));
     engine.trains =

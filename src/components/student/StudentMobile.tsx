@@ -17,6 +17,7 @@ import { useRoomConnection } from '../../hooks/useRoomConnection.js';
 import { LazyTransitBoard3D } from '../board/LazyTransitBoard3D.js';
 import { TransitBoardCanvas } from '../board/TransitBoardCanvas.js';
 import { StudentMoments } from './StudentMoments.js';
+import { BonusQuizCard, SecretMissionCard, useSecretTrainBadge } from './StudentSurprises.js';
 import {
   AlertIcon,
   AnchorIcon,
@@ -144,6 +145,9 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
     if (myTrain.draft.routeEdgeIds.length >= 3) return [];
     return getAdjacentEdges(pub.map, routeTailStationId);
   }, [pub, routeTailStationId, myTrain]);
+
+  // 숨은 기믹: 번호판 7번 두드리기(숨은 동전), 꾹 누르기(경적)
+  const secretBadge = useSecretTrainBadge(send, Boolean(myTrain));
 
   if (error) {
     return (
@@ -348,7 +352,12 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
             </div>
           )}
           <div className="jx-m-head-row">
-            <span className="jx-m-num mono">{myTrain ? `${myTrain.numberLabel}호` : <TrainIcon size={22} color="currentColor" />}</span>
+            <span
+              className={`jx-m-num mono ${secretBadge.honking ? 'jx-honk' : ''}`}
+              {...secretBadge.badgeProps}
+            >
+              {myTrain ? `${myTrain.numberLabel}호` : <TrainIcon size={22} color="currentColor" />}
+            </span>
             <div className="jx-m-who">
               <strong>{me.playerName}</strong>
               <span>
@@ -462,6 +471,9 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
 
         {/* MAIN CONTENT BY PHASE */}
         <div style={{ padding: '14px 14px 18px', display: 'flex', flexDirection: 'column', gap: 12, flex: 1 }}>
+          {view.mySecretMission && pub.phase !== 'LOBBY' && !me.isSpectator && (
+            <SecretMissionCard mission={view.mySecretMission} />
+          )}
           {/* R-7 #5: Spectator View when latecomer has no open odd-pair slot */}
           {me.isSpectator && pub.phase !== 'LOBBY' && (
             <div style={{ display: 'grid', gap: 12 }}>
@@ -665,6 +677,8 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                   );
                 })()}
               </div>
+
+              {view.myBonusQuiz && <BonusQuizCard bonus={view.myBonusQuiz} send={send} />}
 
               {myQuiz.attempts.length > 0 && (
                 <div style={{ display: 'grid', gap: 8 }}>
@@ -1401,6 +1415,16 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                       }}
                     >
                       <TrophyIcon size={17} color="#066E50" /> 목적지 배송 완료! (+4점)
+                    </div>
+                  )}
+                  {myReceipt.boxSummary && (
+                    <div style={{ color: '#5B21B6', background: '#F5F0FF', border: '1px solid #C4B5FD', padding: '9px 12px', borderRadius: 10, fontWeight: 800, fontSize: 15 }}>
+                      물음표 상자: {myReceipt.boxSummary}
+                    </div>
+                  )}
+                  {(myReceipt.secretMissionPoints ?? 0) > 0 && (
+                    <div style={{ color: '#F8FAFC', background: '#4C1D95', padding: '9px 12px', borderRadius: 10, fontWeight: 900, fontSize: 15 }}>
+                      비밀 미션 몰래 달성! +{myReceipt.secretMissionPoints}점
                     </div>
                   )}
                 </div>

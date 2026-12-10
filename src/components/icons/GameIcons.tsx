@@ -404,3 +404,17 @@ export const XCircleIcon: React.FC<IconProps> = ({ size = 20, color = 'currentCo
   </svg>
 );
 
+
+/** 물음표 상자(분기점 미스터리 박스) */
+export const MysteryBoxIcon: React.FC<IconProps> = ({ size = 18, color = 'currentColor', className }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+    <rect x="3.5" y="3.5" width="17" height="17" rx="3" stroke={color} strokeWidth="2" />
+    <path
+      d="M9.3 9.4a2.8 2.8 0 0 1 5.4 1c0 1.9-2.7 2.3-2.7 4"
+      stroke={color}
+      strokeWidth="2"
+      strokeLinecap="round"
+    />
+    <circle cx="12" cy="17.3" r="1.2" fill={color} />
+  </svg>
+);

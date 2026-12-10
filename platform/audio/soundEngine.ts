@@ -54,7 +54,7 @@ export const SFX_CUES: SfxCue[] = [
 /** 기본으로 미리 받는 효과음 (분기점 교사·전광판·학생 공통). 다른 화면은 preferSfx()로 바꾼다. */
 const DEFAULT_PRELOAD: SfxCue[] = [
   'ui-tap', 'correct', 'wrong', 'agree', 'pass', 'blocked', 'coin', 'bloom', 'fanfare',
-  'tick', 'tick-urgent', 'join', 'leave', 'whoosh', 'confetti', 'applause',
+  'tick', 'tick-urgent', 'join', 'leave', 'whoosh', 'confetti', 'applause', 'crate',
 ];
 /** 한 기기가 동시에 받는 효과음 파일 수 (교실 Wi-Fi에 요청이 몰리지 않게) */
 const PRELOAD_CONCURRENCY = 3;
