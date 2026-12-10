@@ -17,6 +17,8 @@ import {
 import { GuidedTutorial } from '../tutorial/GuidedTutorial.js';
 import { SidePanel } from '../shell/SidePanel.js';
 import { DisplayLobby } from './DisplayLobby.js';
+import { LiveJoinDock } from '../shell/LiveJoinDock.js';
+import { StageFlair } from '../shell/StageFlair.js';
 import { FinalCountdown, RoundCallouts, useRankFlip, useScoreDeltas } from './DisplayEffects.js';
 import { AudioControls } from '../../audio/AudioControls.js';
 import { useJunctionAudio } from '../../audio/useJunctionAudio.js';
@@ -728,6 +730,34 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
             <p className="phase-stinger-sub">{stinger.subtitle}</p>
           </div>
         </div>
+      )}
+
+      {/* 게임 중: 나간 학생이 다시 찍을 QR · 반복 끊김 경고 (두 게임 공통 독) */}
+      {view.phase !== 'LOBBY' && (
+        <LiveJoinDock
+          roomCode={view.roomCode}
+          qrSrc={qrUrl}
+          people={(view.presence ?? []).map((p) => ({
+            id: p.id,
+            name: p.name,
+            connected: p.connected,
+            group: p.trainNumber ? `${p.trainNumber}호` : undefined,
+          }))}
+          rejoinNote="다른 기기라면 이름과 4자리 PIN으로 들어와요."
+          quiet={view.phase === 'DEBRIEF'}
+        />
+      )}
+      {/* 마감 10초 테두리 · 판정 때 색종이 · 라운드 빛줄기 (큰 숫자는 FinalCountdown 이 맡는다) */}
+      {view.phase !== 'LOBBY' && (
+        <StageFlair
+          sec={view.phase === 'DEBRIEF' || view.phase === 'RESOLVE' ? null : view.timerRemainingSec}
+          paused={view.paused}
+          bigCountdown={false}
+          burstKey={view.phase === 'RESOLVE' ? `resolve-${view.round}` : view.phase === 'DEBRIEF' ? 'debrief' : null}
+          burstColors={view.trains.map((t) => t.color)}
+          sweepKey={view.isPractice ? null : view.round}
+          sweepLabel={`${view.round}라운드`}
+        />
       )}
 
       {/* FULL-SCREEN SYNCED CLASSROOM DISPLAY MOTION BRIEFING (Skippable Anytime) */}

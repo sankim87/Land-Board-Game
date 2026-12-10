@@ -318,7 +318,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
         {transportMode === 'LOCAL' && (
           <div className="local-mode-banner" role="alert" style={{ padding: '10px 14px', fontSize: 14 }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <AlertIcon size={16} /> 선생님 화면과 연결되지 않았어요 (로컬 체험)
+              <AlertIcon size={16} /> 선생님 화면과 연결되지 않았어요 (한 기기 체험)
             </span>
             <button
               type="button"

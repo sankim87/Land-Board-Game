@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { friendlyError } from '../components/shell/friendlyError.js';
 import type {
   PublicBoardView,
   StudentPrivateView,
@@ -76,7 +77,9 @@ export function useRoomConnection<T extends AnyRoleView>(
 ): RoomConnectionState<T> {
   const [view, setView] = useState<T | null>(null);
   const [connected, setConnected] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setErrorRaw] = useState<string | null>(null);
+  // 내부 오류 문구(Firebase·네트워크 등)는 화면에 그대로 내보내지 않는다.
+  const setError = useCallback((msg: string | null) => setErrorRaw(msg === null ? null : friendlyError(msg)), []);
   const [toast, setToast] = useState<string | null>(null);
   const [transportMode, setTransportMode] = useState<TransportMode | null>(null);
   const [usageBytes, setUsageBytes] = useState<number | null>(null);
@@ -97,7 +100,7 @@ export function useRoomConnection<T extends AnyRoleView>(
   }, []);
 
   const showToast = useCallback((msg: string) => {
-    setToast(msg);
+    setToast(friendlyError(msg));
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
   }, []);
@@ -514,7 +517,7 @@ export function useRoomConnection<T extends AnyRoleView>(
           import('../../platform/transport/firebase/index.js')
             .then((fb) => fb.fbSendPlayerAction(params.roomCode, action, { ...payload, actionId }))
             .catch((err: Error) => {
-              showToast(`전송 실패: ${err.message}`);
+              showToast(`보내지 못했어요. ${friendlyError(err)}`);
               soundEngine.playWrong();
             });
           return;

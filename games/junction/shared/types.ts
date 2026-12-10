@@ -431,6 +431,11 @@ export interface PublicBoardView {
    * PIN 등 비공개 정보는 담지 않는다. 게임이 시작되면 빈 배열이다.
    */
   lobbyRoster?: Array<{ id: string; name: string; connected: boolean; isBot: boolean }>;
+  /**
+   * 게임 중(LOBBY 밖)에만 채우는 사람 학생 접속 상태. 전광판 QR 독이 끊긴 학생을 알린다.
+   * 봇·퇴장 학생은 빼고, PIN 등 비공개 정보는 담지 않는다.
+   */
+  presence?: Array<{ id: string; name: string; connected: boolean; trainNumber: string | null }>;
   topMissedQuestions: QuizMistakeStat[];
   leaderboard: Array<{
     rank: number;

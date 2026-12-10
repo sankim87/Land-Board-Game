@@ -783,3 +783,21 @@ describe('Display lobby roster (public projection)', () => {
     expect(engine.projectPublicBoard().lobbyRoster).toEqual([]);
   });
 });
+
+describe('Display presence (public projection, mid-game)', () => {
+  it('lists human students with connection state and train number only while playing', () => {
+    const engine = new JunctionEngine('654322', 'host-secret');
+    const a = engine.joinParticipant('민지').participant!;
+    engine.joinParticipant('서준');
+    engine.joinParticipant('봇', { isBot: true });
+    expect(engine.projectPublicBoard().presence).toEqual([]);
+
+    expect(engine.startGame({ practice: false, totalRounds: 5 }).ok).toBe(true);
+    engine.markDisconnected(a.id);
+    const pres = engine.projectPublicBoard().presence ?? [];
+    expect(pres.map((p) => p.name)).toEqual(['민지', '서준']);
+    expect(pres.find((p) => p.name === '민지')?.connected).toBe(false);
+    expect(pres.every((p) => typeof p.trainNumber === 'string')).toBe(true);
+    expect(JSON.stringify(pres)).not.toMatch(/pin/i);
+  });
+});

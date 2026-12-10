@@ -4,11 +4,13 @@ import { soundEngine } from '../../../platform/audio/soundEngine.js';
 import { useRoomJoinQr } from '../../../platform/shell/joinUrl.js';
 import {
   resetTransportModeCache,
-  transportModeLabel,
 } from '../../../platform/transport/backendMode.js';
 import { useRoomConnection } from '../../hooks/useRoomConnection.js';
 import { TransitBoardCanvas } from '../board/TransitBoardCanvas.js';
 import { SidePanel } from '../shell/SidePanel.js';
+import { ConfirmDialog } from '../shell/ConfirmDialog.js';
+import { LiveJoinDock } from '../shell/LiveJoinDock.js';
+import { useAnnounceHostStage } from '../shell/hostPhase.js';
 import { JunctionSettingsPanel, MAX_ROUNDS_UI } from './JunctionSettingsPanel.js';
 import { defaultJunctionSettings } from '../../../games/junction/engine/junctionEngine.js';
 import {
@@ -69,6 +71,8 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
     });
 
   useJunctionAudio(view?.publicBoard ?? null, 1);
+  const stagePhase = view?.publicBoard.phase;
+  useAnnounceHostStage(!stagePhase ? null : stagePhase === 'LOBBY' ? 'lobby' : stagePhase === 'DEBRIEF' ? 'result' : 'playing');
   const [csvOpen, setCsvOpen] = useState(false);
   const { joinUrl: studentUrl, dataUrl: qrDataUrl } = useRoomJoinQr(roomCode, 220);
   const [adjustReason, setAdjustReason] = useState('');
@@ -190,7 +194,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
             <AlertIcon size={17} />
             <span>
-              <strong>한 기기 체험 모드(LOCAL)</strong>로 실행 중이에요. 다른 학생 스마트폰과 연결되지 않습니다.
+              <strong>한 기기 체험 모드</strong>로 실행 중이에요. 학생 휴대폰과 연결되지 않아요.
             </span>
           </span>
           <button
@@ -213,28 +217,20 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
           <span className="atelier-brand-name">분기점 교사 콘솔</span>
           <span className="badge badge-amber mono">#{pub.roomCode}</span>
           <span
-            className={`badge ${connected && transportMode === 'FIREBASE' ? 'badge-green' : 'badge-slate'}`}
-            title={
-              transportMode === 'FIREBASE'
-                ? '교사 브라우저가 게임 서버 역할을 합니다. 수업 중에는 이 탭을 열어 두세요.'
-                : undefined
-            }
+            className={`badge ${connected ? 'badge-green' : 'badge-slate'}`}
+            title={transportMode === 'FIREBASE' ? '수업 중에는 이 탭을 닫지 마세요. 이 탭이 게임을 진행해요.' : undefined}
           >
-            {view.participants.length}명 ·{' '}
-            {connected
-              ? transportMode
-                ? transportModeLabel(transportMode)
-                : '연결됨'
-              : '재연결'}
+            {connected ? `접속 ${view.participants.filter((p) => p.connected && !p.isBot).length}명` : '다시 연결 중'}
           </span>
           {view.csvStats.questionReuseActive && (
             <span className="badge badge-amber" title="문제팩 문항 수가 부족해 라운드 간 일부 문항이 재사용되고 있어요.">
               문항 재사용 중
             </span>
           )}
-          {transportMode === 'FIREBASE' && usageMb !== null && (
-            <span className="badge badge-slate mono" title="Firebase Spark 무료 요금제 하루 다운로드 한도(360MB) 대비 추정 사용량">
-              {usageMb}MB
+          {/* 무료 사용량(하루 360MB)의 80%를 넘을 때만 알린다. 평소에는 내부 숫자를 보여 주지 않는다. */}
+          {transportMode === 'FIREBASE' && usageMb !== null && Number(usageMb) >= 288 && (
+            <span className="badge badge-amber" title={`오늘 추정 데이터 사용량 ${usageMb}MB / 하루 한도 360MB`}>
+              오늘 데이터 사용량 많음
             </span>
           )}
         </div>
@@ -652,34 +648,50 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                   className={`jx-cmd-btn ${pub.phase === 'DEBRIEF' ? 'is-primary' : 'is-subtle'}`}
                   onClick={() => setConfirmReturnLobby(true)}
                 >
-                  로비로
+                  {pub.phase === 'DEBRIEF' ? '대기실로' : '게임 종료'}
                 </button>
               </div>
             </section>
 
-            {/* CONFIRM RETURN TO LOBBY BANNER */}
-            {confirmReturnLobby && (
-              <div className="jx-confirm-banner" role="alert">
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 800 }}>
-                  <AlertIcon size={18} color="#B91C1C" />
-                  {pub.round}라운드 점수와 지갑이 모두 초기화돼요. 로비로 돌아갈까요?
-                </span>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button className="btn btn-sm btn-outline" onClick={() => setConfirmReturnLobby(false)}>
-                    취소
-                  </button>
-                  <button
-                    className="btn btn-sm btn-danger"
-                    onClick={() => {
-                      setConfirmReturnLobby(false);
-                      send('teacher:returnToLobby');
-                    }}
-                  >
-                    로비로 초기화
-                  </button>
-                </div>
-              </div>
-            )}
+            {/* 게임 종료 확인 팝업 (두 게임 공통) */}
+            <ConfirmDialog
+              open={confirmReturnLobby}
+              title={pub.phase === 'DEBRIEF' ? '대기실로 돌아갈까요?' : '게임을 끝내고 대기실로 돌아갈까요?'}
+              lines={
+                pub.phase === 'DEBRIEF'
+                  ? ['학생들은 그대로 방에 남아요.', '같은 학생들과 새 게임을 시작할 수 있어요.']
+                  : [
+                      `지금 ${pub.round}라운드까지의 점수와 크레딧이 모두 사라져요.`,
+                      '학생들은 그대로 방에 남아요.',
+                      '되돌릴 수 없어요.',
+                    ]
+              }
+              icon={<AlertIcon size={28} color="#B91C1C" />}
+              tone={pub.phase === 'DEBRIEF' ? 'primary' : 'danger'}
+              confirmLabel={pub.phase === 'DEBRIEF' ? '대기실로' : '게임 종료'}
+              cancelLabel="계속 진행"
+              onCancel={() => setConfirmReturnLobby(false)}
+              onConfirm={() => {
+                setConfirmReturnLobby(false);
+                send('teacher:returnToLobby');
+              }}
+            />
+
+            <LiveJoinDock
+              roomCode={pub.roomCode}
+              qrSrc={qrDataUrl}
+              joinHint={shortJoinUrl}
+              people={view.participants
+                .filter((p) => !p.isBot && !p.kicked)
+                .map((p) => ({
+                  id: p.id,
+                  name: p.name,
+                  connected: p.connected,
+                  group: p.trainNumber ? `${p.trainNumber}호` : undefined,
+                }))}
+              rejoinNote="다른 기기라면 이름과 PIN으로 들어와요. PIN은 열차·학생 관리 탭에 있어요."
+              quiet={pub.phase === 'DEBRIEF'}
+            />
 
             {/* VIEWPORT-FITTED 2-COLUMN STAGE (BOARD LEFT + TABBED OPS DRAWER RIGHT) */}
             <div className="jx-live-grid is-board-first">

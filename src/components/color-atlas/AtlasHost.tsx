@@ -34,6 +34,11 @@ import {
   TrophyIcon,
 } from '../icons/GameIcons.js';
 import './atlas.css';
+import { ConfirmDialog } from '../shell/ConfirmDialog.js';
+import { LiveJoinDock } from '../shell/LiveJoinDock.js';
+import { StageFlair } from '../shell/StageFlair.js';
+import { useAnnounceHostStage } from '../shell/hostPhase.js';
+import { friendlyError } from '../shell/friendlyError.js';
 
 const PHASE_STEPS: Array<{ id: AtlasPhase; label: string; hint: string }> = [
   { id: 'CHARGE', label: '퀴즈 충전', hint: '문제를 풀어 물감을 모아요' },
@@ -59,6 +64,12 @@ function useQr(text: string | null) {
     };
   }, [text]);
   return url;
+}
+
+/** 지금 단계의 남은 초 (멈춤이면 멈춘 시점 값) */
+function remainingSec(pub: AtlasPublicView): number | null {
+  if (pub.paused || pub.timerEndsAt === null) return pub.pausedRemainingSec ?? null;
+  return Math.max(0, Math.ceil((pub.timerEndsAt - Date.now()) / 1000));
 }
 
 export const Timer: React.FC<{ pub: AtlasPublicView; big?: boolean }> = ({ pub, big }) => {
@@ -87,6 +98,9 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
   const [csvNote, setCsvNote] = useState<string | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   const closeGuide = useCallback(() => setGuideOpen(false), []);
+  const [endAsk, setEndAsk] = useState(false);
+  const closeEndAsk = useCallback(() => setEndAsk(false), []);
+  useAnnounceHostStage(!pub ? null : pub.phase === 'LOBBY' ? 'lobby' : pub.phase === 'RESULT' ? 'result' : 'playing');
   const guideBtn = (
     <>
       <AudioControls buttonClassName="atlas-btn is-ghost" iconSize={18} />
@@ -103,7 +117,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
       <div className="atlas-shell atlas-center">
         <div className="atlas-card atlas-error">
           <h2>방을 열지 못했어요</h2>
-          <p>{host.error}</p>
+          <p>{friendlyError(host.error)}</p>
           <button type="button" className="atlas-btn" onClick={onExit}>게임 선택으로</button>
         </div>
       </div>
@@ -246,6 +260,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
     const podium = [aw.mvpTop3[1], aw.mvpTop3[0], aw.mvpTop3[2]];
     return (
       <div className="atlas-shell atlas-result">
+        <StageFlair sec={null} burstKey="result" burstOnMount burstColors={[winner?.main ?? '#F59E0B', '#FACC15', '#FFFFFF']} />
         <header className="atlas-topbar">
           <div className="atlas-brand">
             <img onError={svgFallback} src={atlasAsset('ui-trophy')} alt="" />
@@ -365,9 +380,40 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
           <button type="button" className="atlas-btn is-primary" onClick={host.next}>
             {pub.phase === 'REVEAL' ? (pub.round >= pub.maxRounds ? '결산 ▶' : '다음 라운드 ▶') : '다음 단계 ▶'}
           </button>
+          <button type="button" className="lbg-endgame-btn" onClick={() => setEndAsk(true)}>
+            게임 종료
+          </button>
         </div>
       </header>
       {guide}
+      <ConfirmDialog
+        open={endAsk}
+        title="게임을 끝내고 대기실로 돌아갈까요?"
+        lines={[`지금 ${pub.round}라운드까지의 영토와 점수가 모두 사라져요.`, '학생들은 그대로 방에 남아요.', '되돌릴 수 없어요.']}
+        icon={<SparkIcon size={28} color="#B91C1C" />}
+        confirmLabel="게임 종료"
+        cancelLabel="계속 진행"
+        onCancel={closeEndAsk}
+        onConfirm={() => {
+          setEndAsk(false);
+          host.restart();
+        }}
+      />
+      <LiveJoinDock
+        roomCode={host.roomCode}
+        qrSrc={qr}
+        people={pub.teams.flatMap((t) =>
+          t.members.filter((m) => !m.isBot).map((m) => ({ id: m.id, name: m.name, connected: m.connected, group: t.name.split(' ')[0] })),
+        )}
+      />
+      <StageFlair
+        sec={pub.phase === 'REVEAL' ? null : remainingSec(pub)}
+        paused={pub.paused}
+        burstKey={reveal ? `reveal-${reveal.round}` : null}
+        burstColors={pub.teams.map((t) => t.main)}
+        sweepKey={pub.round}
+        sweepLabel={`${pub.round}라운드${pub.feverRound ? ' · 피버' : ''}`}
+      />
 
       <main className="atlas-play-grid is-board-first">
         <section className="atlas-board-panel">

@@ -37,6 +37,8 @@ import {
   UsersIcon,
 } from '../icons/GameIcons.js';
 import './atlas.css';
+import { useRefreshGuard } from '../shell/useRefreshGuard.js';
+import { friendlyError } from '../shell/friendlyError.js';
 
 const NAME_KEY = 'lbg_atlas_student_name';
 type StudentTab = 'now' | 'map' | 'mission' | 'team';
@@ -117,6 +119,8 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const [guideOpen, setGuideOpen] = useState(false);
   const closeGuide = useCallback(() => setGuideOpen(false), []);
   const clientRef = useRef<AtlasStudentClient | null>(null);
+  // 입장한 뒤에는 실수로 새로고침하지 않게 한 번 더 묻는다.
+  const refreshGuard = useRefreshGuard(Boolean(client));
   const privRef = useRef<AtlasPrivateView | null>(null);
   privRef.current = priv;
   // 오답 대기 시간은 학생 기기 시계로 센다 (교사 기기와 시계가 달라도 3초 그대로)
@@ -173,7 +177,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
       onPrivate: setPriv,
       onToast: (ok, msg) => setToast({ ok, msg, id: Date.now() }),
       onConnection: setOnline,
-    }).catch((e: Error) => ({ ok: false as const, error: e.message }));
+    }).catch((e: Error) => ({ ok: false as const, error: friendlyError(e) }));
     setJoining(false);
     if (!res.ok) {
       setJoinError(res.error);
@@ -194,7 +198,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   }, []);
 
   const send = (a: AtlasAction) => {
-    void clientRef.current?.send(a).catch((e: Error) => setToast({ ok: false, msg: e.message, id: Date.now() }));
+    void clientRef.current?.send(a).catch((e: Error) => setToast({ ok: false, msg: friendlyError(e), id: Date.now() }));
   };
 
   const myTeam = pub?.teams.find((t) => t.id === priv?.me.teamId) ?? null;
@@ -422,6 +426,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
 
   return (
     <div className="st-shell" style={teamStyle}>
+      {refreshGuard}
       <header className="st-head">
         <div className="st-team">
           {myTeam ? (
