@@ -31,6 +31,10 @@ const FILES = {
   'ui-paint': 'ui-paint.png',
   'ui-trophy': 'ui-trophy.png',
   'board-ocean': 'board-ocean.png',
+  'item-treasure': 'item-treasure.png',
+  'biome-forest': 'biome-forest.png',
+  'biome-hills': 'biome-hills.png',
+  'biome-plains': 'biome-plains.png',
 } as const;
 
 export type AtlasAssetKey = keyof typeof FILES;

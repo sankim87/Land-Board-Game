@@ -67,6 +67,19 @@ ASSETS = {
     "action-ink-trap": ("icon", True, "A black ink splat with a small spring trap inside, purple accent."),
     "ui-paint": ("icon", False, "A single paint drop, rainbow gradient, flat glossy icon."),
     "ui-trophy": ("icon", False, "A gold trophy cup with a small hexagon map engraving."),
+    "item-treasure": ("terrain", False,
+        "A small closed pirate treasure chest, three-quarter view from slightly above: rounded barrel lid, warm honey wood planks #B7712F, "
+        "polished gold corner brackets and bands #F5B82E, a chunky gold lock plate on the front, a few gold coins and one tiny gem peeking "
+        "out under the lid, faint warm sparkle. Compact chunky proportions, same paper-craft miniature style as the castle keeps."),
+    "biome-forest": ("terrain", False,
+        "A tight little grove of four small paper-craft trees on a tiny mossy ground patch: two rounded deciduous trees in fresh green #5FA845 "
+        "and two slim layered pines in deep green #2F7D4F, different heights, low and compact, seen from slightly above. Keep it small and calm."),
+    "biome-hills": ("terrain", False,
+        "Two soft rolling highland hills made of layered paper, grassy olive green #9DBA62 slopes fading to warm tan rock #C9A97A on the tops, "
+        "one small grey boulder and one tiny pine at the foot. Low silhouette, wider than tall, seen from slightly above."),
+    "biome-plains": ("terrain", False,
+        "A very small low patch of meadow: a few grass tufts in light green #9BD46A with three tiny white and yellow wildflowers. "
+        "Extremely low and flat, wider than tall, minimal detail."),
     "board-ocean": ("ocean", False, "Seamless tileable top-down calm sea pattern, sky blue #38BDF8 to #0EA5E9, subtle paper-cut wave lines, opaque background."),
 }
 for team, (color, symbol) in TEAMS.items():
