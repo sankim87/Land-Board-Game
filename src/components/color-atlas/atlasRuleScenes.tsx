@@ -556,16 +556,16 @@ function SceneClash(beat: number) {
   const cobaltPow = 25 + (beat >= 2 && beat < 4 ? LIGHTNING_QUIZ_BONUS : 0) + (beat >= 4 ? 15 : 0);
   const coral = beat >= 4 ? 40 : coralPow;
   const cobalt = beat >= 4 ? 40 : cobaltPow;
-  const tileTeam = beat === 3 || beat === 4 ? 'cobalt' : null;
+  const tileTeam = beat === 3 || beat === 4 ? 'cobalt' : beat === 5 ? 'coral' : null;
   const max = 60;
   const bar = (v: number) => `${(v / max) * 100}%`;
   return (
     <>
       <Hex x={800} y={360} s={150} terrain="CRYSTAL" team={tileTeam} className={beat === 3 ? 'rt-drop' : ''} z={10} />
-      <Spr x={beat >= 0 ? 520 : 200} y={330} w={190} h={190} className={beat === 3 ? 'ca-lose' : ''} z={20}>
+      <Spr x={beat >= 0 ? 520 : 200} y={330} w={190} h={190} className={beat === 3 || beat === 4 ? 'ca-lose' : ''} z={20}>
         <Img src={emblemAsset('coral')} alt="코랄 파이어" />
       </Spr>
-      <Spr x={1080} y={330} w={190} h={190} z={20} className={beat === 4 ? 'ca-hold' : ''}>
+      <Spr x={1080} y={330} w={190} h={190} z={20} className={beat === 4 ? 'ca-hold' : beat === 5 ? 'ca-lose' : ''}>
         <Img src={emblemAsset('cobalt')} alt="코발트 웨이브" />
       </Spr>
       <div className="ca-spark" style={{ left: 800, top: 170 }} key={`spark-${beat}`}>
@@ -582,7 +582,7 @@ function SceneClash(beat: number) {
         </div>
         {[
           { t: 'coral', v: coral, parts: beat >= 4 ? [[40, '물감']] : [[30, '물감'], ...(beat >= 1 ? [[COOP_BONUS, '협동']] : [])] },
-          { t: 'cobalt', v: cobalt, parts: beat >= 4 ? [[40, '주인 수비']] : [[25, '물감'], ...(beat >= 2 ? [[LIGHTNING_QUIZ_BONUS, '번개']] : [])] },
+          { t: 'cobalt', v: cobalt, parts: beat === 4 ? [[40, '주인 수비']] : beat >= 5 ? [[40, '물감']] : [[25, '물감'], ...(beat >= 2 ? [[LIGHTNING_QUIZ_BONUS, '번개']] : [])] },
         ].map((row) => (
           <div key={row.t} className="ca-bar-row" style={{ ['--team' as string]: TEAM[row.t].main }}>
             <span className="ca-bar-name">{TEAM[row.t].name}</span>
@@ -600,7 +600,10 @@ function SceneClash(beat: number) {
         ))}
       </div>
       <Pop x={800} y={130} text={`${cobalt} > ${coral} 코발트 승리`} tone="info" show={beat === 3} size={40} trigger="win" />
-      <Pop x={800} y={130} text="동점 → 원래 주인이 지켜요" tone="gold" show={beat === 4} size={40} trigger="tie" />
+      <Pop x={800} y={130} text="40 = 40 · 동점 안에 주인 코발트 → 주인이 지켜요" tone="gold" show={beat === 4} size={36} trigger="tie" />
+      <Pop x={800} y={130} text="빈 땅에서 40 = 40 · 지난 순위가 낮은 코랄이 차지" tone="gold" show={beat === 5} size={36} trigger="tie2" />
+      <Tag x={520} y={470} tone="light" size={24} show={beat === 5}>지난 라운드 3등</Tag>
+      <Tag x={1080} y={470} tone="light" size={24} show={beat === 5}>지난 라운드 1등</Tag>
     </>
   );
 }
@@ -869,7 +872,8 @@ export const ATLAS_SCENES: TheaterScene[] = [
       `전투력은 건 물감에 보너스를 더해요. 코랄은 팀원이 함께 와서 협동 +${COOP_BONUS}.`,
       `부딪힌 땅에는 번개 퀴즈가 열려요. 코발트가 맞혀서 +${LIGHTNING_QUIZ_BONUS}.`,
       '전투력이 더 높은 코발트가 땅을 차지해요.',
-      '동점이면 원래 주인이 지켜요. 주인이 없으면 지난 라운드 순위가 낮은 팀이 이겨요.',
+      '가장 높은 전투력이 같고 그 안에 원래 주인이 있으면, 주인이 땅을 지켜요.',
+      '공격 팀끼리만 같으면 지난 순위가 낮았던 팀이 차지해요. 순위도 같으면 그대로예요.',
     ],
     render: SceneClash,
   },

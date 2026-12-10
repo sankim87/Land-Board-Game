@@ -148,10 +148,10 @@
 .jr-qcard b { font-size: 60px; font-weight: 900; }
 .jr-qcard.is-ok { background: #15803d; color: #fff; }
 .jr-qcard.is-no { background: #b91c1c; color: #fff; }
-.jr-ladder { position: absolute; width: 640px; display: flex; flex-direction: column; gap: 18px; }
+.jr-ladder { position: absolute; width: 700px; display: flex; flex-direction: column; gap: 18px; }
 .jr-tier {
   display: grid;
-  grid-template-columns: 200px 1fr;
+  grid-template-columns: 260px 1fr;
   grid-template-rows: auto auto;
   column-gap: 18px;
   padding: 20px 26px;
@@ -161,7 +161,7 @@
   transition: all 0.5s;
 }
 .jr-tier span { font-size: 32px; font-weight: 900; }
-.jr-tier small { grid-row: 2; font-size: 22px; font-weight: 800; }
+.jr-tier small { grid-row: 2; font-size: 19px; font-weight: 800; white-space: nowrap; }
 .jr-tier b { grid-row: 1 / span 2; grid-column: 2; align-self: center; font-size: 28px; font-weight: 900; }
 .jr-tier.is-on { background: #fffdf8; color: #44403c; box-shadow: 0 10px 24px rgba(60, 40, 10, 0.12); }
 .jr-tier.is-now { background: #fef3c7; color: #78350f; transform: scale(1.04); box-shadow: 0 0 0 5px #f59e0b, 0 16px 30px rgba(180, 83, 9, 0.25); }

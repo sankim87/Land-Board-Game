@@ -9,6 +9,7 @@ import React, { useState } from 'react';
 import { soundEngine } from '../../../platform/audio/soundEngine.js';
 import { RulesTheater } from '../rules-theater/RulesTheater.js';
 import { buildJunctionScenes } from './junctionRuleScenes.js';
+import { BRIEFING_SCENE_BEATS, BRIEFING_SCENE_COUNT } from '../../../games/junction/shared/briefing.js';
 import '../junction/junction-polish.css';
 
 export interface GuidedTutorialProps {
@@ -168,9 +169,9 @@ const FAQ_ITEMS: FaqItem[] = [
 
 const JUNCTION_SCENES = buildJunctionScenes(CHECK_QUESTIONS);
 
-/** 교사 콘솔 리모컨이 쓰는 장면 수와 장면별 문장 수 */
-export const TUTORIAL_STEP_COUNT = JUNCTION_SCENES.length;
-export const TUTORIAL_STEP_BEATS = JUNCTION_SCENES.map((s) => s.lines.length);
+/** 교사 콘솔 리모컨이 쓰는 장면 수와 장면별 문장 수. 엔진 범위 제한과 같은 표(shared/briefing.ts)를 쓴다. */
+export const TUTORIAL_STEP_COUNT = BRIEFING_SCENE_COUNT;
+export const TUTORIAL_STEP_BEATS = BRIEFING_SCENE_BEATS;
 
 const FaqPanel: React.FC = () => {
   const [faqFilter, setFaqFilter] = useState<'all' | 'basic' | 'trade' | 'coop'>('all');

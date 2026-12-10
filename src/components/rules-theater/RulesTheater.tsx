@@ -137,11 +137,19 @@ export const RulesTheater: React.FC<RulesTheaterProps> = ({
     return () => window.clearTimeout(t);
   }, [open, playing, synced, tab, scene.interactive, isLast, beat, maxBeat, sceneIdx, go]);
 
-  // 키보드
+  // 열 때 한 번만 닫기 버튼에 포커스를 두고, 닫을 때 원래 자리로 돌려준다
   useEffect(() => {
     if (!open) return undefined;
     const prevFocus = document.activeElement as HTMLElement | null;
     closeRef.current?.focus();
+    return () => {
+      prevFocus?.focus?.();
+    };
+  }, [open]);
+
+  // 키보드 (문장이 바뀔 때마다 다시 걸리지만 포커스는 건드리지 않는다)
+  useEffect(() => {
+    if (!open) return undefined;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onCloseRef.current();
@@ -159,10 +167,7 @@ export const RulesTheater: React.FC<RulesTheaterProps> = ({
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      prevFocus?.focus?.();
-    };
+    return () => window.removeEventListener('keydown', onKey);
   }, [open, tab, next, prev]);
 
   // 무대 크기 맞추기

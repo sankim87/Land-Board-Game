@@ -30,6 +30,8 @@ const TOLL_PTS = 1;
 /** 남은 크레딧 환산: 3C당 1점, 최대 2점 (엔진 finalCreditBonus) */
 const CREDIT_PER_PT = 3;
 const CREDIT_BONUS_MAX = 2;
+/** 페어 퀴즈 티어 기준: 두 사람 정답 합계 (엔진 getTrainQuizTier) */
+const PAIR_TIER_NEED = [2, 4, 5] as const;
 
 type Pt = readonly [number, number];
 
@@ -212,10 +214,11 @@ function SceneRound(beat: number) {
 function SceneQuiz(beat: number) {
   const correct = beat >= 1 && beat <= 3 ? beat : 0;
   const credits = INITIAL_CREDITS + [0, 1, 2, 2, 0][Math.min(beat, 4)];
+  // 엔진 getTrainQuizTier(): 혼자 1·2·3개, 페어(두 사람 합계 6문항) 2·4·5개
   const tiers = [
-    { need: 1, title: '티어 1', reward: '+1C 또는 다음 목적지 미리보기' },
-    { need: 2, title: '티어 2', reward: '+2C 또는 미리보기 + 1C' },
-    { need: 3, title: '티어 3 · 만점', reward: '티어 2 보상 + 건설 우선권' },
+    { need: 1, pair: PAIR_TIER_NEED[0], title: '티어 1', reward: '+1C 또는 다음 목적지 미리보기' },
+    { need: 2, pair: PAIR_TIER_NEED[1], title: '티어 2', reward: '+2C 또는 미리보기 + 1C' },
+    { need: 3, pair: PAIR_TIER_NEED[2], title: '티어 3', reward: '티어 2 보상 + 건설 우선권' },
   ];
   return (
     <>
@@ -232,7 +235,9 @@ function SceneQuiz(beat: number) {
         {[...tiers].reverse().map((t) => (
           <div key={t.need} className={`jr-tier${correct >= t.need ? ' is-on' : ''}${correct === t.need ? ' is-now' : ''}`}>
             <span>{t.title}</span>
-            <small>정답 {t.need}개</small>
+            <small>
+              혼자 {t.need}개 · 페어 합계 {t.pair}개
+            </small>
             <b>{t.reward}</b>
           </div>
         ))}
@@ -600,10 +605,10 @@ export function buildJunctionScenes(questions: CheckQuestion[]): TheaterScene[] 
       chip: '퀴즈 보상',
       title: '퀴즈를 맞히면 보상 사다리가 열려요',
       lines: [
-        `라운드마다 3문항을 풀어요. 처음 크레딧은 ${INITIAL_CREDITS}C예요.`,
-        '1개 맞히면 티어 1. +1C 또는 다음 목적지 미리보기를 골라요.',
-        '2개 맞히면 티어 2. +2C 또는 미리보기와 +1C를 골라요.',
-        '3개 모두 맞히면 티어 3. 건설이 겹쳐도 먼저 짓는 우선권을 받아요.',
+        `혼자는 3문항, 페어는 두 사람이 3문항씩 풀어 합쳐서 세요. 처음 크레딧은 ${INITIAL_CREDITS}C예요.`,
+        `혼자 1개(페어 합계 ${PAIR_TIER_NEED[0]}개)를 맞히면 티어 1. +1C 또는 다음 목적지 미리보기를 골라요.`,
+        `혼자 2개(페어 합계 ${PAIR_TIER_NEED[1]}개)면 티어 2. +2C 또는 미리보기와 +1C를 골라요.`,
+        `혼자 3개(페어 합계 ${PAIR_TIER_NEED[2]}개)면 티어 3. 건설이 겹쳐도 먼저 짓는 우선권을 받아요.`,
         '틀려도 감점은 없어요. 다음 단계는 모두 똑같이 참여해요.',
       ],
       render: SceneQuiz,
