@@ -77,6 +77,10 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
   const [use3DBoard, setUse3DBoard] = useState(false);
   const [showTextSummary, setShowTextSummary] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
+  /** 경로 탭에서 눌러 둔 다음 칸(확인 버튼을 눌러야 경로에 들어간다) */
+  const [pendingRouteEdge, setPendingRouteEdge] = useState<RailEdge | null>(null);
+  /** 게임 시작·새 목적지 때 잠깐 크게 띄우는 목적역 안내 */
+  const [destIntro, setDestIntro] = useState<{ key: string } | null>(null);
   const [hudPop, setHudPop] = useState<{ id: number; text: string; tone: 'gold' | 'emerald' } | null>(null);
   const prevMetricsRef = useRef<{ score: number; wallet: number } | null>(null);
 
@@ -85,8 +89,10 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
 
   // Scroll-reactive sticky header elevation on mobile phones
   useEffect(() => {
+    // 머리띠가 접히면 문서 높이가 줄어 스크롤 위치가 당겨진다. 접기·펴기 기준을 떨어뜨려 깜빡임을 막는다.
     const onScroll = () => {
-      setIsScrolled(window.scrollY > 14);
+      const y = window.scrollY;
+      setIsScrolled((prev) => (prev ? y > 4 : y > 120));
     };
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
@@ -145,6 +151,33 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
     if (myTrain.draft.routeEdgeIds.length >= 3) return [];
     return getAdjacentEdges(pub.map, routeTailStationId);
   }, [pub, routeTailStationId, myTrain]);
+
+  // 목적역 안내: 게임이 시작되거나 목적지가 바뀌면 한 번 크게 띄운다(새로고침해도 다시 뜨지 않게 기억).
+  const destIntroKey =
+    myTrain && pub && pub.phase !== 'LOBBY' && pub.phase !== 'DEBRIEF' && !view?.me.isSpectator
+      ? `jx.destIntro.${roomCode}.${myTrain.id}.${myTrain.deliveriesCompleted}.${myTrain.currentDestinationId}`
+      : null;
+  useEffect(() => {
+    if (!destIntroKey) return;
+    try {
+      if (window.sessionStorage.getItem(destIntroKey)) return;
+      window.sessionStorage.setItem(destIntroKey, '1');
+    } catch {
+      /* 저장 못 해도 안내는 띄운다 */
+    }
+    setDestIntro({ key: destIntroKey });
+  }, [destIntroKey]);
+  useEffect(() => {
+    if (!destIntro) return undefined;
+    const t = window.setTimeout(() => setDestIntro(null), 6500);
+    return () => window.clearTimeout(t);
+  }, [destIntro]);
+
+  // 경로가 바뀌거나 단계·탭이 바뀌면 눌러 둔 다음 칸을 지운다.
+  const routeSig = myTrain?.draft.routeEdgeIds.join(',') ?? '';
+  useEffect(() => {
+    setPendingRouteEdge(null);
+  }, [routeSig, tab, pub?.phase]);
 
   // 숨은 기믹: 번호판 7번 두드리기(숨은 동전), 꾹 누르기(경적)
   const secretBadge = useSecretTrainBadge(send, Boolean(myTrain));
@@ -219,10 +252,12 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
     setSelectedPosting(null);
     setSelectedEdge(edge);
 
+    // 경로 탭: 바로 넣지 않고 지도에 "여기로 이동" 미리보기를 그린 뒤, 아래 확인 버튼으로 넣는다.
     if (tab === 'route' && me.canEditRouteAndBuild && myTrain && (pub.phase === 'NEGOTIATE' || pub.phase === 'FINALIZE')) {
       if (nextStepEdges.some((e) => e.id === edge.id)) {
-        const nextRoute = [...myTrain.draft.routeEdgeIds, edge.id];
-        send('student:setRoute', { routeEdgeIds: nextRoute, lock: false });
+        setPendingRouteEdge(edge);
+      } else {
+        setPendingRouteEdge(null);
       }
     }
   };
@@ -237,6 +272,27 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
   );
 
   const activeDealCount = myOffers.filter((o) => o.status === 'pending' || o.status === 'agreed').length;
+
+  const inPlanPhase = pub.phase === 'NEGOTIATE' || pub.phase === 'FINALIZE';
+  /** 지도 탭에서 고른 건설 후보(없으면 이미 예약한 건설 칸)를 내 열차 색으로 미리 그린다 */
+  const buildPreviewEdgeId =
+    tab === 'map' && selectedEdge?.kind === 'candidate'
+      ? selectedEdge.id
+      : myTrain && myTrain.draft.buildChoice.kind === 'build'
+        ? myTrain.draft.buildChoice.edgeId
+        : null;
+  const boardPreview =
+    !myTrain || !inPlanPhase
+      ? null
+      : tab === 'route' && pendingRouteEdge
+        ? { kind: 'route' as const, edgeId: pendingRouteEdge.id, color: myTrain.color, fromStationId: routeTailStationId }
+        : tab !== 'deals' && buildPreviewEdgeId
+          ? { kind: 'build' as const, edgeId: buildPreviewEdgeId, color: myTrain.color }
+          : null;
+  const routeOptionIds =
+    tab === 'route' && me.canEditRouteAndBuild && inPlanPhase
+      ? new Set(nextStepEdges.map((e) => e.id))
+      : undefined;
 
   const renderBoard = (compactMode: boolean, interactive: boolean) => {
     const commonProps = {
@@ -305,7 +361,13 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
         {use3DBoard ? (
           <LazyTransitBoard3D {...commonProps} />
         ) : (
-          <TransitBoardCanvas {...commonProps} />
+          <TransitBoardCanvas
+            {...commonProps}
+            focusStationId={myTrain ? myTrain.stationId : null}
+            preview={interactive ? boardPreview : null}
+            routeOptionEdgeIds={interactive ? routeOptionIds : undefined}
+            routeStartStationId={interactive && myTrain ? myTrain.stationId : null}
+          />
         )}
       </div>
     );
@@ -336,7 +398,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
 
         {/* 열차 색 헤더 — 컬러 아틀라스 학생 화면처럼 내 열차 색을 크게 깔고 숫자 세 개만 보여 준다 */}
         <header
-          className={`jx-m-head mobile-header ${isScrolled ? 'is-scrolled' : ''}`}
+          className={`jx-m-head mobile-header ${isScrolled ? 'is-scrolled' : ''} ${isScrolled && myTrain ? 'is-mini' : ''}`}
           style={{
             ['--train' as string]: myTrain?.color ?? '#1b2632',
             ['--on-train' as string]: myTrain?.textOnColor ?? '#ffffff',
@@ -351,6 +413,32 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
               {hudPop.text}
             </div>
           )}
+          {isScrolled && myTrain ? (
+            // 내려 읽는 중에는 머리띠를 한 줄로 접어 조작 화면을 가리지 않는다.
+            <div className="jx-m-mini" aria-label="내 열차 요약">
+              <span className="jx-m-mini-num mono">{myTrain.numberLabel}호</span>
+              <span className="jx-m-mini-stat">
+                <CoinIcon size={14} />
+                <b className="mono">{myTrain.walletAvailable}C</b>
+              </span>
+              <span className="jx-m-mini-stat">
+                <TrophyIcon size={14} color="currentColor" />
+                <b className="mono">{myTrain.score}</b>
+              </span>
+              <span className="jx-m-mini-dest">
+                <AnchorIcon size={14} color="currentColor" />
+                <b>{myTrain.currentDestinationLabel.split(' ')[0]}</b>
+              </span>
+              {showClock && (
+                <span className={`jx-m-mini-clock mono ${clockUrgent ? 'is-urgent' : ''}`}>
+                  {pub.paused
+                    ? 'II'
+                    : `${Math.floor(pub.timerRemainingSec / 60)}:${String(pub.timerRemainingSec % 60).padStart(2, '0')}`}
+                </span>
+              )}
+            </div>
+          ) : (
+          <>
           <div className="jx-m-head-row">
             <span
               className={`jx-m-num mono ${secretBadge.honking ? 'jx-honk' : ''}`}
@@ -402,6 +490,8 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                 <strong>{myTrain.currentDestinationLabel.split(' ')[0]}</strong>
               </div>
             </div>
+          )}
+          </>
           )}
         </header>
 
@@ -728,7 +818,8 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                 >
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                     <CompassIcon size={16} color="#FCE49C" />
-                    목적지 <strong style={{ color: '#FCE49C' }}>{myTrain.currentDestinationLabel}</strong>
+                    지금 <strong className="mono">{pub.map.stations[myTrain.stationId]?.code}</strong> → 목적지{' '}
+                    <strong style={{ color: '#FCE49C' }}>{myTrain.currentDestinationLabel}</strong>
                   </span>
                   <span className="mono" style={{ fontSize: 14, color: '#E2E8F0' }}>
                     지름길 {deliveryComparison.allTracksSteps}칸({deliveryComparison.allTracksTurns}턴) · 공용{' '}
@@ -1003,46 +1094,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                     );
                   })()}
 
-                  {/* Clicked Candidate Edge -> Build Reservation */}
-                  {selectedEdge && selectedEdge.kind === 'candidate' && (
-                    <div className="ticket-card fx-float-in">
-                      <div style={{ fontWeight: 900, fontSize: 15.5 }}>
-                        건설 후보지 ({pub.map.stations[selectedEdge.from]?.code}–{pub.map.stations[selectedEdge.to]?.code})
-                      </div>
-                      {buildableEdges.has(selectedEdge.id) ? (
-                        <div style={{ display: 'grid', gap: 9, marginTop: 10 }}>
-                          <button
-                            className="btn btn-agree"
-                            disabled={!me.canEditRouteAndBuild}
-                            onClick={() =>
-                              send('student:setBuildChoice', {
-                                choice: { kind: 'build', edgeId: selectedEdge.id, usePriorityBoost: false },
-                              })
-                            }
-                          >
-                            이 구간 선로 건설 예약
-                          </button>
-                          {myTrain.hasPriorityBoost && (
-                            <button
-                              className="btn btn-amber"
-                              disabled={!me.canEditRouteAndBuild}
-                              onClick={() =>
-                                send('student:setBuildChoice', {
-                                  choice: { kind: 'build', edgeId: selectedEdge.id, usePriorityBoost: true },
-                                })
-                              }
-                            >
-                              <BoltIcon size={15} color="#18222D" /> 우선권 부스트로 건설 예약
-                            </button>
-                          )}
-                        </div>
-                      ) : (
-                        <div style={{ fontSize: 13.5, color: 'var(--accent-crimson)', fontWeight: 700, marginTop: 8 }}>
-                          현재 내 열차에서 3구간을 넘어 이번 라운드에는 건설할 수 없어요.
-                        </div>
-                      )}
-                    </div>
-                  )}
+                  {/* 건설 후보를 누르면 화면 아래 확인 시트가 뜬다(아래 jx-plan-sheet). */}
 
                   {/* Maintenance (+1C) & Build Summary Card */}
                   <div className="card" style={{ padding: '14px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
@@ -1234,13 +1286,8 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                           return (
                             <button
                               key={edge.id}
-                              className="btn btn-sm btn-outline"
-                              onClick={() =>
-                                send('student:setRoute', {
-                                  routeEdgeIds: [...myTrain.draft.routeEdgeIds, edge.id],
-                                  lock: false,
-                                })
-                              }
+                              className={`btn btn-sm ${pendingRouteEdge?.id === edge.id ? 'btn-dark' : 'btn-outline'}`}
+                              onClick={() => setPendingRouteEdge(edge)}
                             >
                               {owner && <span className="train-swatch" style={{ background: owner.color, width: 10, height: 10 }} />}
                               → {targetCode}{' '}
@@ -1524,6 +1571,181 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
             </div>
           )}
         </div>
+
+        {/* 확인 시트: 지도에서 고른 칸을 "이렇게 됩니다"로 보여 주고, 버튼을 눌러야 실제로 정해진다 */}
+        {myTrain && inPlanPhase && !me.isSpectator && (() => {
+          const codeOf = (id: string) => pub.map.stations[id]?.code ?? id;
+          const nameOf = (id: string) => pub.map.stations[id]?.name ?? null;
+          const stationChip = (id: string, tone: 'from' | 'to') => (
+            <span className={`jx-plan-st is-${tone}`}>
+              <b className="mono">{codeOf(id)}</b>
+              {nameOf(id) && <small>{nameOf(id)}</small>}
+            </span>
+          );
+
+          // 1) 경로 탭: 다음 칸 미리보기
+          if (tab === 'route' && pendingRouteEdge && routeTailStationId) {
+            const e = pendingRouteEdge;
+            const to = getOtherStation(e, routeTailStationId);
+            const owner = e.ownerTrainId ? pub.trains.find((t) => t.id === e.ownerTrainId) : null;
+            const willBuild = myTrain.draft.buildChoice.kind === 'build' && myTrain.draft.buildChoice.edgeId === e.id;
+            const kindText =
+              e.kind === 'public'
+                ? { tone: 'ok', text: '공용 선로 · 무료로 지나가요' }
+                : e.kind === 'candidate'
+                  ? willBuild
+                    ? { tone: 'ok', text: '이번에 내가 지을 선로 · 지으면 지나가요' }
+                    : { tone: 'warn', text: '아직 없는 선로 · 이번 라운드에 지어야 지나가요' }
+                  : owner?.id === myTrain.id
+                    ? { tone: 'ok', text: '내 선로 · 무료로 지나가요' }
+                    : { tone: 'warn', text: `${owner?.numberLabel ?? '?'}호 선로 · 그 열차의 통행표가 있어야 지나가요` };
+            const step = myTrain.draft.routeEdgeIds.length + 1;
+            const reachesDest = to === myTrain.currentDestinationId;
+            return (
+              <section className="jx-plan-sheet is-route" aria-label="경로 미리보기">
+                <header>
+                  <span className="jx-plan-tag">경로 {step}/3번째 칸</span>
+                  <button type="button" className="jx-plan-x" onClick={() => setPendingRouteEdge(null)} aria-label="미리보기 닫기">×</button>
+                </header>
+                <div className="jx-plan-line">
+                  {stationChip(routeTailStationId, 'from')}
+                  <span className="jx-plan-arrow is-route" aria-hidden="true" />
+                  {stationChip(to, 'to')}
+                </div>
+                <p className={`jx-plan-note is-${kindText.tone}`}>{kindText.text}</p>
+                {reachesDest && <p className="jx-plan-note is-goal">이 칸으로 가면 목적지에 도착해요! (+4점)</p>}
+                <div className="jx-plan-actions">
+                  <button
+                    type="button"
+                    className="btn btn-lg btn-agree"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      send('student:setRoute', { routeEdgeIds: [...myTrain.draft.routeEdgeIds, e.id], lock: false });
+                      setPendingRouteEdge(null);
+                    }}
+                  >
+                    이 칸 경로에 넣기
+                  </button>
+                </div>
+              </section>
+            );
+          }
+
+          // 2) 지도 탭: 건설 후보 미리보기
+          if (tab === 'map' && selectedEdge && selectedEdge.kind === 'candidate') {
+            const e = selectedEdge;
+            const canBuild = buildableEdges.has(e.id);
+            const reservedHere =
+              myTrain.draft.buildChoice.kind === 'build' && myTrain.draft.buildChoice.edgeId === e.id;
+            const reservedElsewhere = myTrain.draft.buildChoice.kind === 'build' && !reservedHere;
+            const title = e.isBridge ? (e.bridgeName ?? '다리') : '선로';
+            return (
+              <section className="jx-plan-sheet is-build" aria-label="건설 미리보기" style={{ ['--train' as string]: myTrain.color }}>
+                <header>
+                  <span className="jx-plan-tag">{e.isBridge ? '다리 건설 미리보기' : '선로 건설 미리보기'}</span>
+                  <button type="button" className="jx-plan-x" onClick={() => setSelectedEdge(null)} aria-label="미리보기 닫기">×</button>
+                </header>
+                <div className="jx-plan-line">
+                  {stationChip(e.from, 'from')}
+                  <span className={`jx-plan-arrow is-build ${e.isBridge ? 'is-bridge' : ''}`} aria-hidden="true">
+                    {e.isBridge && <i>{title}</i>}
+                  </span>
+                  {stationChip(e.to, 'to')}
+                </div>
+                {canBuild ? (
+                  <>
+                    <p className="jx-plan-note is-ok">
+                      지으면 {myTrain.numberLabel}호 색 선로가 돼요. 다른 열차는 내 통행표가 있어야 지나가요.
+                    </p>
+                    {reservedElsewhere && <p className="jx-plan-note is-warn">이미 다른 칸을 예약했어요. 누르면 이 칸으로 바뀌어요.</p>}
+                    <div className="jx-plan-actions">
+                      {reservedHere ? (
+                        <button
+                          type="button"
+                          className="btn btn-lg btn-outline"
+                          disabled={!me.canEditRouteAndBuild}
+                          onClick={() => send('student:setBuildChoice', { choice: { kind: 'none' } })}
+                        >
+                          ✓ 예약됨 · 눌러서 취소
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-lg btn-agree"
+                          disabled={!me.canEditRouteAndBuild}
+                          onClick={() => {
+                            soundEngine.playClick();
+                            send('student:setBuildChoice', { choice: { kind: 'build', edgeId: e.id, usePriorityBoost: false } });
+                          }}
+                        >
+                          여기에 {e.isBridge ? '다리' : '선로'} 건설 예약
+                        </button>
+                      )}
+                      {myTrain.hasPriorityBoost && !reservedHere && (
+                        <button
+                          type="button"
+                          className="btn btn-lg btn-amber"
+                          disabled={!me.canEditRouteAndBuild}
+                          onClick={() => send('student:setBuildChoice', { choice: { kind: 'build', edgeId: e.id, usePriorityBoost: true } })}
+                        >
+                          <BoltIcon size={15} color="#18222D" /> 우선권으로
+                        </button>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <p className="jx-plan-note is-warn">내 열차에서 3칸보다 멀어서 이번 라운드에는 지을 수 없어요.</p>
+                )}
+              </section>
+            );
+          }
+          return null;
+        })()}
+
+        {/* 목적역 안내: 시작할 때 잠깐 화면 가운데 크게 */}
+        {destIntro && myTrain && (() => {
+          const dest = pub.map.stations[myTrain.currentDestinationId];
+          const here = pub.map.stations[myTrain.stationId];
+          const cols = pub.map.cols;
+          const rows = pub.map.rows;
+          const g = 26;
+          const pad = 16;
+          const w = pad * 2 + (cols - 1) * g;
+          const h = pad * 2 + (rows - 1) * g;
+          const px = (c: number) => pad + c * g;
+          const py = (r: number) => pad + r * g;
+          return (
+            <div className="jx-dest-intro" role="dialog" aria-label="이번 목적지" onClick={() => setDestIntro(null)}>
+              <div className="jx-dest-card" style={{ ['--train' as string]: myTrain.color }}>
+                <span className="jx-dest-kicker">
+                  <AnchorIcon size={16} color="currentColor" /> {myTrain.numberLabel}호의 목적지
+                </span>
+                <strong className="jx-dest-name">{dest?.name ?? `${dest?.code ?? ''}역`}</strong>
+                <span className="jx-dest-code mono">{dest?.code}</span>
+                {here && dest && (
+                  <svg className="jx-dest-map" viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
+                    {Array.from({ length: rows }, (_, r) =>
+                      Array.from({ length: cols }, (_, c) => (
+                        <circle key={`${r}_${c}`} cx={px(c)} cy={py(r)} r={2.6} fill="#CBD5E1" />
+                      )),
+                    )}
+                    <line x1={px(here.col)} y1={py(here.row)} x2={px(dest.col)} y2={py(dest.row)} stroke="#E0A42E" strokeWidth={3} strokeDasharray="6 5" className="fx-route-march" />
+                    <circle cx={px(here.col)} cy={py(here.row)} r={9} fill={myTrain.color} stroke="#fff" strokeWidth={2.5} />
+                    <circle cx={px(dest.col)} cy={py(dest.row)} r={12} fill="#FDF3D4" stroke="#C48417" strokeWidth={3} className="fx-hotspot-pulse" />
+                    <circle cx={px(dest.col)} cy={py(dest.row)} r={4.5} fill="#C48417" />
+                  </svg>
+                )}
+                <span className="jx-dest-route">
+                  지금 <b className="mono">{here?.code}</b> → 목적지 <b className="mono">{dest?.code}</b>
+                  {deliveryComparison ? ` · 가장 짧게 ${deliveryComparison.allTracksSteps}칸` : ''}
+                </span>
+                <button type="button" className="btn btn-lg btn-agree" onClick={() => setDestIntro(null)}>
+                  지도에서 길 찾기
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Footer reconnect status */}
         <div

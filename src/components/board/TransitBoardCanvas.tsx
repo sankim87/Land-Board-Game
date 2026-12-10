@@ -1,4 +1,4 @@
-import React, { useId, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { BoardToolDrawer } from '../shell/BoardToolDrawer.js';
 import type {
   PublicBoardView,
@@ -18,7 +18,40 @@ interface TransitBoardCanvasProps {
   defaultTilted?: boolean;
   onEdgeClick?: (edge: RailEdge) => void;
   onPostingClick?: (posting: PublicPosting) => void;
+  /** 이 역을 가운데 두고 확대해서 보여 준다(학생 폰: 내 열차 중심). */
+  focusStationId?: string | null;
+  /** 지금 고른 선로를 "지으면/지나가면 이렇게 된다"로 미리 그린다. */
+  preview?: BoardPreview | null;
+  /** 경로 단계에서 다음에 고를 수 있는 선로(빛나는 화살표로 보여 준다) */
+  routeOptionEdgeIds?: Set<string>;
+  /** 경로가 시작되는 역(번호 1·2·3을 붙일 방향을 정한다) */
+  routeStartStationId?: string | null;
 }
+
+export interface BoardPreview {
+  kind: 'build' | 'route';
+  edgeId: string;
+  /** 미리보기 선 색(내 열차 색) */
+  color: string;
+  /** 경로 미리보기에서 열차가 출발하는 역 */
+  fromStationId?: string | null;
+}
+
+/** 좌표 눈금(체스판식 A·B·C / 1·2·3) 켜짐 여부를 이 브라우저에 기억한다. */
+const RULER_KEY = 'junction.board.rulers';
+function readRulerPref(fallback: boolean): boolean {
+  try {
+    const v = window.localStorage.getItem(RULER_KEY);
+    return v === 'on' ? true : v === 'off' ? false : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 3.2;
+/** 학생 폰이 처음 보여 주는 확대 배율 — 내 열차 둘레 약 3~4칸이 보인다 */
+const FOCUS_ZOOM = 1.65;
 
 /**
  * B2-v1.4 2.5D Architectural Diorama Transit Board
@@ -40,10 +73,25 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
   defaultTilted = false,
   onEdgeClick,
   onPostingClick,
+  focusStationId = null,
+  preview = null,
+  routeOptionEdgeIds,
+  routeStartStationId = null,
 }) => {
   const uid = useId().replace(/:/g, '');
   const [tilted, setTilted] = useState(!compact && defaultTilted);
   const [showOwnerTags, setShowOwnerTags] = useState(false);
+  const [showRulers, setShowRulers] = useState(() => readRulerPref(true));
+  const toggleRulers = () => {
+    setShowRulers((v) => {
+      try {
+        window.localStorage.setItem(RULER_KEY, v ? 'off' : 'on');
+      } catch {
+        /* 저장 못 해도 켜고 끄기는 된다 */
+      }
+      return !v;
+    });
+  };
   const { map, trains, publicPostings, hotspotActive, hotspotEdgeIds, lastResolution, phase } = board;
 
   const cell = compact ? 84 : 98;
@@ -59,6 +107,145 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
       y: padY + (s?.row ?? 0) * cell,
     };
   };
+
+  // ---------- 확대·이동 (viewBox) ----------
+  // zoom 1 = 지도 전체. 확대하면 viewBox 가 작아지고, center 가 보이는 영역의 가운데다.
+  const [zoom, setZoom] = useState(() => (focusStationId ? FOCUS_ZOOM : 1));
+  const [center, setCenter] = useState<{ x: number; y: number } | null>(() =>
+    focusStationId && map.stations[focusStationId] ? posOf(focusStationId) : null,
+  );
+  /** 내 열차를 따라가는 중인지(손으로 지도를 옮기면 꺼진다) */
+  const [following, setFollowing] = useState(Boolean(focusStationId));
+  const vbW = width / zoom;
+  const vbH = height / zoom;
+  const clampCenter = (c: { x: number; y: number }, z = zoom) => {
+    const w = width / z;
+    const h = height / z;
+    return {
+      x: Math.min(width - w / 2, Math.max(w / 2, c.x)),
+      y: Math.min(height - h / 2, Math.max(h / 2, c.y)),
+    };
+  };
+  const c0 = clampCenter(center ?? { x: width / 2, y: height / 2 });
+  const vb = { x: c0.x - vbW / 2, y: c0.y - vbH / 2, w: vbW, h: vbH };
+  /** 화면에서 글자 크기를 일정하게 유지하려고 확대 배율만큼 나눈다 */
+  const ui = 1 / zoom;
+
+  const focusKey = focusStationId && map.stations[focusStationId] ? focusStationId : null;
+  useEffect(() => {
+    if (!focusKey || !following) return;
+    setCenter(posOf(focusKey));
+    // posOf 는 map 이 바뀔 때만 달라진다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusKey, following, cell, padX, padY]);
+
+  // 미리보기 선로가 화면 밖이면 그쪽으로 지도를 옮긴다.
+  const previewEdgeIdForPan = preview?.edgeId ?? null;
+  useEffect(() => {
+    if (!previewEdgeIdForPan || zoom <= 1.01) return;
+    const e = map.edges[previewEdgeIdForPan];
+    if (!e) return;
+    const a = posOf(e.from);
+    const b = posOf(e.to);
+    const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const pad = 30 / zoom;
+    const inView = m.x > vb.x + pad && m.x < vb.x + vb.w - pad && m.y > vb.y + pad && m.y < vb.y + vb.h - pad;
+    if (inView) return;
+    setFollowing(false);
+    setCenter(clampCenter(m));
+    // 미리보기 선로가 바뀔 때만 움직인다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewEdgeIdForPan]);
+
+  const zoomBy = (factor: number) => {
+    setZoom((z) => {
+      const nz = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z * factor));
+      setCenter((c) => clampCenter(c ?? { x: width / 2, y: height / 2 }, nz));
+      return nz;
+    });
+  };
+  const showAll = () => {
+    setZoom(1);
+    setCenter(null);
+    setFollowing(false);
+  };
+  const focusMine = () => {
+    if (!focusKey) return;
+    setZoom((z) => (z < FOCUS_ZOOM ? FOCUS_ZOOM : z));
+    setFollowing(true);
+    setCenter(posOf(focusKey));
+  };
+
+  // 끌어서 옮기기 + 두 손가락 확대. 조금만 움직였으면 탭(선로 고르기)으로 본다.
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const dragRef = useRef<{ startX: number; startY: number; cx: number; cy: number; moved: boolean; pinch0?: number; zoom0?: number } | null>(null);
+  const suppressClickRef = useRef(false);
+  const unitsPerPx = () => {
+    const el = svgRef.current;
+    const w = el?.clientWidth || 1;
+    const h = el?.clientHeight || 1;
+    // preserveAspectRatio meet: 더 많이 줄어든 쪽 기준
+    return Math.max(vb.w / w, vb.h / h);
+  };
+  const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    suppressClickRef.current = false;
+    if (pointersRef.current.size === 2) {
+      const [a, b] = Array.from(pointersRef.current.values());
+      dragRef.current = { startX: 0, startY: 0, cx: c0.x, cy: c0.y, moved: true, pinch0: Math.hypot(a.x - b.x, a.y - b.y), zoom0: zoom };
+      return;
+    }
+    dragRef.current = { startX: e.clientX, startY: e.clientY, cx: c0.x, cy: c0.y, moved: false };
+  };
+  const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!pointersRef.current.has(e.pointerId)) return;
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const d = dragRef.current;
+    if (!d) return;
+    if (d.pinch0 && pointersRef.current.size >= 2) {
+      const [a, b] = Array.from(pointersRef.current.values());
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      const nz = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, (d.zoom0 ?? 1) * (dist / Math.max(1, d.pinch0))));
+      setZoom(nz);
+      setCenter((c) => clampCenter(c ?? { x: d.cx, y: d.cy }, nz));
+      suppressClickRef.current = true;
+      return;
+    }
+    const dx = e.clientX - d.startX;
+    const dy = e.clientY - d.startY;
+    if (!d.moved && Math.hypot(dx, dy) < 8) return;
+    if (zoom <= 1.001) return;
+    if (!d.moved) {
+      d.moved = true;
+      suppressClickRef.current = true;
+      setFollowing(false);
+      try {
+        (e.currentTarget as Element).setPointerCapture(e.pointerId);
+      } catch {
+        /* 일부 브라우저는 캡처를 막는다 */
+      }
+    }
+    const k = unitsPerPx();
+    setCenter(clampCenter({ x: d.cx - dx * k, y: d.cy - dy * k }));
+  };
+  const onPointerEnd = (e: React.PointerEvent<SVGSVGElement>) => {
+    pointersRef.current.delete(e.pointerId);
+    if (pointersRef.current.size === 0) dragRef.current = null;
+  };
+
+  // 교사·전광판(넓은 화면)에서는 마우스 휠로 확대·축소
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el || compact) return undefined;
+    const onWheel = (ev: WheelEvent) => {
+      ev.preventDefault();
+      zoomBy(ev.deltaY < 0 ? 1.15 : 1 / 1.15);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compact, width, height]);
 
   const trainById = useMemo(() => new Map(trains.map((t) => [t.id, t])), [trains]);
   const draftRouteSet = useMemo(() => new Set(draftRouteEdgeIds), [draftRouteEdgeIds]);
@@ -130,6 +317,75 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
   const idTokenShadow = `${uid}_tokenShadow`;
   const idPlaqueShadow = `${uid}_plaqueShadow`;
 
+  // 경로 번호와 다음 선택지를 그리려면 경로 끝 역을 알아야 한다.
+  const otherEnd = (e: RailEdge, st: string) => (e.from === st ? e.to : e.from);
+  const routeSteps: Array<{ edgeId: string; from: string; to: string }> = [];
+  let routeTailId: string | null = routeStartStationId && map.stations[routeStartStationId] ? routeStartStationId : null;
+  if (routeTailId) {
+    for (const eid of draftRouteEdgeIds) {
+      const e = map.edges[eid];
+      if (!e) break;
+      const to = otherEnd(e, routeTailId);
+      routeSteps.push({ edgeId: eid, from: routeTailId, to });
+      routeTailId = to;
+    }
+  }
+
+  const previewEdge = preview ? map.edges[preview.edgeId] : null;
+  const previewGeom = (() => {
+    if (!preview || !previewEdge) return null;
+    const fromId = preview.kind === 'route' && preview.fromStationId ? preview.fromStationId : previewEdge.from;
+    const toId = otherEnd(previewEdge, fromId);
+    const a = posOf(fromId);
+    const b = posOf(toId);
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const ux = (b.x - a.x) / len;
+    const uy = (b.y - a.y) / len;
+    // 화살촉은 도착 역 테두리 바로 앞에
+    const tipX = b.x - ux * 24;
+    const tipY = b.y - uy * 24;
+    const head = [
+      `${tipX + ux * 2},${tipY + uy * 2}`,
+      `${tipX - ux * 14 - uy * 9},${tipY - uy * 14 + ux * 9}`,
+      `${tipX - ux * 14 + uy * 9},${tipY - uy * 14 - ux * 9}`,
+    ].join(' ');
+    return {
+      a,
+      b,
+      m: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+      tip: { x: tipX - ux * 10, y: tipY - uy * 10 },
+      head,
+      isHoriz: Math.abs(a.y - b.y) < 1,
+      isBridge: Boolean(previewEdge.isBridge),
+    };
+  })();
+
+  const destArrow = (() => {
+    if (!destPos || zoom <= 1.01 || !highlightedTrain) return null;
+    const m = 40 * ui;
+    const inside = destPos.x > vb.x + m && destPos.x < vb.x + vb.w - m && destPos.y > vb.y + m && destPos.y < vb.y + vb.h - m;
+    if (inside) return null;
+    const cx = vb.x + vb.w / 2;
+    const cy = vb.y + vb.h / 2;
+    const dx = destPos.x - cx;
+    const dy = destPos.y - cy;
+    const pad = 46 * ui;
+    const sx = (vb.w / 2 - pad) / Math.max(1e-6, Math.abs(dx));
+    const sy = (vb.h / 2 - pad) / Math.max(1e-6, Math.abs(dy));
+    const k = Math.min(sx, sy);
+    const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
+    // 이름표는 화살표 반대쪽(화면 안쪽)으로
+    const rad = Math.atan2(dy, dx);
+    return {
+      x: cx + dx * k,
+      y: cy + dy * k,
+      deg,
+      lx: -Math.cos(rad) * 30 + 15,
+      ly: -Math.sin(rad) * 26,
+      label: map.stations[highlightedTrain.currentDestinationId]?.code ?? '',
+    };
+  })();
+
   const harborX = riverCenterX + riverHalfW * 0.12;
   const harborY = height - padY * 0.85;
 
@@ -161,19 +417,61 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
         >
           <span>선로 번호 {showOwnerTags ? 'ON' : 'OFF'}</span>
         </button>
+        <button
+          type="button"
+          className={`board-view-toggle ${showRulers ? 'is-active' : ''}`}
+          onClick={toggleRulers}
+          aria-pressed={showRulers}
+          title="보드 가장자리에 A·B·C / 1·2·3 좌표 눈금을 크게 보여 줍니다"
+        >
+          <span>좌표 눈금 {showRulers ? 'ON' : 'OFF'}</span>
+        </button>
       </div>
       </BoardToolDrawer>
+
+      {/* 확대·축소는 서랍에 숨기지 않고 항상 보이게 둔다 */}
+      <div className={`jx-zoom-cluster ${compact ? 'is-compact' : ''}`} role="group" aria-label="지도 확대·축소">
+        <button type="button" onClick={() => zoomBy(1.3)} disabled={zoom >= MAX_ZOOM - 0.01} aria-label="확대">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+        </button>
+        <button type="button" onClick={() => zoomBy(1 / 1.3)} disabled={zoom <= MIN_ZOOM + 0.01} aria-label="축소">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12" /></svg>
+        </button>
+        {focusKey && (
+          <button type="button" className={following && zoom > 1.01 ? 'is-on' : ''} onClick={focusMine} aria-label="내 열차로 이동">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5" /><circle cx="12" cy="12" r="2" fill="currentColor" /><line x1="12" y1="1.5" x2="12" y2="4.5" /><line x1="12" y1="19.5" x2="12" y2="22.5" /><line x1="1.5" y1="12" x2="4.5" y2="12" /><line x1="19.5" y1="12" x2="22.5" y2="12" /></svg>
+          </button>
+        )}
+        <button type="button" className={zoom <= 1.01 ? 'is-on' : ''} onClick={showAll} aria-label="지도 전체 보기">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="4 9 4 4 9 4" /><polyline points="15 4 20 4 20 9" /><polyline points="20 15 20 20 15 20" /><polyline points="9 20 4 20 4 15" /></svg>
+        </button>
+      </div>
 
       <div className={`board-25d-slab ${tilted && !compact ? 'is-tilted' : ''}`}>
         <div className="board-25d-surface">
           <svg
-            viewBox={`0 0 ${width} ${height}`}
+            ref={svgRef}
+            viewBox={`${vb.x.toFixed(1)} ${vb.y.toFixed(1)} ${vb.w.toFixed(1)} ${vb.h.toFixed(1)}`}
             style={{
               width: '100%',
               height: '100%',
               maxHeight: compact ? 370 : 'calc(100vh - 46px)',
               display: 'block',
               userSelect: 'none',
+              // 확대했을 때는 손가락으로 지도를 옮긴다(페이지 스크롤 대신)
+              touchAction: zoom > 1.01 ? 'none' : 'pan-y',
+              cursor: zoom > 1.01 ? 'grab' : undefined,
+            }}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerEnd}
+            onPointerCancel={onPointerEnd}
+            onClickCapture={(e) => {
+              if (suppressClickRef.current) {
+                e.stopPropagation();
+                e.preventDefault();
+                suppressClickRef.current = false;
+              }
             }}
             role="img"
             aria-label="분기점 2.5D 도시 철도 지도"
@@ -1041,11 +1339,78 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
               </g>
             )}
 
+            {/* 8.7 경로 고르기: 다음에 갈 수 있는 선로(하늘색 빛) + 이미 고른 경로 번호 1·2·3 */}
+            {routeOptionEdgeIds && routeOptionEdgeIds.size > 0 && routeTailId && (
+              <g pointerEvents="none">
+                {Array.from(routeOptionEdgeIds).map((eid) => {
+                  const e = map.edges[eid];
+                  if (!e) return null;
+                  const to = otherEnd(e, routeTailId);
+                  const a = posOf(routeTailId);
+                  const b = posOf(to);
+                  const isPreview = preview?.kind === 'route' && preview.edgeId === eid;
+                  if (isPreview) return null;
+                  return (
+                    <g key={`opt_${eid}`}>
+                      <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#38BDF8" strokeWidth={17} strokeLinecap="round" opacity={0.28} className="fx-hotspot-pulse" />
+                      <circle cx={b.x} cy={b.y} r={compact ? 19 : 21} fill="none" stroke="#0EA5E9" strokeWidth={2.6} strokeDasharray="5 4" />
+                    </g>
+                  );
+                })}
+              </g>
+            )}
+            {routeSteps.length > 0 && (
+              <g pointerEvents="none">
+                {routeSteps.map((st, i) => {
+                  const a = posOf(st.from);
+                  const b = posOf(st.to);
+                  const mx = a.x + (b.x - a.x) * 0.5;
+                  const my = a.y + (b.y - a.y) * 0.5;
+                  return (
+                    <g key={`rs_${st.edgeId}`} transform={`translate(${mx}, ${my})`} filter={`url(#${idTokenShadow})`}>
+                      <circle r={11} fill="#0369A1" stroke="#FFFFFF" strokeWidth={2.2} />
+                      <text y={4.6} textAnchor="middle" fontSize={13} fontWeight={900} fill="#FFFFFF" fontFamily="var(--font-mono)">
+                        {i + 1}
+                      </text>
+                    </g>
+                  );
+                })}
+              </g>
+            )}
+
+            {/* 8.8 미리보기: 지금 고른 선로를 지으면/지나가면 어떻게 되는지 내 열차 색으로 미리 그린다 */}
+            {previewGeom && (
+              <g pointerEvents="none" className="jx-board-preview">
+                {preview!.kind === 'build' ? (
+                  <>
+                    <line x1={previewGeom.a.x} y1={previewGeom.a.y} x2={previewGeom.b.x} y2={previewGeom.b.y} stroke={preview!.color} strokeWidth={24} strokeLinecap="round" opacity={0.25} className="fx-hotspot-pulse" />
+                    <line x1={previewGeom.a.x} y1={previewGeom.a.y} x2={previewGeom.b.x} y2={previewGeom.b.y} stroke="#FFFDF9" strokeWidth={14} strokeLinecap="round" opacity={0.9} />
+                    <line x1={previewGeom.a.x} y1={previewGeom.a.y} x2={previewGeom.b.x} y2={previewGeom.b.y} stroke={preview!.color} strokeWidth={10} strokeLinecap="round" strokeDasharray="10 6" className="fx-route-march" />
+                  </>
+                ) : (
+                  <>
+                    <line x1={previewGeom.a.x} y1={previewGeom.a.y} x2={previewGeom.b.x} y2={previewGeom.b.y} stroke="#0EA5E9" strokeWidth={22} strokeLinecap="round" opacity={0.28} className="fx-hotspot-pulse" />
+                    <line x1={previewGeom.a.x} y1={previewGeom.a.y} x2={previewGeom.tip.x} y2={previewGeom.tip.y} stroke="#0369A1" strokeWidth={6} strokeLinecap="round" strokeDasharray="9 6" className="fx-route-march" />
+                    <polygon points={previewGeom.head} fill="#0369A1" stroke="#FFFFFF" strokeWidth={1.6} />
+                    <circle cx={previewGeom.b.x} cy={previewGeom.b.y} r={22} fill="none" stroke="#0369A1" strokeWidth={3.4} className="fx-hotspot-pulse" />
+                  </>
+                )}
+                <g transform={`translate(${previewGeom.m.x}, ${previewGeom.m.y - (previewGeom.isHoriz ? 30 : 0)}) ${previewGeom.isHoriz ? '' : 'translate(0, 0)'}`}>
+                  <g transform={previewGeom.isHoriz ? '' : 'translate(44, 0)'}>
+                    <rect x={-40} y={-13} width={80} height={26} rx={13} fill={preview!.kind === 'build' ? '#1B2632' : '#0369A1'} stroke="#FFFFFF" strokeWidth={2} />
+                    <text y={4.8} textAnchor="middle" fontSize={13} fontWeight={900} fill={preview!.kind === 'build' ? '#FCE49C' : '#FFFFFF'}>
+                      {preview!.kind === 'build' ? (previewGeom.isBridge ? '다리 건설' : '선로 건설') : '여기로 이동'}
+                    </text>
+                  </g>
+                </g>
+              </g>
+            )}
+
             {/* 8. 2.5D CERAMIC STATION TILES & LANDMARK PLAQUES */}
             {Object.values(map.stations).map((st) => {
               const { x, y } = posOf(st.id);
               const isHighlightedDest = destPos && highlightedTrain?.currentDestinationId === st.id;
-              const tileSize = compact ? 22 : 24;
+              const tileSize = compact ? 27 : 30;
               const half = tileSize / 2;
 
               return (
@@ -1098,9 +1463,9 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                   {/* Crisp Coordinate Code (Legible!) */}
                   <text
                     x={x}
-                    y={y + 3.8}
+                    y={y + 4.4}
                     textAnchor="middle"
-                    fontSize={compact ? 9 : 10}
+                    fontSize={compact ? 11.5 : 12.5}
                     fontWeight={800}
                     fontFamily="var(--font-mono)"
                     fill={st.name || isHighlightedDest ? '#18222D' : '#4E5F72'}
@@ -1109,12 +1474,14 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                   </text>
 
                   {/* Named City Landmark Sign Plaque */}
-                  {st.name && (
+                  {st.name && (() => {
+                    const plaque = trainsByStation.has(st.id) ? `${st.code} ${st.name}` : st.name;
+                    return (
                     <g transform={`translate(${x}, ${y + 25})`} filter={`url(#${idPlaqueShadow})`}>
                       <rect
-                        x={-Math.max(28, st.name.length * 7.5 + 8)}
+                        x={-Math.max(28, plaque.length * 7.5 + 8)}
                         y={-10.5}
-                        width={Math.max(56, st.name.length * 15 + 16)}
+                        width={Math.max(56, plaque.length * 15 + 16)}
                         height={21}
                         rx={7.5}
                         fill={isHighlightedDest ? '#1B2632' : '#FFFDF9'}
@@ -1128,10 +1495,11 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                         fontWeight={800}
                         fill={isHighlightedDest ? '#FCE49C' : '#18222D'}
                       >
-                        {st.name}
+                        {plaque}
                       </text>
                     </g>
-                  )}
+                    );
+                  })()}
                 </g>
               );
             })}
@@ -1276,6 +1644,26 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
               });
             })}
 
+            {/* 9.5 기차가 올라간 역은 좌표가 가려지므로 왼쪽 위에 좌표 칩을 따로 띄운다 */}
+            <g pointerEvents="none">
+              {Array.from(trainsByStation.keys()).map((stId) => {
+                const st = map.stations[stId];
+                // 이름 있는 역은 아래 이름표에 좌표를 붙여 보여 준다(8번 층).
+                if (!st || st.name) return null;
+                const { x, y } = posOf(stId);
+                const w = compact ? 28 : 30;
+                const h = compact ? 18 : 19;
+                return (
+                  <g key={`cc_${stId}`} transform={`translate(${x - w / 2}, ${y + 26})`}>
+                    <rect x={-w / 2 + w / 2} y={-h / 2} width={w} height={h} rx={5} fill="#1B2632" stroke="#FFFDF9" strokeWidth={1.6} />
+                    <text x={w / 2} y={4.3} textAnchor="middle" fontSize={compact ? 11.5 : 12.5} fontWeight={900} fill="#FCE49C" fontFamily="var(--font-mono)">
+                      {st.code}
+                    </text>
+                  </g>
+                );
+              })}
+            </g>
+
             {/* 10. TOP-MOST RESOLVE STAMP OVERLAYS (✓ 통과 / ✕ 대기 / +4점!) — inner <g> animates scale without overriding translate! */}
             {phase === 'RESOLVE' && lastResolution && (
               <g>
@@ -1382,6 +1770,66 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                     </g>
                   );
                 })}
+              </g>
+            )}
+            {/* 11. 체스판식 좌표 눈금: 지금 보이는 화면의 위·왼쪽(넓은 화면은 네 변) 가장자리에 크게 */}
+            {showRulers && (
+              <g pointerEvents="none" className="jx-rulers">
+                {(() => {
+                  // 화면에서 글자 크기가 일정하게: 폰(지도 폭 약 340px)은 16px, 넓은 화면은 확대 배율로 나눈다.
+                  const phoneUnit = vb.w / 340;
+                  const band = compact ? 25 * phoneUnit : 36 * ui;
+                  const fs = compact ? 16 * phoneUnit : 25 * ui;
+                  const cols = Array.from({ length: map.cols }, (_, c) => c);
+                  const rows = Array.from({ length: map.rows }, (_, r) => r);
+                  const letters = 'ABCDEFGHIJ';
+                  const four = !compact;
+                  const bandFill = 'rgba(27, 38, 50, 0.82)';
+                  return (
+                    <>
+                      <rect x={vb.x} y={vb.y} width={vb.w} height={band} fill={bandFill} />
+                      <rect x={vb.x} y={vb.y} width={band} height={vb.h} fill={bandFill} />
+                      {four && <rect x={vb.x} y={vb.y + vb.h - band} width={vb.w} height={band} fill={bandFill} />}
+                      {four && <rect x={vb.x + vb.w - band} y={vb.y} width={band} height={vb.h} fill={bandFill} />}
+                      {cols.map((c) => {
+                        const x = padX + c * cell;
+                        if (x < vb.x + band * 0.8 || x > vb.x + vb.w - (four ? band * 0.8 : 0)) return null;
+                        const label = letters[c] ?? '?';
+                        return (
+                          <g key={`rc_${c}`}>
+                            <text x={x} y={vb.y + band / 2 + fs * 0.36} textAnchor="middle" fontSize={fs} fontWeight={900} fill="#FCE49C" fontFamily="var(--font-mono)">{label}</text>
+                            {four && <text x={x} y={vb.y + vb.h - band / 2 + fs * 0.36} textAnchor="middle" fontSize={fs} fontWeight={900} fill="#FCE49C" fontFamily="var(--font-mono)">{label}</text>}
+                          </g>
+                        );
+                      })}
+                      {rows.map((r) => {
+                        const y = padY + r * cell;
+                        if (y < vb.y + band * 0.8 || y > vb.y + vb.h - (four ? band * 0.8 : 0)) return null;
+                        return (
+                          <g key={`rr_${r}`}>
+                            <text x={vb.x + band / 2} y={y + fs * 0.36} textAnchor="middle" fontSize={fs} fontWeight={900} fill="#FFFFFF" fontFamily="var(--font-mono)">{r + 1}</text>
+                            {four && <text x={vb.x + vb.w - band / 2} y={y + fs * 0.36} textAnchor="middle" fontSize={fs} fontWeight={900} fill="#FFFFFF" fontFamily="var(--font-mono)">{r + 1}</text>}
+                          </g>
+                        );
+                      })}
+                    </>
+                  );
+                })()}
+              </g>
+            )}
+
+            {/* 12. 확대해서 목적지가 화면 밖이면 가장자리에 목적지 방향 화살표를 띄운다 */}
+            {destArrow && (
+              <g pointerEvents="none" transform={`translate(${destArrow.x}, ${destArrow.y})`} className="jx-dest-arrow">
+                <g transform={`scale(${ui})`}>
+                  <g transform={`rotate(${destArrow.deg})`}>
+                    <polygon points="22,0 6,-12 6,12" fill="#C48417" stroke="#FFFFFF" strokeWidth={2} />
+                  </g>
+                  <rect x={-44} y={-15} width={58} height={30} rx={15} fill="#1B2632" stroke="#E0A42E" strokeWidth={2} transform={`translate(${destArrow.lx}, ${destArrow.ly})`} />
+                  <text x={-15 + destArrow.lx} y={5.5 + destArrow.ly} textAnchor="middle" fontSize={14} fontWeight={900} fill="#FCE49C" fontFamily="var(--font-mono)">
+                    {destArrow.label}
+                  </text>
+                </g>
               </g>
             )}
           </svg>

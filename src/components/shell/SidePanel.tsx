@@ -30,6 +30,12 @@ export interface SidePanelProps {
   defaultOpen?: boolean;
   /** 헤더 오른쪽에 붙일 요소 */
   headerExtra?: React.ReactNode;
+  /**
+   * 넓은 화면(1100px 이상)에서 보드 위에 덮지 않고 보드 옆 칸에 붙인다(교사 콘솔).
+   * 부모 격자가 `has-side-dock` 클래스로 두 칸(보드 | 패널)을 만들어 준다.
+   * 좁은 화면에서는 예전처럼 보드 위로 미끄러져 들어온다.
+   */
+  dock?: boolean;
   className?: string;
   children: React.ReactNode;
 }
@@ -55,6 +61,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
   width = 380,
   defaultOpen = false,
   headerExtra,
+  dock = false,
   className = '',
   children,
 }) => {
@@ -94,7 +101,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
   const shown = mode !== 'closed';
 
   return (
-    <>
+    <div className={dock ? `lbg-side-dock is-${shown ? 'open' : 'closed'}` : 'lbg-side-float'} style={dock ? { ['--side-w' as string]: `${width}px` } : undefined}>
       <button
         type="button"
         className={`lbg-side-tab ${shown ? 'is-hidden' : ''}`}
@@ -107,7 +114,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
         <span className="lbg-side-tab-text">{tabLabel}</span>
       </button>
       <aside
-        className={`lbg-side is-${mode} ${className}`}
+        className={`lbg-side is-${mode} ${dock ? 'is-dockable' : ''} ${className}`}
         style={{ ['--side-w' as string]: `${width}px` }}
         aria-hidden={!shown}
         inert={!shown ? true : undefined}
@@ -127,7 +134,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
         {mode === 'peek' && <span className="lbg-side-peekbar" style={{ animationDuration: `${peekMs}ms` }} aria-hidden="true" />}
         <div className="lbg-side-body">{children}</div>
       </aside>
-    </>
+    </div>
   );
 };
 

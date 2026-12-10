@@ -216,3 +216,52 @@
   .atlas-topbar { gap: 10px; padding: 10px 12px; }
   .atelier-topbar { row-gap: 8px; padding-top: 8px; padding-bottom: 8px; }
 }
+
+/* ---------- 보드 옆에 붙는 패널(교사 콘솔) ---------- */
+/* 기본(좁은 화면): 감싼 div가 없는 것처럼 동작해 예전 덮개식 패널과 똑같다. */
+.lbg-side-float,
+.lbg-side-dock {
+  display: contents;
+}
+@media (min-width: 1100px) {
+  .has-side-dock,
+  .jx-live-grid.is-board-first.has-side-dock {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 14px;
+    align-items: stretch;
+  }
+  .lbg-side-dock {
+    display: flex;
+    position: relative;
+    min-height: 0;
+  }
+  .lbg-side-dock .lbg-side.is-dockable {
+    position: relative;
+    inset: auto;
+    width: var(--side-w, 420px);
+    max-width: 34vw;
+    height: 100%;
+    transform: none;
+    opacity: 1;
+    box-shadow: 0 14px 30px rgba(24, 34, 45, 0.08);
+    backdrop-filter: none;
+  }
+  .lbg-side-dock.is-closed .lbg-side.is-dockable {
+    display: none;
+  }
+  /* 닫힌 패널은 보드 옆 좁은 세로 띠(탭)로 남는다 */
+  .lbg-side-dock .lbg-side-tab {
+    position: relative;
+    top: auto;
+    right: auto;
+    transform: none;
+    height: 100%;
+    justify-content: center;
+    border-radius: 16px;
+    border-right: 1px solid rgba(15, 23, 42, 0.12);
+  }
+  .lbg-side-dock.is-open .lbg-side-tab {
+    display: none;
+  }
+}
