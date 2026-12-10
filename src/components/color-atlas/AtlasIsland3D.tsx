@@ -14,7 +14,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { buildTree3D } from '../board/board3dModels.js';
 import type { AtlasBoardProps } from './AtlasBoard.js';
 import { atlasAsset, emblemAsset, hqAsset, terrainAsset } from './atlasAssets.js';
-import { computeBiomes, HEX_DIRS, type Biome, type BiomeInfo } from './atlasBiomes.js';
+import { computeBiomes, HEX_DIRS, riverPiece, type Biome } from './atlasBiomes.js';
 import { TargetIcon } from '../icons/GameIcons.js';
 import {
   biomeTopTexture,
@@ -54,54 +54,6 @@ const BASE_HEIGHT = 0.5;
 /** 초원 칸 풍경별 높이: 산지는 한 층 높게 솟는다 */
 const BIOME_HEIGHT: Record<Biome, number> = { PLAINS: 0.28, FOREST: 0.32, HIGHLAND: 0.5 };
 const BIOME_LIP: Record<Biome, string> = { PLAINS: '#6FAE4A', FOREST: '#4E8A3C', HIGHLAND: '#9C9A62' };
-
-/** 강 물길 띠 (칸 윗면에 눕힌다). 2D와 같은 곡선: 변 가운데 → 칸 안쪽 → 다른 변 가운데. */
-function riverRibbonGeometry(info: BiomeInfo, width = 0.24): THREE.BufferGeometry {
-  const mid = (d: number, f: number) => {
-    const [dq, dr] = HEX_DIRS[d];
-    return new THREE.Vector2(SQ3 * (dq + dr / 2) * f, 1.5 * dr * f);
-  };
-  const end = (d: number) => mid(d, d === info.mouth ? 0.53 : 0.5);
-  const sway = (info.jitter - 0.5) * 0.3;
-  let a: THREE.Vector2;
-  let c: THREE.Vector2;
-  let b: THREE.Vector2;
-  if (info.river.length === 1) {
-    b = end(info.river[0]);
-    a = new THREE.Vector2(sway * 0.4, -sway * 0.3);
-    c = new THREE.Vector2(b.x * 0.4 + sway, b.y * 0.4);
-  } else {
-    a = end(info.river[0]);
-    b = end(info.river[1]);
-    c = new THREE.Vector2(sway, -sway * 0.5);
-  }
-  const N = 18;
-  const pos: number[] = [];
-  const idx: number[] = [];
-  for (let i = 0; i <= N; i++) {
-    const t = i / N;
-    const p = new THREE.Vector2(
-      (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * c.x + t * t * b.x,
-      (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * c.y + t * t * b.y,
-    );
-    const tan = new THREE.Vector2(
-      2 * (1 - t) * (c.x - a.x) + 2 * t * (b.x - c.x),
-      2 * (1 - t) * (c.y - a.y) + 2 * t * (b.y - c.y),
-    ).normalize();
-    // 샘에서 시작하면 끝이 가늘다
-    const w = (info.river.length === 1 ? 0.45 + 0.55 * t : 1) * width * 0.5;
-    pos.push(p.x - tan.y * w, 0, p.y + tan.x * w, p.x + tan.y * w, 0, p.y - tan.x * w);
-    if (i < N) {
-      const k = i * 2;
-      idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
-}
 
 const TERRAIN_TOP: Record<string, string> = {
   MEADOW: '#9BD46A',
@@ -1469,10 +1421,11 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     const hillCapGeo = new THREE.ConeGeometry(0.135, 0.1, 7, 1);
     hillCapGeo.translate(0, 0.04, 0);
     const flowerSmallGeo = new THREE.OctahedronGeometry(0.035, 0);
-    const springGeo = new THREE.CircleGeometry(0.15, 18);
-    springGeo.rotateX(-Math.PI / 2);
-    const fallStripGeo = new THREE.PlaneGeometry(0.22, 1);
-    layer.userData.geos.push(treeTrunkGeo, pineGeo, crownGeo, hillGeo, hillCapGeo, flowerSmallGeo, springGeo, fallStripGeo);
+    // 강 조각: 1024px 그림 안 육각형 외접 반지름 500px → 칸 반지름에 맞춘 판 크기
+    const riverPlaneGeo = new THREE.PlaneGeometry((1024 / 500) * TILE_R, (1024 / 500) * TILE_R);
+    riverPlaneGeo.rotateX(-Math.PI / 2);
+    const fallStripGeo = new THREE.PlaneGeometry(0.29, 1);
+    layer.userData.geos.push(treeTrunkGeo, pineGeo, crownGeo, hillGeo, hillCapGeo, flowerSmallGeo, riverPlaneGeo, fallStripGeo);
     const treeTrunkMat = getMat('decor-tree-trunk', () => new THREE.MeshStandardMaterial({ color: '#7A5436', roughness: 0.9 }));
     const pineMat = getMat('decor-pine', () => new THREE.MeshStandardMaterial({ color: '#2F7D4F', roughness: 0.82, flatShading: true }));
     const leafMat = getMat('decor-leaf', () => new THREE.MeshStandardMaterial({ color: '#4C9A45', roughness: 0.82, flatShading: true }));
@@ -1481,21 +1434,6 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     const hillRockMat = getMat('decor-hill-rock', () => new THREE.MeshStandardMaterial({ color: '#B59A6E', roughness: 0.9, flatShading: true }));
     const flowerWhiteMat = getMat('decor-flower-w', () => new THREE.MeshStandardMaterial({ color: '#FFFBEB', roughness: 0.6 }));
     const flowerYellowMat = getMat('decor-flower-y', () => new THREE.MeshStandardMaterial({ color: '#FCD34D', roughness: 0.6 }));
-    const riverMat = getMat('decor-river', () =>
-      new THREE.MeshStandardMaterial({
-        color: '#3FA9E0',
-        emissive: '#0B6FB0',
-        emissiveIntensity: 0.2,
-        roughness: 0.18,
-        metalness: 0.1,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
-      }),
-    );
-    const riverBankMat = getMat('decor-river-bank', () =>
-      new THREE.MeshStandardMaterial({ color: '#7A9E62', roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
-    );
     const riverFallMat = getMat('decor-river-fall', () =>
       new THREE.MeshStandardMaterial({ color: '#BFE9FA', emissive: '#38BDF8', emissiveIntensity: 0.25, roughness: 0.2, transparent: true, opacity: 0.9, side: THREE.DoubleSide }),
     );
@@ -1635,7 +1573,9 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         // 풍경 소품: 작게, 칸 가장자리 쪽에 모아 가운데(표식·배지 자리)를 비운다.
         // 팀이 칠한 칸에도 숲·언덕은 남긴다 (땅 모양은 그대로, 색만 바뀐다).
         const side = bio.jitter * Math.PI * 2;
-        if (bio.biome === 'FOREST') {
+        if (bio.river.length) {
+          // 강 칸은 물길이 잘 보이게 소품을 두지 않는다
+        } else if (bio.biome === 'FOREST') {
           const n = owner ? 3 : 5;
           for (let k = 0; k < n; k++) {
             const ang = side + (k - (n - 1) / 2) * 0.62;
@@ -1701,7 +1641,17 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
             fl.position.set(Math.cos(ang) * dist, height + 0.03, Math.sin(ang) * dist);
             g.add(fl);
           }
-          if (bio.jitter < 0.5) {
+          // 평지 10칸 중 약 3칸에만 예전 나무 그림을 작게 칸 구석에 세운다 (2D와 같은 칸)
+          if (bio.jitter < 0.3 && !bio.river.length) {
+            const url = atlasAsset('terrain-meadow');
+            const tMat = getMat(`sp-${url}`, () => new THREE.SpriteMaterial({ map: tex(url), transparent: true, alphaTest: 0.08 }));
+            const ts = new THREE.Sprite(tMat);
+            ts.scale.set(0.82, 0.82, 1);
+            ts.center.set(0.5, 0.16);
+            ts.position.set(Math.cos(side) * 0.42, height, Math.sin(side) * 0.42);
+            ts.renderOrder = 3;
+            g.add(ts);
+          } else if (bio.jitter < 0.5) {
             const b = new THREE.Mesh(bushGeo, bushMat);
             b.scale.setScalar(0.6);
             b.position.set(Math.cos(side + 3) * 0.6, height + 0.05, Math.sin(side + 3) * 0.6);
@@ -1710,21 +1660,28 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         }
         // 강: 칸 위에 물길 띠, 낮은 칸·물로 넘어가는 변에는 작은 폭포
         if (bio.river.length) {
-          const rg = riverRibbonGeometry(bio, 0.26);
-          const bank = riverRibbonGeometry(bio, 0.4);
-          layer.userData.geos.push(rg, bank);
-          const rb = new THREE.Mesh(bank, riverBankMat);
-          rb.position.y = height + 0.008;
-          g.add(rb);
-          const rv = new THREE.Mesh(rg, riverMat);
-          rv.position.y = height + 0.014;
-          rv.renderOrder = 1;
-          rv.receiveShadow = true;
-          g.add(rv);
-          if (bio.spring) {
-            const pool = new THREE.Mesh(springGeo, riverMat);
-            pool.position.set((bio.jitter - 0.5) * 0.12, height + 0.014, -(bio.jitter - 0.5) * 0.09);
-            g.add(pool);
+          // 미리 만든 강 조각 그림을 칸 윗면에 눕혀 60도 단위로 돌린다 (2D와 같은 그림)
+          const piece = riverPiece(bio);
+          if (piece) {
+            const url = atlasAsset(`river-${piece.kind}` as const);
+            const rMat = getMat(`river-piece-${url}`, () =>
+              new THREE.MeshStandardMaterial({
+                map: tex(url),
+                transparent: true,
+                alphaTest: 0.04,
+                roughness: 0.35,
+                depthWrite: false,
+                polygonOffset: true,
+                polygonOffsetFactor: -2,
+                polygonOffsetUnits: -2,
+              }),
+            );
+            const rv = new THREE.Mesh(riverPlaneGeo, rMat);
+            rv.rotation.y = (piece.rot * Math.PI) / 3;
+            rv.position.y = height + 0.006;
+            rv.renderOrder = 1;
+            rv.receiveShadow = true;
+            g.add(rv);
           }
           for (const d of bio.river) {
             const [dq, dr] = HEX_DIRS[d];

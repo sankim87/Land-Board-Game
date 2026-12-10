@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeBiomes, HEX_DIRS } from './atlasBiomes.js';
+import { computeBiomes, HEX_DIRS, riverPiece, type BiomeInfo } from './atlasBiomes.js';
 
 function board(radius: number, lakes: string[]) {
   const tiles = [];
@@ -41,6 +41,22 @@ describe('atlasBiomes', () => {
       const [dq, dr] = HEX_DIRS[b.mouth];
       const k = `${q + dq},${r + dr}`;
       expect(lakes.includes(k) || !have.has(k)).toBe(true);
+    }
+  });
+
+  it('강 조각: 어떤 두 변 조합도 미리 만든 4종 중 하나를 돌려서 맞춘다', () => {
+    const base: BiomeInfo = { biome: 'PLAINS', jitter: 0, river: [], spring: false, mouth: -1 };
+    const canon = { straight: 0, bend: 1, sharp: 2 } as const;
+    for (let a = 0; a < 6; a++) {
+      const sp = riverPiece({ ...base, river: [a] })!;
+      expect(sp.kind).toBe('spring');
+      expect((3 + sp.rot) % 6).toBe(a);
+      for (let b = 0; b < 6; b++) {
+        if (a === b) continue;
+        const p = riverPiece({ ...base, river: [a, b] })!;
+        const got = [(3 + p.rot) % 6, (canon[p.kind as keyof typeof canon] + p.rot) % 6].sort();
+        expect(got).toEqual([a, b].sort());
+      }
     }
   });
 });

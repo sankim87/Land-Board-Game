@@ -130,15 +130,23 @@ export function computeBiomes(tiles: BiomeTileInput[], lakeKeys: Iterable<string
   const springs = byElev.filter((t) => high.has(t.key));
   const riverCount = land.length >= 18 ? 2 : 1;
   let made = 0;
-  // 3칸 이상 흐르는 강을 먼저 찾고, 없으면 2칸짜리도 받는다
+  // 샘마다 물까지 가장 쉬운 길을 구하고, 긴 강부터 고른다 (짧은 강은 보드에서 잘 안 보인다).
+  // 3칸 이상인 강을 먼저 고르고, 모자라면 2칸짜리도 받는다. 두 강은 서로 닿지 않게 한다.
+  const touches = (k: string) => {
+    const t = byKey.get(k)!;
+    return used.has(k) || HEX_DIRS.some(([dq, dr]) => used.has(`${t.q + dq},${t.r + dr}`));
+  };
   for (const minLen of [3, 2]) {
-    for (const src of springs) {
-      if (made >= riverCount) break;
-      if (used.has(src.key)) continue;
-      // 이미 강과 맞닿은 샘은 건너뛴다 (강이 서로 붙어 보이지 않게)
-      if (HEX_DIRS.some(([dq, dr]) => used.has(`${src.q + dq},${src.r + dr}`))) continue;
-      const path = lowestPathToWater(src, byKey, field, used, isWater);
-      if (!path || path.tiles.length < minLen) continue;
+    while (made < riverCount) {
+      let best: { tiles: string[]; mouthDir: number } | null = null;
+      for (const src of springs) {
+        if (touches(src.key)) continue;
+        const path = lowestPathToWater(src, byKey, field, used, isWater);
+        if (!path || path.tiles.length < minLen || path.tiles.some(touches)) continue;
+        if (!best || path.tiles.length > best.tiles.length) best = path;
+      }
+      if (!best) break;
+      const path = best;
       path.tiles.forEach((k) => used.add(k));
       for (let i = 0; i < path.tiles.length; i++) {
         const info = out.get(path.tiles[i])!;
@@ -215,4 +223,26 @@ function lowestPathToWater(
   const tiles: string[] = [];
   for (let k: string | undefined = best.key; k; k = prev.get(k)) tiles.unshift(k);
   return { tiles, mouthDir: best.dir };
+}
+
+export type RiverPieceKind = 'spring' | 'straight' | 'bend' | 'sharp';
+
+/**
+ * 미리 만든 강 조각(public/color-atlas/assets/v2/river-*.png) 중 무엇을 몇 번 돌려 놓을지.
+ * 조각은 모두 왼쪽 변(방향 3)에서 시작한다. 직선은 방향 0, 완만한 굽이는 방향 1, 급한 굽이는 방향 2로 나간다.
+ * rot은 60도 단위 회전 수다. 방향 번호가 1 늘면 화면에서 시계 반대 방향으로 60도 돈다.
+ */
+export function riverPiece(info: BiomeInfo): { kind: RiverPieceKind; rot: number } | null {
+  const dirs = Array.from(new Set(info.river));
+  if (dirs.length === 1) return { kind: 'spring', rot: (dirs[0] - 3 + 6) % 6 };
+  if (dirs.length !== 2) return null;
+  const pieces: Array<[RiverPieceKind, number]> = [['straight', 0], ['bend', 1], ['sharp', 2]];
+  for (const [kind, other] of pieces) {
+    for (let rot = 0; rot < 6; rot++) {
+      const a = (3 + rot) % 6;
+      const b = (other + rot) % 6;
+      if ((a === dirs[0] && b === dirs[1]) || (a === dirs[1] && b === dirs[0])) return { kind, rot };
+    }
+  }
+  return null;
 }

@@ -35,6 +35,10 @@ const FILES = {
   'biome-forest': 'biome-forest.png',
   'biome-hills': 'biome-hills.png',
   'biome-plains': 'biome-plains.png',
+  'river-spring': 'river-spring.png',
+  'river-straight': 'river-straight.png',
+  'river-bend': 'river-bend.png',
+  'river-sharp': 'river-sharp.png',
 } as const;
 
 export type AtlasAssetKey = keyof typeof FILES;

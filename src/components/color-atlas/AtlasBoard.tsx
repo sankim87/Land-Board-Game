@@ -9,7 +9,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PublicTile } from '../../../games/color-atlas/engine/atlasGame.js';
 import { atlasAsset, emblemAsset, hqAsset, terrainAsset, svgFallback } from './atlasAssets.js';
-import { computeBiomes, HEX_DIRS, type Biome, type BiomeInfo } from './atlasBiomes.js';
+import { computeBiomes, riverPiece, type Biome, type BiomeInfo } from './atlasBiomes.js';
 
 export interface BoardTeam {
   id: string;
@@ -122,30 +122,45 @@ const BIOME_STROKE: Record<Biome, string> = {
   HIGHLAND: '#D3C39D',
 };
 
-/** 칸 안의 강 물길. 드나드는 변의 가운데를 부드러운 곡선으로 잇는다. */
-function riverPath(info: BiomeInfo): string {
-  const mid = (d: number, f = 0.5) => {
-    const [dq, dr] = HEX_DIRS[d];
-    return { x: SIZE * SQ3 * (dq + dr / 2) * f, y: SIZE * 1.5 * dr * f };
-  };
-  // 물로 빠지는 변은 해안선 밖까지 조금 더 그린다
-  const end = (d: number) => mid(d, d === info.mouth ? 0.64 : 0.5);
-  const sway = (info.jitter - 0.5) * SIZE * 0.3;
-  if (info.river.length === 1) {
-    const a = end(info.river[0]);
-    return `M${(sway * 0.4).toFixed(1)} ${(-sway * 0.3).toFixed(1)} Q${(a.x * 0.4 + sway).toFixed(1)} ${(a.y * 0.4).toFixed(1)} ${a.x.toFixed(1)} ${a.y.toFixed(1)}`;
-  }
-  const [d0, d1] = info.river;
-  const a = end(d0);
-  const b = end(d1);
-  return `M${a.x.toFixed(1)} ${a.y.toFixed(1)} Q${sway.toFixed(1)} ${(-sway * 0.5).toFixed(1)} ${b.x.toFixed(1)} ${b.y.toFixed(1)}`;
-}
+/** 방향 번호 → 화면 각도(도). atlasBiomes HEX_DIRS 순서. */
+const DIR_DEG = [0, -60, -120, 180, 120, 60];
+/** 강 조각 그림은 1024px 안에 외접 반지름 500px 육각형이다 → 칸 크기에 맞춘 폭 */
+const RIVER_IMG = (1024 / 500) * SIZE;
 
-/** 풍경 소품 그림. 평지는 비워 두어 보드가 숨 쉴 공간을 남긴다 (풀결 무늬만). */
+/** 미리 만든 강 조각을 골라 돌려 놓는다. 물로 빠지는 변에는 짧은 물길을 덧댄다. */
+const RiverPiece: React.FC<{ info: BiomeInfo }> = ({ info }) => {
+  const piece = riverPiece(info);
+  if (!piece) return null;
+  const ap = (SIZE * SQ3) / 2;
+  return (
+    <g className="atlas-river" aria-hidden style={{ pointerEvents: 'none' }}>
+      {info.mouth >= 0 && (
+        <g transform={`rotate(${DIR_DEG[info.mouth]})`}>
+          <rect x={ap - 4} y={-10.2} width={16} height={20.4} fill="#D6C79E" />
+          <rect x={ap - 4} y={-7.5} width={16} height={15} fill="#57B6E4" />
+        </g>
+      )}
+      <image
+        href={atlasAsset(`river-${piece.kind}` as const)}
+        x={-RIVER_IMG / 2}
+        y={-RIVER_IMG / 2}
+        width={RIVER_IMG}
+        height={RIVER_IMG}
+        transform={`rotate(${-60 * piece.rot})`}
+      />
+    </g>
+  );
+};
+
+/** 풍경 소품 그림. 평지는 대부분 비워 두어 보드가 숨 쉴 공간을 남긴다. */
 function biomeStamp(info: BiomeInfo): { href: string; w: number; dx: number; dy: number } | null {
   const side = info.jitter < 0.5 ? -1 : 1;
+  // 강 조각이 놓인 칸은 물길이 가려지지 않게 소품을 두지 않는다
+  if (info.river.length) return null;
   if (info.biome === 'FOREST') return { href: atlasAsset('biome-forest'), w: SIZE * 1.36, dx: side * SIZE * 0.1, dy: -SIZE * 0.92 };
   if (info.biome === 'HIGHLAND') return { href: atlasAsset('biome-hills'), w: SIZE * 1.4, dx: side * SIZE * 0.08, dy: -SIZE * 0.86 };
+  // 평지 10칸 중 약 3칸에만 예전 나무 그림을 작게, 칸 한쪽 구석에 둔다
+  if (info.jitter < 0.3 && !info.river.length) return { href: atlasAsset('terrain-meadow'), w: SIZE * 0.9, dx: side * SIZE * 0.34, dy: -SIZE * 0.78 };
   return null;
 }
 
@@ -433,14 +448,7 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
                     {!owner && bio?.biome === 'FOREST' && <polygon points={hexInner} fill="url(#pt-moss)" />}
                     {!owner && bio?.biome === 'PLAINS' && <polygon points={hexInner} fill="url(#pt-grass)" />}
                     {pattern && <polygon points={hexInner} fill={`url(#pt-${pattern})`} />}
-                    {bio && bio.river.length > 0 && (
-                      <g className="atlas-river" aria-hidden>
-                        <path d={riverPath(bio)} fill="none" stroke="#3E95C4" strokeWidth={15} strokeLinecap="round" opacity={owner ? 0.55 : 0.9} />
-                        <path d={riverPath(bio)} fill="none" stroke="#8FD3F2" strokeWidth={10} strokeLinecap="round" />
-                        <path d={riverPath(bio)} fill="none" stroke="#FFFFFF" strokeOpacity=".7" strokeWidth={2} strokeDasharray="5 11" strokeLinecap="round" />
-                        {bio.spring && <circle r={8} fill="#8FD3F2" stroke="#3E95C4" strokeWidth={2.5} />}
-                      </g>
-                    )}
+                    {bio && bio.river.length > 0 && <RiverPiece info={bio} />}
                     {t.terrain === 'CAPITAL' && <polygon points={hexPoints(SIZE - 12)} fill="#1E293B" opacity={owner ? 0.85 : 0.12} />}
                     {isHi && (
                       <>
