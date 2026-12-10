@@ -12,8 +12,10 @@ import {
   MedalIcon,
   MonitorIcon,
   TrainIcon,
+  TrophyIcon,
 } from '../icons/GameIcons.js';
 import { GuidedTutorial } from '../tutorial/GuidedTutorial.js';
+import { SidePanel } from '../shell/SidePanel.js';
 import { DisplayLobby } from './DisplayLobby.js';
 import { FinalCountdown, RoundCallouts, useRankFlip, useScoreDeltas } from './DisplayEffects.js';
 import { AudioControls } from '../../audio/AudioControls.js';
@@ -199,6 +201,8 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
   const rankListRef = useRef<HTMLDivElement | null>(null);
   useRankFlip(rankListRef, rankedRows.map((r) => r.trainId).join(','));
   const scoreDeltas = useScoreDeltas(rankedRows);
+  // 점수가 바뀔 때마다 닫힌 점수판을 잠깐 띄운다.
+  const scorePeekKey = rankedRows.map((r) => `${r.trainId}:${r.score}`).join('|');
 
   const topFive = rankedRows.slice(0, 5);
   const restRows = rankedRows.slice(5);
@@ -520,7 +524,7 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
           )}
         </main>
       ) : (
-        <main className="display-editorial-body display-legible-body">
+        <main className="display-editorial-body display-legible-body is-board-first">
           {/* CENTERPIECE: FULL INTERACTIVE 3D THREE.JS DIORAMA BOARD WITH REAL MOVING TRAINS */}
           <section className="display-board-frame">
             <div className="display-board-head" style={{ fontSize: 20, padding: '2px 8px 8px' }}>
@@ -548,8 +552,17 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
             </div>
           </section>
 
-          {/* RIGHT EDITORIAL RAIL: Zero-scroll at 1280x720 with >=20px back-of-room text */}
-          <aside className="display-right-rail display-right-rail-legible">
+          {/* 점수판·판정: 평소엔 닫힌 오른쪽 패널. 점수가 바뀌면 잠깐 떴다가 들어간다. */}
+          <SidePanel
+            title="점수판 · 판정"
+            tabLabel="점수판"
+            tabIcon={<TrophyIcon size={18} color="#F2C96B" />}
+            storageKey="junction.display.side"
+            peekKey={scorePeekKey}
+            peekMs={7000}
+            width={390}
+          >
+          <div className="display-right-rail display-right-rail-legible">
             {/* Card 1: Public Verdict / Current Activity (ZERO private prices!) */}
             <div className="editorial-card display-rail-card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -690,7 +703,8 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
                 </div>
               )}
             </div>
-          </aside>
+          </div>
+          </SidePanel>
         </main>
       )}
 

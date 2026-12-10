@@ -8,6 +8,7 @@
 // - 좌표 라벨은 HTML 칩을 화면 위에 덧그린다 (선명도·한글 폰트 유지).
 // 조작: 끌어서 돌리기, 오른쪽 끌기/두 손가락 이동, 휠 확대. 버튼: 확대·축소·30° 회전·맞춤·평면 보기.
 // ============================================================================
+import { BoardToolDrawer } from '../shell/BoardToolDrawer.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -1938,6 +1939,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         ))}
       </ul>
 
+      <BoardToolDrawer compact={compact} label="보드 보기 도구">
       <div className="atlas-cam" role="toolbar" aria-label="보드 보기 조절">
         <button type="button" onClick={() => zoomBy(1.2)} aria-label="확대">＋</button>
         <button type="button" onClick={() => zoomBy(1 / 1.2)} aria-label="축소">－</button>
@@ -1959,6 +1961,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         )}
         {!compact && <span className="atlas-cam-zoom">{zoomPct}%</span>}
       </div>
+      </BoardToolDrawer>
     </div>
   );
 };

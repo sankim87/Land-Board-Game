@@ -8,6 +8,7 @@ import {
 } from '../../../platform/transport/backendMode.js';
 import { useRoomConnection } from '../../hooks/useRoomConnection.js';
 import { TransitBoardCanvas } from '../board/TransitBoardCanvas.js';
+import { SidePanel } from '../shell/SidePanel.js';
 import { JunctionSettingsPanel, MAX_ROUNDS_UI } from './JunctionSettingsPanel.js';
 import { defaultJunctionSettings } from '../../../games/junction/engine/junctionEngine.js';
 import {
@@ -681,7 +682,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
             )}
 
             {/* VIEWPORT-FITTED 2-COLUMN STAGE (BOARD LEFT + TABBED OPS DRAWER RIGHT) */}
-            <div className="jx-live-grid">
+            <div className="jx-live-grid is-board-first">
               {/* LEFT: FULL-HEIGHT LIVE 3D BOARD AT EYE LEVEL */}
               <section className="jx-board-stage" aria-label="실시간 철도 지도">
                 <div className="jx-board-stage-head">
@@ -701,8 +702,15 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                 </div>
               </section>
 
-              {/* RIGHT: 2-TAB GAME OPS DRAWER (ZERO STACKED SCROLL HUNT) */}
-              <aside className="jx-ops-drawer" aria-label="열차 및 학생 관리">
+              {/* 열차·학생 관리: 평소엔 닫힌 오른쪽 패널. 오른쪽 탭으로 연다. */}
+              <SidePanel
+                title="열차 · 학생 관리"
+                tabLabel="열차·학생 관리"
+                tabIcon={<UsersIcon size={18} color="#F2C96B" />}
+                storageKey="junction.teacher.side"
+                width={460}
+                className="jx-ops-side"
+              >
                 <div className="jx-ops-tabs" role="tablist">
                   <button
                     type="button"
@@ -949,7 +957,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                     </div>
                   </div>
                 )}
-              </aside>
+              </SidePanel>
             </div>
           </div>
         )}
