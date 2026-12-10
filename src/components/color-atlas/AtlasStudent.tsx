@@ -19,6 +19,7 @@ import { atlasAsset, emblemAsset, svgFallback } from './atlasAssets.js';
 import { AtlasGuide } from './AtlasGuide.js';
 import { Timer } from './AtlasHost.js';
 import { AwardIcon } from './AwardIcon.js';
+import { useAtlasStudentAudio } from '../../audio/useAtlasAudio.js';
 import {
   BoltIcon,
   BombIcon,
@@ -110,6 +111,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const [client, setClient] = useState<AtlasStudentClient | null>(null);
   const [pub, setPub] = useState<AtlasPublicView | null>(null);
   const [priv, setPriv] = useState<AtlasPrivateView | null>(null);
+  useAtlasStudentAudio(pub, priv);
   const [toast, setToast] = useState<{ ok: boolean; msg: string; id: number } | null>(null);
   const [online, setOnline] = useState(true);
   const [guideOpen, setGuideOpen] = useState(false);
