@@ -9,6 +9,7 @@ import { SAMPLE_CSV_PACKS, getSamplePackQuestions } from '../../../platform/csv/
 import { buildAppUrl } from '../../../platform/shell/joinUrl.js';
 import { PACE_LABEL, PHASE_SECONDS, phaseSeconds, teamCountFor, type AtlasPhase, type AtlasPublicView, type TimePace } from '../../../games/color-atlas/engine/atlasGame.js';
 import { AtlasBoardView } from './AtlasBoardView.js';
+import { SidePanel } from '../shell/SidePanel.js';
 import type { BoardPing } from './AtlasBoard.js';
 import { atlasAsset, emblemAsset, svgFallback } from './atlasAssets.js';
 import { useAtlasHost } from './useAtlasHost.js';
@@ -368,7 +369,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
       </header>
       {guide}
 
-      <main className="atlas-play-grid">
+      <main className="atlas-play-grid is-board-first">
         <section className="atlas-board-panel">
           <PhaseStinger phase={pub.phase} round={pub.round} fever={pub.feverRound} />
           <div className="atlas-phase-banner">
@@ -404,7 +405,19 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
           />
         </section>
 
-        <aside className="atlas-side">
+        {/* 점수판·판정 기록: 평소엔 닫힌 오른쪽 패널. 리빌 한 줄 자막이 끝나면 잠깐 떴다가 들어간다. */}
+        <SidePanel
+          title="점수판 · 판정 기록"
+          tabLabel="점수판"
+          tabIcon={<TrophyIcon size={18} color="#F2C96B" />}
+          storageKey="atlas.host.side"
+          peekKey={reveal ? `reveal-${reveal.round}` : null}
+          peekDelayMs={reveal ? 3400 + 2400 * Math.max(0, Math.min(4, reveal.lines.length) - 1) : 0}
+          peekMs={9000}
+          width={400}
+          className="atlas-side-panel"
+        >
+        <div className="atlas-side">
           <ul className="atlas-scoreboard" aria-label="팀 점수">
             {boardTeams.map((t) => (
               <li key={t.id} className={pub.bountyTeamId === t.id ? 'is-bounty' : ''} style={{ ['--team' as string]: t.main, ['--team-head' as string]: t.header, ['--team-ink' as string]: t.headerText }}>
@@ -451,7 +464,8 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
             <summary>진행 기록</summary>
             <ul>{pub.log.map((l, i) => <li key={i}><span>R{l.round}</span>{l.text}</li>)}</ul>
           </details>
-        </aside>
+        </div>
+        </SidePanel>
       </main>
     </div>
   );

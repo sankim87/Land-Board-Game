@@ -6,6 +6,7 @@
 // 3D 보기는 AtlasIsland3D(떠 있는 섬)가 맡는다. 예전 CSS 기울이기는 없앴다.
 // 지형 모형·좌표 라벨은 보드를 돌려도 항상 똑바로 선다.
 // ============================================================================
+import { BoardToolDrawer } from '../shell/BoardToolDrawer.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PublicTile } from '../../../games/color-atlas/engine/atlasGame.js';
 import { atlasAsset, emblemAsset, hqAsset, terrainAsset, svgFallback } from './atlasAssets.js';
@@ -441,6 +442,7 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
         </svg>
       </div>
 
+      <BoardToolDrawer compact={compact} label="보드 보기 도구">
       <div className="atlas-cam" role="toolbar" aria-label="보드 보기 조절">
         <button type="button" onClick={() => zoomBy(1.2)} aria-label="확대">＋</button>
         <button type="button" onClick={() => zoomBy(1 / 1.2)} aria-label="축소">－</button>
@@ -463,6 +465,7 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
         )}
         {!compact && <span className="atlas-cam-zoom">{Math.round(cam.zoom * 100)}% · {((Math.round(cam.rot) % 360) + 360) % 360}°</span>}
       </div>
+      </BoardToolDrawer>
     </div>
   );
 };

@@ -1,0 +1,198 @@
+/* ==========================================================================
+   보드 중심 화면 공통: 보기 도구 서랍(.lbg-tools) + 오른쪽 슬라이드 패널(.lbg-side)
+   두 게임(분기점·컬러 아틀라스)이 같이 쓴다.
+   ========================================================================== */
+
+/* ---------- 보기 도구 서랍 ---------- */
+.lbg-tools {
+  position: absolute;
+  z-index: 30;
+  bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+}
+.lbg-tools.is-bottom-right { right: 14px; align-items: flex-end; }
+.lbg-tools.is-bottom-left { left: 14px; align-items: flex-start; }
+.lbg-tools > * { pointer-events: auto; }
+
+.lbg-tools-trigger {
+  width: 52px;
+  height: 52px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: rgba(255, 255, 255, 0.94);
+  color: #0f172a;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 10px 28px -12px rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(8px);
+  transition: transform 0.18s ease, background 0.18s ease, color 0.18s ease;
+}
+.lbg-tools-trigger:hover { transform: scale(1.06); }
+.lbg-tools-trigger:focus-visible { outline: 3px solid #f2c96b; outline-offset: 2px; }
+.lbg-tools.is-open .lbg-tools-trigger { background: #0f172a; color: #fff; }
+.lbg-tools.is-compact { bottom: 10px; }
+.lbg-tools.is-compact.is-bottom-right { right: 10px; }
+.lbg-tools.is-compact .lbg-tools-trigger { width: 44px; height: 44px; }
+
+.lbg-tools-tray {
+  max-width: min(720px, calc(100vw - 40px));
+  transform-origin: bottom right;
+  animation: lbg-tools-in 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+.lbg-tools.is-bottom-left .lbg-tools-tray { transform-origin: bottom left; }
+.lbg-tools-tray[hidden] { display: none; }
+@keyframes lbg-tools-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.92); }
+  to { opacity: 1; transform: none; }
+}
+
+/* 서랍 안에 들어간 기존 도구 줄은 제자리(absolute) 배치를 풀고 줄바꿈을 허용한다. */
+.lbg-tools-tray .atlas-cam,
+.lbg-tools-tray .board-3d-toolbar,
+.lbg-tools-tray .board-25d-controls {
+  position: static;
+  inset: auto;
+  transform: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* ---------- 오른쪽 슬라이드 패널 ---------- */
+.lbg-side {
+  position: absolute;
+  z-index: 40;
+  top: 12px;
+  right: 12px;
+  bottom: 12px;
+  width: min(var(--side-w, 380px), calc(100% - 24px));
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  background: rgba(255, 253, 248, 0.97);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow: 0 24px 60px -24px rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(10px);
+  overflow: hidden;
+  transition: transform 0.32s cubic-bezier(0.22, 0.9, 0.3, 1), opacity 0.25s ease;
+}
+.lbg-side.is-closed {
+  transform: translateX(calc(100% + 28px));
+  opacity: 0;
+  pointer-events: none;
+}
+.lbg-side.is-peek { box-shadow: 0 0 0 3px rgba(242, 201, 107, 0.75), 0 24px 60px -24px rgba(15, 23, 42, 0.55); }
+
+.lbg-side-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 14px 10px 18px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+}
+.lbg-side-title { margin: 0; flex: 1; font-size: 19px; font-weight: 900; color: #0f172a; }
+.lbg-side-close {
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border-radius: 12px;
+  border: 0;
+  background: #f1f5f9;
+  color: #0f172a;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.lbg-side-close:hover { background: #e2e8f0; }
+.lbg-side-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.lbg-side-peekbar {
+  display: block;
+  height: 3px;
+  background: #f2c96b;
+  transform-origin: left;
+  animation: lbg-peek-drain linear forwards;
+}
+@keyframes lbg-peek-drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+.lbg-side-tab {
+  position: absolute;
+  z-index: 39;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 8px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-right: 0;
+  border-radius: 14px 0 0 14px;
+  background: rgba(15, 23, 42, 0.9);
+  color: #fff;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: -8px 10px 24px -14px rgba(15, 23, 42, 0.6);
+  transition: padding 0.18s ease, opacity 0.2s ease;
+}
+.lbg-side-tab:hover { padding-right: 12px; }
+.lbg-side-tab:focus-visible { outline: 3px solid #f2c96b; outline-offset: 2px; }
+.lbg-side-tab.is-hidden { opacity: 0; pointer-events: none; }
+.lbg-side-tab-arrow { font-size: 20px; line-height: 1; color: #f2c96b; }
+.lbg-side-tab-icon { display: grid; place-items: center; }
+.lbg-side-tab-text { writing-mode: vertical-rl; letter-spacing: 0.08em; }
+
+@media (prefers-reduced-motion: reduce) {
+  .lbg-side, .lbg-tools-tray { transition: none; animation: none; }
+}
+
+/* ---------- 화면별 배치: 보드가 화면 전체를 쓴다 ---------- */
+/* 분기점 전광판 */
+.display-editorial-body.is-board-first {
+  position: relative;
+  grid-template-columns: 1fr;
+  padding: 10px 12px 12px;
+}
+.display-editorial-body.is-board-first .display-board-frame { padding: 8px; }
+.display-editorial-body.is-board-first .display-right-rail-legible {
+  overflow: visible;
+  padding: 0;
+}
+
+/* 분기점 교사 콘솔 */
+.jx-live-grid.is-board-first {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+}
+.jx-ops-side .lbg-side-body { gap: 10px; }
+
+/* 컬러 아틀라스 전광판 */
+.atlas-play-grid.is-board-first {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  padding: 12px;
+}
+.atlas-side-panel .lbg-side-body { padding: 10px; }
+.atlas-side-panel .atlas-side { overflow: visible; }
+
+/* 좁은 화면에서 셸 높이가 auto가 되어도 보드가 화면 대부분을 차지하게 한다. */
+@media (max-width: 1100px) {
+  .atlas-play-grid.is-board-first { grid-template-rows: minmax(70vh, 1fr); }
+}
+@media (max-width: 1040px) {
+  .display-editorial-body.is-board-first { grid-template-rows: minmax(70vh, 1fr); }
+}

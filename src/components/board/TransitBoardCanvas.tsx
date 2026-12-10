@@ -1,4 +1,5 @@
 import React, { useId, useMemo, useState } from 'react';
+import { BoardToolDrawer } from '../shell/BoardToolDrawer.js';
 import type {
   PublicBoardView,
   PublicPosting,
@@ -137,6 +138,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
       className={`board-25d-wrapper ${compact ? 'is-compact' : ''}`}
       data-phase={phase}
     >
+      <BoardToolDrawer compact={compact} label="보드 보기 도구">
       <div className="board-25d-controls">
         {!compact && (
           <button
@@ -160,6 +162,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
           <span>선로 번호 {showOwnerTags ? 'ON' : 'OFF'}</span>
         </button>
       </div>
+      </BoardToolDrawer>
 
       <div className={`board-25d-slab ${tilted && !compact ? 'is-tilted' : ''}`}>
         <div className="board-25d-surface">
