@@ -379,7 +379,7 @@ interface IslandBuild {
   radiusWorld: number;
 }
 
-function buildIsland(R: number): IslandBuild {
+function buildIsland(R: number, lakeKeys: Set<string> = new Set()): IslandBuild {
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
   const track = <T extends { dispose: () => void }>(o: T) => {
@@ -464,7 +464,11 @@ function buildIsland(R: number): IslandBuild {
     const n = hash01(c.q, c.r);
     // 섬 바닥 깊이: 가운데 깊고 바깥 얕게 + 들쭉날쭉
     const depth = -2.4 - (RIM - c.d) * 0.78 - n * 0.9;
-    if (c.d <= R) {
+    if (c.d <= R && lakeKeys.has(`${c.q},${c.r}`)) {
+      // 섬 안쪽 호수 (판마다 랜덤): 석호처럼 모래 바닥 위로 물이 보인다
+      sand.push({ x: c.x, z: c.z, top: -0.32, bottom: -0.42 });
+      soil.push({ x: c.x, z: c.z, top: -0.42, bottom: SOIL_BOTTOM });
+    } else if (c.d <= R) {
       // 게임 타일 아래 받침 흙
       soil.push({ x: c.x, z: c.z, top: -0.2, bottom: SOIL_BOTTOM });
     } else if (c.d === R + 1 || isFall(c)) {
@@ -803,6 +807,7 @@ const START_POLAR = THREE.MathUtils.degToRad(54);
 
 export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
   tiles,
+  lakeKeys,
   teams,
   selectedKey,
   highlightKeys = [],
@@ -850,7 +855,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     labelEls: Map<string, HTMLElement>;
     pingEls: Map<string, HTMLElement>;
     pulseMats: THREE.MeshBasicMaterial[];
-    animatedDecor: Array<{ obj: THREE.Object3D; kind: 'halo' | 'boat' | 'dome'; baseY: number; phase: number }>;
+    animatedDecor: Array<{ obj: THREE.Object3D; kind: 'halo' | 'boat' | 'dome' | 'chest'; baseY: number; phase: number }>;
     wake?: () => void;
     onTileClick?: (key: string) => void;
   }>({
@@ -874,6 +879,16 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
   rt.current.onTileClick = onTileClick;
 
   const radius = useMemo(() => tiles.reduce((m, t) => Math.max(m, hexDist(t.q, t.r)), 0) || 3, [tiles]);
+  // 호수 칸: 반경 안인데 타일이 없는 칸. 판이 바뀌어 호수가 달라지면 섬을 다시 만든다.
+  const lakeKey = useMemo(() => {
+    if (lakeKeys) return lakeKeys.slice().sort().join('|');
+    const have = new Set(tiles.map((t) => t.key));
+    const out: string[] = [];
+    for (let q = -radius; q <= radius; q++) {
+      for (let r = Math.max(-radius, -q - radius); r <= Math.min(radius, -q + radius); r++) if (!have.has(`${q},${r}`)) out.push(`${q},${r}`);
+    }
+    return tiles.length ? out.join('|') : '';
+  }, [tiles, radius, lakeKeys]);
 
   // ------------------------------------------------------------ 장면 준비 (반경이 바뀔 때만)
   useEffect(() => {
@@ -926,7 +941,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     rimLight.position.set(4, -5, -12);
     scene.add(rimLight);
 
-    const island = buildIsland(radius);
+    const island = buildIsland(radius, new Set(lakeKey ? lakeKey.split('|') : []));
     scene.add(island.group);
 
     // 입체 3D 뭉게구름 (섬 둘레를 천천히 궤도 비행)
@@ -1142,6 +1157,9 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
             d.obj.position.y = d.baseY + Math.sin(t * 2.1 + d.phase) * 0.03;
             d.obj.rotation.z = Math.sin(t * 1.7 + d.phase) * 0.08;
             d.obj.rotation.x = Math.cos(t * 1.3 + d.phase) * 0.05;
+          } else if (d.kind === 'chest') {
+            d.obj.position.y = d.baseY + Math.abs(Math.sin(t * 2.2 + d.phase)) * 0.06;
+            d.obj.rotation.y = Math.sin(t * 0.9 + d.phase) * 0.35;
           } else if (d.kind === 'dome') {
             const mat = (d.obj as THREE.Mesh).material as THREE.MeshStandardMaterial;
             mat.opacity = 0.24 + Math.sin(t * 3.0 + d.phase) * 0.07;
@@ -1254,12 +1272,12 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       R.scene = undefined;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [radius, compact]);
+  }, [radius, compact, lakeKey]);
 
   // ------------------------------------------------------------ 타일 층 (게임 상태가 바뀔 때마다)
   const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
   const stateKey = JSON.stringify([
-    tiles.map((t) => [t.key, t.owner, t.base, t.shield, t.terrain]),
+    tiles.map((t) => [t.key, t.owner, t.base, t.shield, t.terrain, t.treasure]),
     teams.map((t) => t.id + t.main),
     highlightKeys,
     trapKeys,
@@ -1267,6 +1285,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     anchorKeys,
     radius,
     compact,
+    lakeKey,
   ]);
   const overlayKey = JSON.stringify([showLabels, pings]);
   useEffect(() => {
@@ -1357,7 +1376,13 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     const domeGeo = new THREE.SphereGeometry(TILE_R * 0.84, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52);
     const trapRingGeo = hexRingGeometry(TILE_R * 0.86, TILE_R * 0.56);
     const haloGeo = new THREE.TorusGeometry(TILE_R * 0.72, 0.032, 8, 36);
+    const chestBodyGeo = new THREE.BoxGeometry(0.34, 0.2, 0.24);
+    const chestLidGeo = new THREE.CylinderGeometry(0.12, 0.12, 0.34, 12, 1, false, 0, Math.PI);
+    const chestBandGeo = new THREE.BoxGeometry(0.36, 0.05, 0.26);
     layer.userData.geos = [
+      chestBodyGeo,
+      chestLidGeo,
+      chestBandGeo,
       prismGeo,
       bevelCollarGeo,
       ringSel,
@@ -1547,6 +1572,59 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         dome.renderOrder = 4;
         g.add(dome);
         R.animatedDecor.push({ obj: dome, kind: 'dome', baseY: height + 0.01, phase: t.q + t.r });
+      }
+      // 보물 상자 (랜덤 배치 아이템): 금속 띠 두른 나무 상자 + 위에 떠 있는 물음표
+      if (t.treasure) {
+        const chest = new THREE.Group();
+        const chestWood = getMat('decor-chest-wood', () => new THREE.MeshStandardMaterial({ color: '#B45309', roughness: 0.7 }));
+        const chestGold = getMat('decor-chest-gold', () => new THREE.MeshStandardMaterial({ color: '#FBBF24', emissive: '#F59E0B', emissiveIntensity: 0.35, roughness: 0.3, metalness: 0.6 }));
+        const body = new THREE.Mesh(chestBodyGeo, chestWood);
+        body.position.y = 0.1;
+        body.castShadow = true;
+        chest.add(body);
+        const lid = new THREE.Mesh(chestLidGeo, chestWood);
+        lid.rotation.z = Math.PI / 2;
+        lid.rotation.y = Math.PI / 2;
+        lid.position.y = 0.2;
+        lid.castShadow = true;
+        chest.add(lid);
+        const band = new THREE.Mesh(chestBandGeo, chestGold);
+        band.position.y = 0.19;
+        chest.add(band);
+        let qTex = R.textures.get('treasure-q');
+        if (!qTex) {
+          const cv = document.createElement('canvas');
+          cv.width = 128;
+          cv.height = 128;
+          const cx = cv.getContext('2d');
+          if (cx) {
+            cx.fillStyle = '#F59E0B';
+            cx.beginPath();
+            cx.arc(64, 64, 56, 0, Math.PI * 2);
+            cx.fill();
+            cx.lineWidth = 8;
+            cx.strokeStyle = '#78350F';
+            cx.stroke();
+            cx.fillStyle = '#FFFBEB';
+            cx.font = '900 84px system-ui, sans-serif';
+            cx.textAlign = 'center';
+            cx.textBaseline = 'middle';
+            cx.fillText('?', 64, 70);
+          }
+          qTex = new THREE.CanvasTexture(cv);
+          qTex.colorSpace = THREE.SRGBColorSpace;
+          R.textures.set('treasure-q', qTex);
+        }
+        const qMat = getMat('sp-treasure-q', () => new THREE.SpriteMaterial({ map: R.textures.get('treasure-q')!, transparent: true, depthTest: false }));
+        const q = new THREE.Sprite(qMat);
+        q.scale.set(0.3, 0.3, 1);
+        q.position.y = 0.52;
+        q.renderOrder = 6;
+        chest.add(q);
+        chest.scale.setScalar(1.35);
+        chest.position.set(0.38, height, -0.22);
+        g.add(chest);
+        R.animatedDecor.push({ obj: chest, kind: 'chest', baseY: height, phase: t.q * 0.7 + t.r });
       }
       if (traps.has(t.key)) {
         const trapRing = new THREE.Mesh(trapRingGeo, trapRingMat);

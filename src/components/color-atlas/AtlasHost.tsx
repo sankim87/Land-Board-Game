@@ -7,7 +7,7 @@ import QRCode from 'qrcode';
 import { decodeCsvBytes, parseCsvText } from '../../../platform/csv/parser.js';
 import { SAMPLE_CSV_PACKS, getSamplePackQuestions } from '../../../platform/csv/samples.js';
 import { buildAppUrl } from '../../../platform/shell/joinUrl.js';
-import { teamCountFor, type AtlasPhase, type AtlasPublicView } from '../../../games/color-atlas/engine/atlasGame.js';
+import { PACE_LABEL, PHASE_SECONDS, phaseSeconds, teamCountFor, type AtlasPhase, type AtlasPublicView, type TimePace } from '../../../games/color-atlas/engine/atlasGame.js';
 import { AtlasBoardView } from './AtlasBoardView.js';
 import type { BoardPing } from './AtlasBoard.js';
 import { atlasAsset, emblemAsset, svgFallback } from './atlasAssets.js';
@@ -164,7 +164,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
                   <li key={s.id}>
                     <span className="atlas-flow-icon" aria-hidden>{renderPhaseIcon(s.id)}</span>
                     <b>{s.label}</b>
-                    <small>{i === 0 ? '75초' : i === 1 ? '50초' : i === 2 ? '10초' : '동시 판정'}</small>
+                    <small>{i === 0 ? `${paceSec('CHARGE', pub.pace)}초` : i === 1 ? `${paceSec('DEPLOY', pub.pace)}초` : i === 2 ? '10초' : '동시 판정'}</small>
                   </li>
                 ))}
               </ol>
@@ -210,6 +210,18 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               <button type="button" className="atlas-btn is-ghost" onClick={() => host.addBotPlayers(5)}>봇 +5</button>
             </div>
             {csvNote && <p className="atlas-note">{csvNote}</p>}
+            <div className="atlas-setup2 atlas-game-settings" aria-label="게임 설정">
+              <RoundStepper value={pub.maxRounds} min={pub.roundMin} max={pub.roundMax} onChange={host.setRounds} />
+              <label className="atlas-setup2-field">
+                <span>단계 시간</span>
+                <select value={pub.pace} onChange={(e) => host.setPace(e.target.value as TimePace)}>
+                  {(Object.keys(PACE_LABEL) as TimePace[]).map((k) => (
+                    <option key={k} value={k}>{PACE_LABEL[k]} · 충전 {paceSec('CHARGE', k)}초</option>
+                  ))}
+                </select>
+              </label>
+              <span className="atlas-note">예상 {estimateMinutes(pub.maxRounds, pub.pace)}분 · 지도는 시작할 때마다 새로 섞여요</span>
+            </div>
             <button type="button" className="atlas-btn is-primary is-xl atlas-start" disabled={n === 0} onClick={host.next}>
               게임 시작 ▶
             </button>
@@ -341,6 +353,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
           <Timer pub={pub} big />
           <button type="button" className="atlas-btn is-ghost" onClick={host.pause}>{pub.paused ? '계속' : '멈춤'}</button>
           <button type="button" className="atlas-btn is-ghost" onClick={() => host.addTime(15)}>+15초</button>
+          <RoundStepper compact value={pub.maxRounds} min={pub.roundMin} max={pub.roundMax} onChange={host.setRounds} />
           <button type="button" className="atlas-btn is-primary" onClick={host.next}>
             {pub.phase === 'REVEAL' ? (pub.round >= pub.maxRounds ? '결산 ▶' : '다음 라운드 ▶') : '다음 단계 ▶'}
           </button>
@@ -375,6 +388,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
           )}
           <AtlasBoardView
             tiles={pub.tiles}
+            lakeKeys={pub.lakes}
             teams={teamsForBoard}
             capturedKeys={reveal?.capturedKeys}
             flippedKeys={reveal?.flippedKeys}
@@ -435,6 +449,26 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
     </div>
   );
 };
+
+function paceSec(phase: 'CHARGE' | 'DEPLOY', pace: TimePace) {
+  return phaseSeconds(phase, pace);
+}
+
+/** 한 라운드 ≈ 충전 + 출격 + 번개(가끔) + 리빌 */
+function estimateMinutes(rounds: number, pace: TimePace) {
+  const perRound = paceSec('CHARGE', pace) + paceSec('DEPLOY', pace) + PHASE_SECONDS.LIGHTNING / 2 + PHASE_SECONDS.REVEAL;
+  return Math.round((rounds * perRound) / 60);
+}
+
+/** 교사용 라운드 수 조절 (로비: 3~12 / 진행 중: 지금 라운드 아래로는 못 줄인다) */
+const RoundStepper: React.FC<{ value: number; min: number; max: number; onChange: (n: number) => void; compact?: boolean }> = ({ value, min, max, onChange, compact }) => (
+  <div className={`atlas-round-stepper ${compact ? 'is-compact' : ''}`} role="group" aria-label="라운드 수">
+    {!compact && <span>라운드</span>}
+    <button type="button" aria-label="라운드 줄이기" disabled={value <= min} onClick={() => onChange(value - 1)}>−</button>
+    <b aria-live="polite">{compact ? `총 ${value}R` : `${value}라운드`}</b>
+    <button type="button" aria-label="라운드 늘리기" disabled={value >= max} onClick={() => onChange(value + 1)}>+</button>
+  </div>
+);
 
 function renderPhaseIcon(phase: AtlasPhase) {
   switch (phase) {
