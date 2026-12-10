@@ -37,6 +37,8 @@ export interface AtlasBoardProps {
   flippedKeys?: string[];
   anchorKeys?: string[];
   onTileClick?: (key: string) => void;
+  /** 고른 칸을 칠할 색 (학생 폰: 내 팀 색). 없으면 진한 남색 테두리만 쓴다. */
+  selectColor?: string;
   compact?: boolean;
   showLabels?: boolean;
   initialRotation?: number;
@@ -73,6 +75,12 @@ const hexPoints = (size: number) =>
     return `${(size * Math.cos(a)).toFixed(2)},${(size * Math.sin(a)).toFixed(2)}`;
   }).join(' ');
 
+const hexCorners = (size: number): Array<[number, number]> =>
+  Array.from({ length: 6 }, (_, i) => {
+    const a = (Math.PI / 180) * (60 * i - 30);
+    return [size * Math.cos(a), size * Math.sin(a)];
+  });
+
 const toXY = (q: number, r: number) => ({ x: SIZE * SQ3 * (q + r / 2), y: SIZE * 1.5 * r });
 
 interface Camera {
@@ -98,11 +106,16 @@ export function lakeCells(tiles: Array<{ key: string; q: number; r: number }>) {
 }
 
 /** 보물 상자 표식: 나노바나나 보물 상자 그림 + 작은 물음표 배지 (열기 전까지 내용은 비밀) */
+/** 세워 둔 그림 밑 접지 그림자. 그림의 바닥(cy)에 흐린 타원을 깔아 칸 위에 앉아 보이게 한다. */
+const GroundShadow: React.FC<{ cx?: number; cy: number; rx: number; ry?: number }> = ({ cx = 0, cy, rx, ry }) => (
+  <ellipse cx={cx} cy={cy} rx={rx} ry={ry ?? rx * 0.34} fill="url(#atlas-ground)" style={{ pointerEvents: 'none' }} />
+);
+
 const TreasureMark: React.FC = () => (
   <g className="atlas-treasure" transform={`translate(${SIZE * 0.4} ${SIZE * 0.12})`} style={{ pointerEvents: 'none' }} aria-label="보물 상자">
-    <ellipse cx={0} cy={8} rx={17} ry={4.5} fill="#0F172A" opacity=".22" />
+    <GroundShadow cy={7} rx={24} ry={7} />
+    <image onError={svgFallback} href={atlasAsset('item-treasure')} x={-30} y={-41} width={60} height={60} />
     <g className="atlas-treasure-bob">
-      <image onError={svgFallback} href={atlasAsset('item-treasure')} x={-30} y={-41} width={60} height={60} />
       <g transform="translate(19 -28)">
         <circle r={8} fill="#FFFBEB" stroke="#B45309" strokeWidth={2} />
         <text y={4} textAnchor="middle" fontSize={11} fontWeight={900} fill="#B45309">?</text>
@@ -186,6 +199,7 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
   onToggleLabels,
   pings = [],
   lakeKeys,
+  selectColor,
 }) => {
   const baseZoom = compact ? 1.08 : 1;
   const [cam, setCam] = useState<Camera>({ zoom: baseZoom, panX: 0, panY: 0, rot: initialRotation });
@@ -195,6 +209,7 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
   const gesture = useRef<{ moved: number; startDist?: number; startAngle?: number; startCam?: Camera; tileKey?: string | null; captured?: boolean } | null>(null);
 
   const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
+  const selectedTile = selectedKey ? tiles.find((t) => t.key === selectedKey) ?? null : null;
   const highlight = useMemo(() => new Set(highlightKeys), [highlightKeys]);
   const traps = useMemo(() => new Set(trapKeys), [trapKeys]);
   const captured = useMemo(() => new Set(capturedKeys), [capturedKeys]);
@@ -389,6 +404,14 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
               <circle cx="4" cy="5" r="2.2" fill="#7FAF5E" opacity=".28" />
               <circle cx="13" cy="13" r="1.6" fill="#5E9446" opacity=".25" />
             </pattern>
+            <radialGradient id="atlas-ground">
+              <stop offset="0" stopColor="#0F172A" stopOpacity=".42" />
+              <stop offset=".55" stopColor="#0F172A" stopOpacity=".2" />
+              <stop offset="1" stopColor="#0F172A" stopOpacity="0" />
+            </radialGradient>
+            <filter id="atlas-sel-glow" x="-30%" y="-30%" width="160%" height="160%">
+              <feDropShadow dx="0" dy="0" stdDeviation="5" floodColor="#FFFFFF" floodOpacity=".95" />
+            </filter>
             <filter id="atlas-soft" x="-20%" y="-20%" width="140%" height="140%">
               <feDropShadow dx="0" dy="3" stdDeviation="3" floodColor="#0f172a" floodOpacity=".25" />
             </filter>
@@ -458,15 +481,13 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
                       </>
                     )}
                     {anchors.has(t.key) && <polygon points={hexPoints(SIZE - 2)} fill="none" stroke="#1E293B" strokeWidth="7" />}
-                    {isSel && (
-                      <>
-                        <polygon points={hexPoints(SIZE - 3)} fill="none" stroke="#fff" strokeWidth="11" />
-                        <polygon points={hexPoints(SIZE - 3)} fill="none" stroke="#1E293B" strokeWidth="6" className="atlas-selected-ring" />
-                      </>
-                    )}
+                    {isSel && <polygon points={hexPoints(SIZE - 2)} fill={selectColor ?? '#1E293B'} opacity={selectColor ? 0.34 : 0.14} className="atlas-selected-fill" />}
+                    {onTileClick && <polygon points={hexPoints(SIZE - 4)} fill="none" stroke="#F59E0B" strokeWidth="6" className="atlas-focus-ring" />}
                   </g>
                   {/* 항상 똑바로 서는 레이어 */}
                   <g transform={`rotate(${-cam.rot}) scale(${cam.zoom < 0.8 ? 1 : 1})`}>
+                    {img && <GroundShadow cy={SIZE * 0.27} rx={SIZE * 0.5} />}
+                    {stamp && <GroundShadow cx={stamp.dx} cy={stamp.dy + stamp.w * 0.79} rx={stamp.w * 0.36} />}
                     {img && (
                       <image onError={svgFallback}
                         href={img}
@@ -523,6 +544,21 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
                 </g>
               );
             })}
+            {/* 고른 칸: 이웃 칸보다 위에 육각형 테두리를 한 번 더 그려 칸 모양 그대로 또렷하게 보이게 한다 */}
+            {selectedTile && (() => {
+              const { x, y } = toXY(selectedTile.q, selectedTile.r);
+              const ring = selectColor ?? '#1E293B';
+              return (
+                <g key={`sel-${selectedTile.key}`} transform={`translate(${x} ${y})`} className="atlas-sel-overlay" aria-hidden style={{ pointerEvents: 'none' }}>
+                  <polygon points={hexPoints(SIZE + 1)} fill="none" stroke="#fff" strokeWidth="12" strokeLinejoin="round" filter="url(#atlas-sel-glow)" />
+                  <polygon points={hexPoints(SIZE + 1)} fill="none" stroke={ring} strokeWidth="6" strokeLinejoin="round" className="atlas-selected-ring" />
+                  <polygon points={hexPoints(SIZE + 1)} fill="none" stroke={ring} strokeWidth="4" strokeLinejoin="round" className="atlas-sel-ripple" />
+                  {hexCorners(SIZE + 1).map(([cx, cy], i) => (
+                    <circle key={i} cx={cx} cy={cy} r={5} fill="#fff" stroke={ring} strokeWidth={3} />
+                  ))}
+                </g>
+              );
+            })()}
           </g>
         </svg>
       </div>

@@ -358,6 +358,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
       teams={pub.teams.map((t) => ({ id: t.id, name: t.name, main: t.main, border: t.border }))}
       highlightKeys={interactive ? legalFor : []}
       selectedKey={interactive ? selKey : null}
+      selectColor={myTeam?.main}
       trapKeys={priv.teamTrapKeys}
       markers={markers}
       pings={pings}

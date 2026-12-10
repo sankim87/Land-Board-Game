@@ -1165,7 +1165,6 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
             d.obj.rotation.x = Math.cos(t * 1.3 + d.phase) * 0.05;
           } else if (d.kind === 'chest') {
             d.obj.position.y = d.baseY + Math.abs(Math.sin(t * 2.2 + d.phase)) * 0.06;
-            d.obj.rotation.y = Math.sin(t * 0.9 + d.phase) * 0.35;
           } else if (d.kind === 'dome') {
             const mat = (d.obj as THREE.Mesh).material as THREE.MeshStandardMaterial;
             mat.opacity = 0.24 + Math.sin(t * 3.0 + d.phase) * 0.07;
@@ -1355,6 +1354,34 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       return m;
     };
 
+    let groundTex = R.textures.get('ground-blob');
+    if (!groundTex) {
+      const cv = document.createElement('canvas');
+      cv.width = 128;
+      cv.height = 128;
+      const cx = cv.getContext('2d');
+      if (cx) {
+        const g = cx.createRadialGradient(64, 64, 4, 64, 64, 62);
+        g.addColorStop(0, 'rgba(15,23,42,0.62)');
+        g.addColorStop(0.45, 'rgba(15,23,42,0.36)');
+        g.addColorStop(1, 'rgba(15,23,42,0)');
+        cx.fillStyle = g;
+        cx.fillRect(0, 0, 128, 128);
+      }
+      groundTex = new THREE.CanvasTexture(cv);
+      R.textures.set('ground-blob', groundTex);
+    }
+    const groundMat = getMat('ground-blob', () => new THREE.MeshBasicMaterial({ map: R.textures.get('ground-blob')!, transparent: true, depthWrite: false, opacity: 0.9 }));
+    /** 칸 윗면(y)에 너비 w·깊이 d의 접지 그림자를 눕힌다. */
+    const groundShadow = (parent: THREE.Object3D, x: number, y: number, z: number, w: number, d = w * 0.62) => {
+      const m = new THREE.Mesh(groundGeo, groundMat);
+      m.scale.set(w, 1, d);
+      m.position.set(x, y + 0.008, z);
+      m.renderOrder = 2;
+      parent.add(m);
+      return m;
+    };
+
     const highlight = new Set(highlightKeys);
     const traps = new Set(trapKeys);
     const anchors = new Set(anchorKeys);
@@ -1382,7 +1409,11 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     const domeGeo = new THREE.SphereGeometry(TILE_R * 0.84, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52);
     const trapRingGeo = hexRingGeometry(TILE_R * 0.86, TILE_R * 0.56);
     const haloGeo = new THREE.TorusGeometry(TILE_R * 0.72, 0.032, 8, 36);
+    // 접지 그림자: 세워 둔 그림(스프라이트) 밑에 눕히는 흐린 타원. 그림이 칸 위에 앉아 보이게 한다.
+    const groundGeo = new THREE.PlaneGeometry(1, 1);
+    groundGeo.rotateX(-Math.PI / 2);
     layer.userData.geos = [
+      groundGeo,
       prismGeo,
       bevelCollarGeo,
       ringSel,
@@ -1652,6 +1683,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
             ts.position.set(Math.cos(side) * 0.42, height, Math.sin(side) * 0.42);
             ts.renderOrder = 3;
             g.add(ts);
+            groundShadow(g, Math.cos(side) * 0.42, height, Math.sin(side) * 0.42 + 0.02, 0.5);
           } else if (bio.jitter < 0.5) {
             const b = new THREE.Mesh(bushGeo, bushMat);
             b.scale.setScalar(0.6);
@@ -1767,7 +1799,9 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         chest.add(q);
         chest.position.set(0.34, height, -0.18);
         g.add(chest);
-        R.animatedDecor.push({ obj: chest, kind: 'chest', baseY: height, phase: t.q * 0.7 + t.r });
+        groundShadow(g, 0.34, height, -0.14, 0.78);
+        // 상자는 칸 위에 그대로 앉아 있고, 물음표만 살짝 떠다닌다.
+        R.animatedDecor.push({ obj: q, kind: 'chest', baseY: q.position.y, phase: t.q * 0.7 + t.r });
       }
       if (traps.has(t.key)) {
         const trapRing = new THREE.Mesh(trapRingGeo, trapRingMat);
@@ -1812,15 +1846,17 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         sp.position.set(0, height + (t.terrain === 'CAPITAL' ? 0.1 : 0), -0.12);
         sp.renderOrder = 3;
         g.add(sp);
+        if (t.terrain !== 'CAPITAL') groundShadow(g, 0, height, -0.1, size * 0.54, size * 0.3);
       }
       const small = (url: string, dx: number, dz: number, s = 0.62) => {
         const spMat = getMat(`sp-sm-${url}`, () => new THREE.SpriteMaterial({ map: tex(url), transparent: true, alphaTest: 0.08, depthTest: false }));
         const sp = new THREE.Sprite(spMat);
         sp.scale.set(s, s, 1);
-        sp.center.set(0.5, 0);
-        sp.position.set(dx, height + 0.05, dz);
+        sp.center.set(0.5, 0.06);
+        sp.position.set(dx, height + 0.01, dz);
         sp.renderOrder = 5;
         g.add(sp);
+        groundShadow(g, dx, height, dz + 0.02, s * 0.7);
       };
       if (t.shield) small(atlasAsset('action-shield'), 0.5, 0.1);
       if (traps.has(t.key)) small(atlasAsset('action-ink-trap'), -0.5, 0.1);
