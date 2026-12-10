@@ -18,6 +18,7 @@ import {
   MISSION_ORDER,
   PHASE_SECONDS,
   QUIZ_REWARD,
+  TREASURE_PAINT,
   UNDERDOG_FROM_ROUND,
 } from '../../../games/color-atlas/engine/atlasGame.js';
 import {
@@ -131,8 +132,9 @@ function PageGoal() {
       <ol className="ag-list">
         <li>반 친구들이 3~5팀으로 나뉘어요.</li>
         <li>팀마다 섬 가장자리에 본부 1칸을 가지고 시작해요.</li>
+        <li>지도는 판마다 새로 섞여요. 본부 자리·호수·특별한 땅·보물 상자 위치가 매번 달라요.</li>
         <li>퀴즈로 물감을 모아 육각 땅을 우리 팀 색으로 칠해요.</li>
-        <li>{MAX_ROUNDS}라운드가 끝났을 때 점수가 가장 높은 팀이 우승해요.</li>
+        <li>선생님이 정한 라운드(기본 {MAX_ROUNDS}라운드)가 끝났을 때 점수가 가장 높은 팀이 우승해요.</li>
       </ol>
     </div>
   );
@@ -477,7 +479,19 @@ export const ATLAS_FAQ: FaqItem[] = [
     cat: 'comeback',
     q: '1등 팀은 계속 이기기만 하나요?',
     short: '아니요. 현상금과 언더독 상자가 따라붙어요.',
-    detail: `2라운드부터 단독 1등 팀의 땅을 빼앗으면 현상금 +${BOUNTY_TILE}(수도 +${BOUNTY_CAPITAL})을 받아요. ${UNDERDOG_FROM_ROUND}·${UNDERDOG_FROM_ROUND + 1}라운드에는 하위 2팀이 역전 카드를 받아요. ${MAX_ROUNDS - 1}라운드부터는 점수를 가려 끝까지 모르게 해요.`,
+    detail: `2라운드부터 단독 1등 팀의 땅을 빼앗으면 현상금 +${BOUNTY_TILE}(수도 +${BOUNTY_CAPITAL})을 받아요. ${UNDERDOG_FROM_ROUND}라운드부터 마지막 전 라운드까지 하위 팀이 역전 카드를 받아요. 마지막 2라운드는 점수를 가려 끝까지 모르게 해요.`,
+  },
+  {
+    cat: 'basic',
+    q: '지도에 있는 물음표 상자는 뭔가요?',
+    short: '보물 상자예요. 그 칸을 처음 차지한 팀이 열어요.',
+    detail: `상자 안에는 4가지 중 하나가 들어 있어요. 물감 보따리는 직접 칠한 학생마다 물감 +${TREASURE_PAINT}이에요. 방어 코팅은 그 칸에 저절로 설치돼요. 역전 카드는 팀에 1장 더해져요. 꽝도 있어요. 열린 상자 수만큼 라운드가 시작될 때 중립 초원에 새 상자가 떨어져요.`,
+  },
+  {
+    cat: 'basic',
+    q: '섬 안에 물이 있는 칸은 뭔가요?',
+    short: '호수예요. 칠할 수 없고 바다처럼 취급해요.',
+    detail: '호수는 판마다 1~5곳이 무작위로 생겨요. 호수 옆 칸은 포위 점령을 할 때 바다처럼 막아 줘요. 호수가 생겨도 팀마다 본부에서 가까운 땅·특별한 땅까지 거리는 1칸 넘게 차이 나지 않게 맞춰요.',
   },
   {
     cat: 'comeback',
