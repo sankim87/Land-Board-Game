@@ -100,6 +100,8 @@ export const StudentMoments: React.FC<{ view: StudentPrivateView | null }> = ({ 
     if (received > 0) lines.push(`통행료 +${received}C`);
     if (paid > 0) lines.push(`통행료 −${paid}C`);
     if (receipt.maintenanceCreditEarned > 0) lines.push(`정비 +${receipt.maintenanceCreditEarned}C`);
+    if (receipt.boxSummary) lines.push(`물음표 상자: ${receipt.boxSummary}`);
+    if ((receipt.secretMissionPoints ?? 0) > 0) lines.push(`비밀 미션 달성 +${receipt.secretMissionPoints}점`);
 
     // 기차 기적 소리가 먼저 나므로 결과 소리는 조금 늦게 낸다 (화면을 떠나면 취소)
     let soundTimer: number | undefined;
@@ -140,10 +142,45 @@ export const StudentMoments: React.FC<{ view: StudentPrivateView | null }> = ({ 
         lines: lines.length > 0 ? lines : [receipt.movementSummary],
       });
     }
+    // 상자·비밀 미션 소리는 결과 소리 뒤에 차례로 낸다.
+    const extraTimers: number[] = [];
+    if (receipt.boxSummary) extraTimers.push(window.setTimeout(() => soundEngine.play('crate', {}, () => soundEngine.playCoin()), 1500));
+    if ((receipt.secretMissionPoints ?? 0) > 0) {
+      extraTimers.push(window.setTimeout(() => soundEngine.play('mission', {}, () => soundEngine.playDelivery()), receipt.boxSummary ? 2400 : 1500));
+    }
     return () => {
       if (soundTimer !== undefined) window.clearTimeout(soundTimer);
+      extraTimers.forEach((t) => window.clearTimeout(t));
     };
   }, [phase, receipt?.round, receipt?.trainId]);
+
+  // 3) 숨은 동전 발견 · 도전 문제 채점 (내 폰에서만)
+  const coinFound = Boolean(view?.secretCoinFound);
+  const coinRef = useRef<boolean | null>(null);
+  useEffect(() => {
+    const prev = coinRef.current;
+    coinRef.current = coinFound;
+    if (prev === false && coinFound) {
+      soundEngine.playCoin();
+      buzz([30, 40, 30]);
+    }
+  }, [coinFound]);
+
+  const bonusAnswered = view?.myBonusQuiz?.answered ?? null;
+  const bonusCorrect = view?.myBonusQuiz?.correct ?? null;
+  const bonusRef = useRef<boolean | null>(null);
+  useEffect(() => {
+    const prev = bonusRef.current;
+    bonusRef.current = bonusAnswered;
+    if (prev === false && bonusAnswered) {
+      if (bonusCorrect) {
+        soundEngine.playCorrect();
+        window.setTimeout(() => soundEngine.playCoin(), 350);
+      } else {
+        soundEngine.playWrong();
+      }
+    }
+  }, [bonusAnswered, bonusCorrect]);
 
   useEffect(() => {
     if (!moment) return;
