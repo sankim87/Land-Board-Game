@@ -50,6 +50,9 @@ import {
   type GameHandoff,
 } from '../platform/transport/handoff.js';
 import { probeAtlasRoom } from '../platform/transport/atlas/atlasTransport.js';
+import { HOST_STAGE_EVENT, type HostStage } from './components/shell/hostPhase.js';
+import { useRefreshGuard } from './components/shell/useRefreshGuard.js';
+import { friendlyError } from './components/shell/friendlyError.js';
 
 type ActiveView =
   | { kind: 'landing' }
@@ -105,6 +108,8 @@ export const App: React.FC = () => {
   /** 전환이 화면을 바꾼 뒤에 생긴 오류 (확인 창 대신 떠 있는 안내로 보여 준다) */
   const [switchNotice, setSwitchNotice] = useState<string | null>(null);
   const atlasRoomWaiters = useRef<Array<(code: string) => void>>([]);
+  /** 교사 화면이 대기실·게임 중·결산 중 어디인지 (게임 중에는 "게임 바꾸기" 독을 숨긴다) */
+  const [hostStage, setHostStage] = useState<HostStage>('lobby');
   const followingRef = useRef(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [demoCtx, setDemoCtx] = useState<DemoSwitchContext | null>(null);
@@ -298,6 +303,18 @@ export const App: React.FC = () => {
     setActive({ kind: 'landing' });
   };
 
+  useEffect(() => {
+    const onStage = (ev: Event) => {
+      const st = (ev as CustomEvent<HostStage>).detail;
+      if (st === 'lobby' || st === 'playing' || st === 'result') setHostStage(st);
+    };
+    window.addEventListener(HOST_STAGE_EVENT, onStage);
+    return () => window.removeEventListener(HOST_STAGE_EVENT, onStage);
+  }, []);
+
+  // 분기점 학생 폰: 실수로 새로고침하지 않게 한 번 더 묻는다 (체험 방은 화면 전환이 잦아 뺀다).
+  const refreshGuard = useRefreshGuard(active.kind === 'student' && !demoCtx);
+
   // 컬러 아틀라스 교사 화면이 방 코드를 정하면 알려 준다 (useAtlasHost).
   useEffect(() => {
     const onRoom = (ev: Event) => {
@@ -397,7 +414,7 @@ export const App: React.FC = () => {
         await announceHandoff(fromRoom, { game: 'junction', room: data.roomCode });
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = friendlyError(err);
       if (screenSwitched) {
         setSwitchNotice(message);
       } else {
@@ -501,7 +518,7 @@ export const App: React.FC = () => {
       replaceBrowserUrl(buildTeacherUrl(data.roomCode));
       setActive({ kind: 'teacher', roomCode: data.roomCode, hostToken: data.hostToken });
     } catch (err) {
-      setFormError(`방 생성 실패 (${err instanceof Error ? err.message : '서버 연결 오류'})`);
+      setFormError(`방을 만들지 못했어요. ${friendlyError(err)}`);
     } finally {
       setBusy(false);
     }
@@ -550,7 +567,7 @@ export const App: React.FC = () => {
         });
       }
     } catch (err) {
-      setFormError(`체험 방 생성 실패 (${err instanceof Error ? err.message : '서버 연결 오류'})`);
+      setFormError(`체험 방을 만들지 못했어요. ${friendlyError(err)}`);
     } finally {
       setBusy(false);
     }
@@ -579,7 +596,7 @@ export const App: React.FC = () => {
         allowLateJoin: shouldLateJoin,
       });
       if (!data.ok || !data.roomCode || !data.playerId || !data.pin) {
-        setFormError(data.error ?? '입장에 실패했어요.');
+        setFormError(friendlyError(data.error ?? '입장에 실패했어요.'));
         return;
       }
       saveStudentSession({
@@ -589,6 +606,8 @@ export const App: React.FC = () => {
         pin: data.pin,
         savedAt: Date.now(),
       });
+      // 새로고침해도 같은 방으로 바로 다시 들어오게 주소에 방 코드를 남긴다.
+      replaceBrowserUrl(buildAppUrl({ view: 'student', room: data.roomCode }));
       setActive({
         kind: 'student',
         roomCode: data.roomCode,
@@ -597,7 +616,7 @@ export const App: React.FC = () => {
       });
     } catch (err) {
       setFormError(
-        err instanceof Error ? `연결 실패: ${err.message}` : '서버 연결에 실패했어요.',
+        friendlyError(err),
       );
     } finally {
       setBusy(false);
@@ -610,7 +629,7 @@ export const App: React.FC = () => {
 
   const overlays = (
     <>
-      {hostGame && hostRoom() && !scene && <GameSwitchDock current={hostGame} onClick={openSwitch} />}
+      {hostGame && hostRoom() && !scene && hostStage !== 'playing' && <GameSwitchDock current={hostGame} onClick={openSwitch} />}
       {switchNotice && !scene && (
         <div className="gs-error gs-error-float" role="alert">
           <span>{switchNotice}</span>
@@ -771,6 +790,7 @@ export const App: React.FC = () => {
           onExit={() => void exitToPortal({ clearStudent: true })}
         />
         <GuidedTutorial open={tutorialOpen} context="student" onClose={() => setTutorialOpen(false)} />
+        {refreshGuard}
         {demoBar}
         {overlays}
       </>
@@ -954,7 +974,7 @@ export const App: React.FC = () => {
       {transportMode === 'LOCAL' && (
         <div className="local-mode-banner" role="alert">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <AlertIcon size={17} /> <strong>선생님 화면과 연결되지 않았어요</strong> · 현재 한 기기 체험 모드(LOCAL)로 동작 중입니다.
+            <AlertIcon size={17} /> <strong>선생님 화면과 연결되지 않았어요</strong> · 지금은 이 기기 안에서만 체험할 수 있어요.
           </span>
           <button
             type="button"
@@ -976,15 +996,9 @@ export const App: React.FC = () => {
             className="atelier-brand-img"
           />
           <span className="atelier-brand-name">Land Board Game</span>
-          {transportMode && (
+          {transportMode === 'LOCAL' && (
             <span
-              className={`badge ${
-                transportMode === 'FIREBASE'
-                  ? 'badge-green'
-                  : transportMode === 'SERVER'
-                    ? 'badge-dark'
-                    : 'badge-amber'
-              }`}
+              className="badge badge-amber"
               style={{ fontSize: 12 }}
             >
               {transportModeLabel(transportMode)}

@@ -1,0 +1,396 @@
+/* ==========================================================================
+   두 게임 공통 진행 기능
+   - 확인 팝업(.lbg-confirm) · 새로고침 막기(.lbg-no-pull-refresh)
+   - 게임 중 QR 입장 독(.lbg-livejoin) · 접속 경고 · 다시 접속 칩
+   - 교사 화면 연출(.lbg-flair)
+   층 순서: 보드 도구 30 < 슬라이드 패널 40 < QR 독 44 < 연출 50 < 팝업 400
+   ========================================================================== */
+
+/* ---------- 새로고침 막기 ---------- */
+html.lbg-no-pull-refresh,
+html.lbg-no-pull-refresh body {
+  overscroll-behavior-y: none;
+}
+
+/* ---------- 확인 팝업 ---------- */
+.lbg-confirm-back {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(4px);
+  animation: lbg-fade 0.18s ease both;
+}
+.lbg-confirm {
+  width: min(460px, 100%);
+  background: #fffdf9;
+  border-radius: 24px;
+  padding: 28px 26px 22px;
+  box-shadow: 0 30px 80px -24px rgba(15, 23, 42, 0.6);
+  text-align: center;
+  font-family: var(--font-sans, inherit);
+  color: #0f172a;
+  animation: lbg-pop 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+.lbg-confirm-icon {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 12px;
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.lbg-confirm.is-primary .lbg-confirm-icon { background: #dbeafe; color: #1d4ed8; }
+.lbg-confirm h2 { margin: 0 0 10px; font-size: 22px; font-weight: 900; letter-spacing: -0.03em; }
+.lbg-confirm-lines { list-style: none; margin: 0 0 20px; padding: 0; display: grid; gap: 6px; }
+.lbg-confirm-lines li { font-size: 16px; line-height: 1.45; color: #475569; font-weight: 600; }
+.lbg-confirm-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.lbg-confirm-btn {
+  min-height: 52px;
+  border-radius: 14px;
+  border: 0;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.lbg-confirm-btn.is-cancel { background: #f1f5f9; color: #0f172a; }
+.lbg-confirm-btn.is-danger { background: #dc2626; color: #fff; }
+.lbg-confirm-btn.is-primary { background: #2563eb; color: #fff; }
+.lbg-confirm-btn:disabled { opacity: 0.6; cursor: default; }
+.lbg-confirm-btn:focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
+
+/* ---------- 게임 종료 버튼 (두 게임 상단 바) ---------- */
+.lbg-endgame-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(220, 38, 38, 0.35);
+  background: #fff5f5;
+  color: #b91c1c;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.lbg-endgame-btn:hover { background: #fee2e2; }
+
+/* ---------- QR 입장 독 ---------- */
+.lbg-livejoin {
+  position: fixed;
+  z-index: 44;
+  left: 16px;
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: min(640px, calc(100vw - 32px));
+  pointer-events: none;
+  font-family: var(--font-sans, inherit);
+}
+.lbg-livejoin > * { pointer-events: auto; }
+.lbg-livejoin-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 16px 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  background: rgba(15, 23, 42, 0.88);
+  color: #fff;
+  font: inherit;
+  font-size: clamp(15px, 0.95vw, 19px);
+  font-weight: 800;
+  box-shadow: 0 12px 28px -14px rgba(15, 23, 42, 0.7);
+  cursor: pointer;
+}
+.lbg-livejoin-trigger.is-on { background: #2563eb; }
+.lbg-livejoin-trigger.has-off { animation: lbg-ring 2.4s ease-in-out infinite; }
+.lbg-livejoin-badge {
+  font-style: normal;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #ef4444;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+}
+.lbg-livejoin-panel {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 18px;
+  padding: 18px;
+  border-radius: 22px;
+  background: #fffdf9;
+  color: #0f172a;
+  box-shadow: 0 24px 60px -24px rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  animation: lbg-rise 0.2s ease both;
+}
+.lbg-livejoin-qr img,
+.lbg-qr-blank {
+  display: block;
+  width: clamp(150px, 18vh, 220px);
+  height: clamp(150px, 18vh, 220px);
+  border-radius: 14px;
+  background: #fff;
+}
+.lbg-livejoin-info { display: grid; align-content: start; gap: 6px; min-width: 0; }
+.lbg-livejoin-info small { font-size: 13px; color: #64748b; font-weight: 700; }
+.lbg-livejoin-code { font-size: clamp(34px, 2.4vw, 48px); font-weight: 900; letter-spacing: 0.08em; font-variant-numeric: tabular-nums; line-height: 1.05; }
+.lbg-livejoin-hint { font-size: 13px; color: #475569; word-break: break-all; }
+.lbg-livejoin-info p { margin: 0; font-size: clamp(14px, 0.9vw, 18px); color: #334155; font-weight: 600; line-height: 1.4; }
+.lbg-livejoin-off { margin-top: 4px; padding: 10px 12px; border-radius: 12px; background: #f8fafc; }
+.lbg-livejoin-off b { font-size: clamp(14px, 0.9vw, 18px); }
+.lbg-livejoin-off ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.lbg-livejoin-off li { font-size: clamp(13px, 0.85vw, 17px); font-weight: 700; padding: 3px 9px; border-radius: 999px; background: #fee2e2; color: #991b1b; }
+.lbg-livejoin-ok { display: block; margin-top: 4px; font-size: 13px; font-weight: 700; color: #047857; }
+.lbg-livejoin-row { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.lbg-livejoin-btn {
+  min-height: 42px;
+  padding: 0 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: #fff;
+  color: #0f172a;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.lbg-livejoin-btn.is-primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+
+/* 접속 경고 카드 */
+.lbg-drop-alerts { display: grid; gap: 8px; }
+.lbg-drop-alert {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: #fff7ed;
+  border: 2px solid #f97316;
+  color: #431407;
+  box-shadow: 0 16px 36px -18px rgba(194, 65, 12, 0.8);
+  animation: lbg-shake 0.5s ease both;
+}
+.lbg-drop-alert.is-flap { border-color: #dc2626; background: #fef2f2; color: #450a0a; }
+.lbg-drop-ic {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #f97316;
+  color: #fff;
+  font-weight: 900;
+  font-size: 20px;
+}
+.lbg-drop-alert.is-flap .lbg-drop-ic { background: #dc2626; }
+.lbg-drop-alert b { font-size: clamp(16px, 1.05vw, 21px); }
+.lbg-drop-alert p { margin: 2px 0 0; font-size: clamp(13px, 0.85vw, 17px); font-weight: 600; line-height: 1.35; }
+.lbg-drop-actions { display: grid; gap: 6px; }
+.lbg-drop-actions button {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.15);
+  background: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.lbg-return-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981, #34d399);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 900;
+  box-shadow: 0 10px 26px -12px rgba(16, 185, 129, 0.9);
+  animation: lbg-chip 4s ease both;
+}
+
+/* QR 크게 보기 */
+.lbg-qr-full {
+  position: fixed;
+  inset: 0;
+  z-index: 380;
+  display: grid;
+  place-items: center;
+  padding: 3vh 3vw;
+  background: radial-gradient(circle at 30% 20%, rgba(37, 99, 235, 0.55), rgba(15, 23, 42, 0.92));
+  animation: lbg-fade 0.2s ease both;
+}
+.lbg-qr-full-card {
+  display: grid;
+  grid-template-columns: auto minmax(220px, 420px);
+  align-items: center;
+  gap: clamp(20px, 4vw, 56px);
+  padding: clamp(20px, 3vw, 40px);
+  border-radius: 32px;
+  background: #fffdf9;
+  font-family: var(--font-sans, inherit);
+  animation: lbg-pop 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+.lbg-qr-full-img img { display: block; width: min(62vh, 46vw); height: min(62vh, 46vw); border-radius: 18px; }
+.lbg-qr-full-side { display: grid; gap: 10px; color: #0f172a; }
+.lbg-qr-full-side small { font-size: clamp(16px, 1.4vw, 22px); font-weight: 800; color: #475569; }
+.lbg-qr-full-side strong { font-size: clamp(48px, 6vw, 96px); font-weight: 900; letter-spacing: 0.08em; line-height: 1; font-variant-numeric: tabular-nums; }
+.lbg-qr-full-side span { font-size: 14px; color: #64748b; word-break: break-all; }
+.lbg-qr-full-side p { margin: 0; font-size: clamp(16px, 1.3vw, 22px); font-weight: 700; line-height: 1.4; }
+.lbg-qr-full-off { color: #b91c1c; }
+@media (max-width: 760px) {
+  .lbg-qr-full-card { grid-template-columns: 1fr; justify-items: center; text-align: center; }
+  .lbg-qr-full-img img { width: min(70vw, 50vh); height: min(70vw, 50vh); }
+  .lbg-livejoin-panel { grid-template-columns: 1fr; }
+}
+
+/* ---------- 교사 화면 연출 ---------- */
+.lbg-flair { position: fixed; inset: 0; z-index: 50; pointer-events: none; overflow: hidden; }
+.lbg-urgency {
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 6px rgba(239, 68, 68, 0.55), inset 0 0 90px 10px rgba(239, 68, 68, 0.35);
+  animation: lbg-breathe 1.2s ease-in-out infinite;
+}
+.lbg-urgency.is-hot { animation-duration: 0.6s; }
+.lbg-bigcount { position: absolute; inset: 0; display: grid; place-items: center; }
+.lbg-bigcount span {
+  font-size: clamp(140px, 24vh, 280px);
+  font-weight: 900;
+  line-height: 1;
+  font-family: var(--font-display, inherit);
+  color: rgba(255, 253, 249, 0.94);
+  -webkit-text-stroke: 6px #1b2632;
+  paint-order: stroke fill;
+  text-shadow: 0 20px 40px rgba(24, 34, 45, 0.35);
+  animation: lbg-count 0.95s ease-out both;
+}
+.lbg-bigcount span.is-hot { color: #fde2e6; -webkit-text-stroke-color: #c52840; }
+.lbg-sweep {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.55) 48%, rgba(255, 230, 150, 0.45) 52%, transparent 70%);
+  background-size: 300% 100%;
+  animation: lbg-sweep 1.6s ease-out both;
+}
+.lbg-sweep span {
+  font-size: clamp(40px, 7vw, 120px);
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  color: #fff;
+  -webkit-text-stroke: 4px rgba(15, 23, 42, 0.85);
+  paint-order: stroke fill;
+  text-shadow: 0 18px 40px rgba(15, 23, 42, 0.45);
+  animation: lbg-sweep-text 1.6s ease-out both;
+}
+.lbg-confetti { position: absolute; inset: 0; }
+.lbg-confetti i {
+  position: absolute;
+  top: -24px;
+  display: block;
+  animation-name: lbg-fall;
+  animation-timing-function: cubic-bezier(0.25, 0.6, 0.4, 1);
+  animation-fill-mode: both;
+}
+
+@keyframes lbg-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes lbg-pop { from { opacity: 0; transform: scale(0.92) translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes lbg-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes lbg-shake {
+  0% { opacity: 0; transform: translateX(-16px); }
+  40% { opacity: 1; transform: translateX(6px); }
+  70% { transform: translateX(-3px); }
+  100% { transform: none; }
+}
+@keyframes lbg-chip {
+  0% { opacity: 0; transform: translateY(12px) scale(0.9); }
+  12% { opacity: 1; transform: none; }
+  85% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-8px); }
+}
+@keyframes lbg-ring {
+  0%, 100% { box-shadow: 0 12px 28px -14px rgba(15, 23, 42, 0.7), 0 0 0 0 rgba(239, 68, 68, 0.6); }
+  50% { box-shadow: 0 12px 28px -14px rgba(15, 23, 42, 0.7), 0 0 0 10px rgba(239, 68, 68, 0); }
+}
+@keyframes lbg-breathe { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+@keyframes lbg-count {
+  0% { opacity: 0; transform: scale(1.8); }
+  25% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.9); }
+}
+@keyframes lbg-sweep { from { background-position: 100% 0; opacity: 1; } 80% { opacity: 1; } to { background-position: 0% 0; opacity: 0; } }
+@keyframes lbg-sweep-text {
+  0% { opacity: 0; transform: scale(1.3); letter-spacing: 0.2em; }
+  25% { opacity: 1; transform: scale(1); letter-spacing: -0.03em; }
+  75% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-20px); }
+}
+@keyframes lbg-fall {
+  0% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0deg); }
+  100% { opacity: 0.2; transform: translate3d(var(--drift), 105vh, 0) rotate(var(--spin)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lbg-confirm-back, .lbg-confirm, .lbg-livejoin-panel, .lbg-drop-alert, .lbg-return-chip,
+  .lbg-qr-full, .lbg-qr-full-card, .lbg-livejoin-trigger.has-off { animation: none; }
+}
+
+/* ==========================================================================
+   반응형 구역: 교사 화면 상단 바 (컬러 아틀라스 진행 화면)
+   상단 바를 [브랜드 | 단계 | 조작] 세 구역으로 나누고, 좁아지면 덜 중요한 글자부터 줄인다.
+   - 1600px 이하: 단계는 지금 단계만 글자, 나머지는 번호 점
+   - 1280px 이하: 조작 구역이 둘째 줄로 내려가 가로 전체를 쓴다
+   글자가 두 줄로 쪼개지지 않게 nowrap 을 건다.
+   ========================================================================== */
+.atlas-play .atlas-topbar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 20px;
+}
+.atlas-play .atlas-brand { margin-right: 0; min-width: 0; }
+.atlas-play .atlas-brand strong,
+.atlas-play .atlas-brand span,
+.atlas-play .atlas-steps li,
+.atlas-play .atlas-controls > * { white-space: nowrap; }
+.atlas-play .atlas-steps { justify-content: center; min-width: 0; }
+.atlas-play .atlas-controls { flex-wrap: nowrap; justify-content: flex-end; }
+@media (max-width: 1600px) {
+  .atlas-play .atlas-steps li:not(.is-now) { font-size: 0; gap: 0; padding: 6px; }
+  .atlas-play .atlas-steps li:not(.is-now) span { font-size: 14px; }
+  .atlas-play .atlas-controls { gap: 6px; }
+  .atlas-play .atlas-controls .atlas-guide-btn img { display: none; }
+}
+@media (max-width: 1280px) {
+  .atlas-play .atlas-topbar { grid-template-columns: auto minmax(0, 1fr); row-gap: 8px; }
+  .atlas-play .atlas-controls { grid-column: 1 / -1; flex-wrap: wrap; justify-content: flex-start; }
+  .atlas-play .atlas-controls .atlas-btn.is-primary { margin-left: auto; }
+}
+@media (max-width: 1100px) {
+  /* atlas.css 가 단계 줄을 숨기는 폭: 브랜드만 남기고 조작 줄을 그대로 둔다 */
+  .atlas-play .atlas-topbar { grid-template-columns: 1fr; }
+}

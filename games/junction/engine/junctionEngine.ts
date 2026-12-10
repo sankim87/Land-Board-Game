@@ -2990,6 +2990,16 @@ export class JunctionEngine {
               .filter((p) => !p.kicked)
               .map((p) => ({ id: p.id, name: p.name, connected: p.connected, isBot: Boolean(p.isBot) }))
           : [],
+      presence:
+        this.phase === 'LOBBY'
+          ? []
+          : Array.from(this.participants.values())
+              .filter((p) => !p.kicked && !p.isBot)
+              .map((p) => {
+                const tid = this.playerToTrainId.get(p.id);
+                const tr = tid ? this.trains.get(tid) : undefined;
+                return { id: p.id, name: p.name, connected: p.connected, trainNumber: tr ? tr.numberLabel : null };
+              }),
       topMissedQuestions: this.getTopMissedQuestions(),
       leaderboard: this.getLeaderboard(),
     };

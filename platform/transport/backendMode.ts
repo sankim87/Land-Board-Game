@@ -95,7 +95,7 @@ export async function detectTransportMode(): Promise<TransportMode> {
 }
 
 export function transportModeLabel(mode: TransportMode): string {
-  if (mode === 'FIREBASE') return 'Firebase 실시간 연결';
-  if (mode === 'SERVER') return '로컬 서버 연결';
-  return '브라우저 체험 모드';
+  // 화면에는 접속 방식(Firebase·서버) 이름 대신 교사·학생이 알아야 할 결과만 쓴다.
+  if (mode === 'FIREBASE' || mode === 'SERVER') return '여러 기기 실시간 연결';
+  return '한 기기 체험 모드';
 }
