@@ -2,6 +2,7 @@ import { getScalingConfig } from './scaling.js';
 import { TEAM_PALETTES } from './themeTokens.js';
 import { BOARD_LAYOUTS } from './boardLayouts.js';
 import { buildLandKeys } from './layoutMetrics.js';
+import { generateRandomLayout } from './randomLayout.js';
 
 export const HEX_DIRS = Object.freeze([
   [1, 0], [1, -1], [0, -1],
@@ -31,19 +32,27 @@ export function formatCoordLabel(q, r, radius) {
 }
 
 /**
- * 팀 수별 고정 배치표(boardLayouts.js)로 대칭 보드를 만든다 (이슈 #8 R-2).
- * 본부·랜드마크·크리스탈 좌표는 손으로 검증한 표를 쓰고, 중앙(0,0)은 항상 황금 수도다.
+ * 보드를 만든다. 중앙(0,0)은 항상 황금 수도다.
+ * - options.rng가 있으면 매 판 랜덤 보드 (randomLayout.js: 호수·본부·랜드마크·크리스탈·보물 상자 위치가 바뀜, 공정성 지표 통과)
+ * - options.layout으로 미리 만든 배치를 넘길 수도 있다.
+ * - 둘 다 없으면 팀 수별 고정 배치표(boardLayouts.js, 이슈 #8 R-2)
  */
 export function generateAtlasBoard(studentCount = 16, options = {}) {
   const cfg = getScalingConfig(studentCount);
   const teamCount = options.teamCount ?? cfg.teamCount;
-  const layout = BOARD_LAYOUTS[teamCount];
-  if (!layout) throw new Error(`지원하지 않는 팀 수: ${teamCount}`);
+  const fixed = BOARD_LAYOUTS[teamCount];
+  if (!fixed) throw new Error(`지원하지 않는 팀 수: ${teamCount}`);
+  const layout =
+    options.layout ??
+    (options.rng
+      ? generateRandomLayout(teamCount, options.rng)
+      : { ...fixed, land: buildLandKeys(fixed.radius, fixed.trimCorners), lakes: [], treasures: [], source: 'fixed' });
   const R = layout.radius;
   const advancedMode = Boolean(options.advancedMode);
+  const treasureSet = new Set(layout.treasures ?? []);
 
   const tiles = new Map();
-  for (const key of buildLandKeys(R, layout.trimCorners)) {
+  for (const key of layout.land) {
     const [q, r] = key.split(',').map(Number);
     tiles.set(key, {
       key,
@@ -56,6 +65,7 @@ export function generateAtlasBoard(studentCount = 16, options = {}) {
       shield: null, // { teamId, expiresAfterRound }
       inkTrap: null, // { teamId, expiresAfterRound }
       firstCaptured: false,
+      treasure: treasureSet.has(key), // 보물 상자: 처음 점령한 팀이 연다 (내용은 열 때 정해진다)
     });
   }
 
@@ -85,6 +95,7 @@ export function generateAtlasBoard(studentCount = 16, options = {}) {
 
   return {
     config: { ...cfg, teamCount, hexRadius: R, landmarkCount: layout.landmarks.length, crystalCount: layout.crystals.length, landTiles: tiles.size },
+    layout: { source: layout.source ?? 'fixed', lakes: layout.lakes ?? [], treasures: [...treasureSet] },
     teams,
     tiles,
   };

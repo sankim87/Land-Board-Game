@@ -14,10 +14,13 @@ import {
   projectPublic,
   removePlayer,
   setConnected,
+  setMaxRounds,
+  setPace,
   tick,
   togglePause,
   type AtlasPublicView,
   type AtlasState,
+  type TimePace,
 } from '../../../games/color-atlas/engine/atlasGame.js';
 import {
   createAtlasHost,
@@ -42,6 +45,10 @@ export interface AtlasHostApi {
   kick: (id: string) => void;
   setQuestions: (qs: CsvQuestion[]) => void;
   restart: () => void;
+  /** 교사 설정: 라운드 수 (로비·진행 중) */
+  setRounds: (n: number) => void;
+  /** 교사 설정: 단계 시간 배율 */
+  setPace: (pace: TimePace) => void;
 }
 
 export function useAtlasHost(initialQuestions: CsvQuestion[], resumeRoom?: string | null): AtlasHostApi {
@@ -186,9 +193,12 @@ export function useAtlasHost(initialQuestions: CsvQuestion[], resumeRoom?: strin
     setQuestions: (qs) => mutate((g) => {
       if (qs.length) g.questions = qs;
     }),
+    setRounds: (n) => mutate((g) => setMaxRounds(g, n, Date.now())),
+    setPace: (pace) => mutate((g) => setPace(g, pace)),
     restart: () =>
       mutate((g) => {
-        const fresh = createAtlasGame(g.questions);
+        // 같은 인원·같은 설정으로 다시 (지도는 새로 랜덤)
+        const fresh = createAtlasGame(g.questions, { maxRounds: g.maxRounds, pace: g.pace ?? 'normal' });
         for (const p of Object.values(g.players)) addPlayer(fresh, p.id, p.name, { isBot: p.isBot });
         gameRef.current = fresh;
       }),
