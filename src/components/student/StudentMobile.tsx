@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  evaluateDeliveryOption,
   getAdjacentEdges,
   getBuildableCandidateEdges,
   getOtherStation,
@@ -135,16 +134,6 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
     return new Set(getBuildableCandidateEdges(pub.map, myTrain.stationId, 3).map((e) => e.id));
   }, [pub, myTrain]);
 
-  const deliveryComparison = useMemo(() => {
-    if (!pub || !myTrain) return null;
-    return evaluateDeliveryOption(
-      pub.map,
-      myTrain.id,
-      myTrain.stationId,
-      myTrain.currentDestinationId,
-    );
-  }, [pub, myTrain]);
-
   const routeTailStationId = useMemo(() => {
     if (!pub || !myTrain) return null;
     let curr = myTrain.stationId;
@@ -161,6 +150,43 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
     if (myTrain.draft.routeEdgeIds.length >= 3) return [];
     return getAdjacentEdges(pub.map, routeTailStationId);
   }, [pub, routeTailStationId, myTrain]);
+
+  // 목적지까지 가장 짧은 길(노란 점선). 지도·출발역·목적지가 그대로면 다시 계산하지 않는다(메뉴 열기 등).
+  const ghostFromId =
+    pub && myTrain && (pub.phase === 'NEGOTIATE' || pub.phase === 'FINALIZE')
+      ? pub.phase === 'FINALIZE'
+        ? routeTailStationId
+        : myTrain.stationId
+      : null;
+  const ghostToId = myTrain?.currentDestinationId ?? null;
+  const ghostMap = pub?.map ?? null;
+  const ghostPathEdgeIds = useMemo(
+    () => (ghostMap && ghostFromId && ghostToId ? shortestBuiltPath(ghostMap, ghostFromId, ghostToId) : []),
+    [ghostMap, ghostFromId, ghostToId],
+  );
+
+  // 퀴즈 보상으로 연 "다음 목적지"는 협상이 시작될 때 지도 위에 한 번 알려 준다(메뉴에서 다시 볼 수 있다).
+  const nextPreviewKey =
+    myTrain?.nextDestinationPreview && pub && (pub.phase === 'NEGOTIATE' || pub.phase === 'FINALIZE')
+      ? `jx.nextDest.${roomCode}.${myTrain.id}.${pub.round}.${myTrain.nextDestinationPreview.stationId}`
+      : null;
+  const [nextPing, setNextPing] = useState<string | null>(null);
+  useEffect(() => {
+    if (!nextPreviewKey || !myTrain?.nextDestinationPreview) return;
+    try {
+      if (window.sessionStorage.getItem(nextPreviewKey)) return;
+      window.sessionStorage.setItem(nextPreviewKey, '1');
+    } catch {
+      /* 저장 못 해도 알림은 띄운다 */
+    }
+    setNextPing(myTrain.nextDestinationPreview.label);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nextPreviewKey]);
+  useEffect(() => {
+    if (!nextPing) return undefined;
+    const t = window.setTimeout(() => setNextPing(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [nextPing]);
 
   // 목적역 안내: 게임이 시작되거나 목적지가 바뀌면 한 번 크게 띄운다(새로고침해도 다시 뜨지 않게 기억).
   const destIntroKey =
@@ -302,9 +328,6 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
       selectedEdge?.to,
     ].filter((v): v is string => Boolean(v)),
   );
-  const ghostFrom = phase === 'FINALIZE' ? routeTailStationId : myTrain?.stationId;
-  const ghostPathEdgeIds =
-    myTrain && ghostFrom && inPlanPhase ? shortestBuiltPath(pub.map, ghostFrom, myTrain.currentDestinationId) : [];
   const routeOptionIds =
     phase === 'FINALIZE' && canBuild && !myTrain?.draft.routeLocked ? new Set(nextStepEdges.map((e) => e.id)) : undefined;
   /** 협상 단계에서 고른 건설 후보(없으면 이미 예약한 칸)를 내 열차 색으로 미리 그린다 */
@@ -374,7 +397,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
   /** 관전·결과 화면에서 쓰는 작은 지도(누를 수 없음) */
   const renderBoard = (_compactMode: boolean, _interactive: boolean) => (
     <div className="card jx-mini-board">
-      <TransitBoardCanvas board={pub} compact phone highlightTrainId={myTrain?.id ?? null} />
+      <TransitBoardCanvas board={pub} compact highlightTrainId={myTrain?.id ?? null} />
     </div>
   );
 
@@ -816,9 +839,16 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
           ))}
         </div>
         {myTrain.routeRiskWarnings.length > 0 && (
-          <p className="jx-sheet-sub is-warn">
-            <AlertIcon size={14} color="currentColor" /> {myTrain.routeRiskWarnings[0].ownerLabel} 선로는 통행표가 있어야 지나가요.
-          </p>
+          <ul className="jx-risk-list" aria-label="막힐 수 있는 구간">
+            {myTrain.routeRiskWarnings.map((w) => (
+              <li key={w.edgeId}>
+                <AlertIcon size={14} color="currentColor" />
+                <span>
+                  <b>{w.ownerLabel}</b> {w.reason}
+                </span>
+              </li>
+            ))}
+          </ul>
         )}
         <div className="jx-sheet-actions">
           <button
@@ -1168,12 +1198,17 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                   {dealBadge > 0 && <b className="mono">{dealBadge}</b>}
                 </button>
               )}
+              {!destPing && nextPing && (
+                <div className="jx-map-pill is-gold" role="status">
+                  <SparkIcon size={15} color="currentColor" /> 다음 목적지 {nextPing}
+                </div>
+              )}
               {destPing && myTrain && (
                 <div className="jx-map-pill is-gold" role="status">
                   <AnchorIcon size={15} color="currentColor" /> 새 목적지 {codeOf(myTrain.currentDestinationId)}
                 </div>
               )}
-              {!destPing && phase === 'FINALIZE' && routeOptionIds && routeOptionIds.size > 0 && myTrain && (
+              {!destPing && !nextPing && phase === 'FINALIZE' && routeOptionIds && routeOptionIds.size > 0 && myTrain && (
                 <div className="jx-map-pill" role="status">
                   화살표를 눌러요 · {myTrain.draft.routeEdgeIds.length + 1}번째 칸
                 </div>
@@ -1458,6 +1493,11 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                 {me.partnerName ? ` · 짝 ${me.partnerName}` : ''}
                 {myTrain?.hasPriorityBoost ? ' · 건설 우선권 있음' : ''}
               </p>
+              {myTrain?.nextDestinationPreview && (
+                <p className="jx-sheet-sub">
+                  <SparkIcon size={13} color="#066E50" /> 다음 목적지(퀴즈 보상): <b>{myTrain.nextDestinationPreview.label}</b>
+                </p>
+              )}
               {view.mySecretMission && !me.isSpectator && <SecretMissionCard mission={view.mySecretMission} />}
               <button
                 type="button"
@@ -1482,6 +1522,15 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                       <CompassIcon size={17} /> 지도를 글로 보기
                     </summary>
                     <p>{summaryText}</p>
+                    {routeOptionIds && routeTailStationId && myTrain && (
+                      <div className="jx-chip-row is-wrap" role="group" aria-label="다음 칸 고르기">
+                        {nextStepEdges.map((e) => (
+                          <button key={e.id} type="button" className="jx-chip" onClick={() => handleEdgeTap(e)}>
+                            → {codeOf(getOtherStation(e, routeTailStationId))}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </details>
                 </>
               )}

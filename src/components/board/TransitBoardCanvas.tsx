@@ -159,6 +159,8 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
     ro.observe(el);
     return () => ro.disconnect();
   }, [fill]);
+  /** fill 모드에서 지도 전체(두 축 모두)가 들어가는 배율. 가로 화면·큰 시트에서는 1보다 작다. */
+  const minZoom = fill && aspect ? Math.min(MIN_ZOOM, (width * aspect) / height) : MIN_ZOOM;
   const vbWOf = (z: number) => width / z;
   const vbHOf = (z: number) => (fill && aspect ? (width / z) * aspect : height / z);
   const vbW = vbWOf(zoom);
@@ -195,7 +197,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
     const bw = Math.max(...xs) - Math.min(...xs) + margin * 2;
     const bh = Math.max(...ys) - Math.min(...ys) + margin * 2;
     const ar = fill && aspect ? aspect : height / width;
-    const z = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, width / Math.max(bw, bh / ar, cell * 2.6)));
+    const z = Math.min(MAX_ZOOM, Math.max(minZoom, width / Math.max(bw, bh / ar, cell * 2.6)));
     const c = { x: (Math.max(...xs) + Math.min(...xs)) / 2, y: (Math.max(...ys) + Math.min(...ys)) / 2 };
     setZoom(z);
     setCenter(clampCenter(c, z));
@@ -212,7 +214,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
   // 미리보기 선로가 화면 밖이면 그쪽으로 지도를 옮긴다.
   const previewEdgeIdForPan = preview?.edgeId ?? null;
   useEffect(() => {
-    if (!previewEdgeIdForPan || zoom <= 1.01) return;
+    if (!previewEdgeIdForPan || zoom <= minZoom + 0.01) return;
     const e = map.edges[previewEdgeIdForPan];
     if (!e) return;
     const a = posOf(e.from);
@@ -229,13 +231,13 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
 
   const zoomBy = (factor: number) => {
     setZoom((z) => {
-      const nz = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z * factor));
+      const nz = Math.min(MAX_ZOOM, Math.max(minZoom, z * factor));
       setCenter((c) => clampCenter(c ?? { x: width / 2, y: height / 2 }, nz));
       return nz;
     });
   };
   const showAll = () => {
-    setZoom(1);
+    setZoom(minZoom);
     setCenter(null);
     setFollowing(false);
   };
@@ -281,7 +283,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
     if (d.pinch0 && pointersRef.current.size >= 2) {
       const [a, b] = Array.from(pointersRef.current.values());
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
-      const nz = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, (d.zoom0 ?? 1) * (dist / Math.max(1, d.pinch0))));
+      const nz = Math.min(MAX_ZOOM, Math.max(minZoom, (d.zoom0 ?? 1) * (dist / Math.max(1, d.pinch0))));
       setZoom(nz);
       setCenter((c) => clampCenter(c ?? { x: d.cx, y: d.cy }, nz));
       setFollowing(false);
@@ -437,7 +439,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
   })();
 
   const destArrow = (() => {
-    if (!destPos || zoom <= 1.01 || !highlightedTrain) return null;
+    if (!destPos || zoom <= minZoom + 0.01 || !highlightedTrain) return null;
     const m = 40 * ui;
     const inside = destPos.x > vb.x + m && destPos.x < vb.x + vb.w - m && destPos.y > vb.y + m && destPos.y < vb.y + vb.h - m;
     if (inside) return null;
@@ -512,7 +514,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
         <button type="button" onClick={() => zoomBy(1.3)} disabled={zoom >= MAX_ZOOM - 0.01} aria-label="확대">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
         </button>
-        <button type="button" onClick={() => zoomBy(1 / 1.3)} disabled={zoom <= MIN_ZOOM + 0.01} aria-label="축소">
+        <button type="button" onClick={() => zoomBy(1 / 1.3)} disabled={zoom <= minZoom + 0.01} aria-label="축소">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12" /></svg>
         </button>
         {focusKey && (
@@ -520,7 +522,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5" /><circle cx="12" cy="12" r="2" fill="currentColor" /><line x1="12" y1="1.5" x2="12" y2="4.5" /><line x1="12" y1="19.5" x2="12" y2="22.5" /><line x1="1.5" y1="12" x2="4.5" y2="12" /><line x1="19.5" y1="12" x2="22.5" y2="12" /></svg>
           </button>
         )}
-        <button type="button" className={zoom <= 1.01 ? 'is-on' : ''} onClick={showAll} aria-label="지도 전체 보기">
+        <button type="button" className={zoom <= minZoom + 0.01 ? 'is-on' : ''} onClick={showAll} aria-label="지도 전체 보기">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="4 9 4 4 9 4" /><polyline points="15 4 20 4 20 9" /><polyline points="20 15 20 20 15 20" /><polyline points="9 20 4 20 4 15" /></svg>
         </button>
       </div>
@@ -551,7 +553,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                 suppressClickRef.current = false;
               }
             }}
-            role="img"
+            role={routeArrows ? 'group' : 'img'}
             aria-label="분기점 2.5D 도시 철도 지도"
           >
             <defs>
@@ -1935,8 +1937,21 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                   const b = posOf(to);
                   const deg = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
                   const owner = e.ownerTrainId ? trainById.get(e.ownerTrainId) : null;
+                  // 엔진과 같은 조건: 이번 라운드 무료 광장에 내 열차가 참여했으면 그 광장 선로는 표 없이 지나간다.
+                  const plazaFree =
+                    e.kind === 'private' &&
+                    owner?.id !== highlightTrainId &&
+                    map.plazas.some(
+                      (pl) =>
+                        pl.freeActiveRound === board.round &&
+                        Boolean(highlightTrainId) &&
+                        pl.participantTrainIds.includes(highlightTrainId!) &&
+                        pl.edgeIds.includes(e.id),
+                    );
                   const tag =
-                    e.kind === 'public'
+                    plazaFree
+                      ? { text: '광장 무료', fill: '#DCFCE7', ink: '#14532D' }
+                      : e.kind === 'public'
                       ? { text: '무료', fill: '#DCFCE7', ink: '#14532D' }
                       : e.kind === 'candidate'
                         ? selectedBuildEdgeId === eid
@@ -1945,7 +1960,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                         : owner?.id === highlightTrainId
                           ? { text: '내 선로', fill: '#DCFCE7', ink: '#14532D' }
                           : { text: `${owner?.numberLabel ?? '?'}호 표`, fill: '#FEF3C7', ink: '#78350F' };
-                  const r = 24 * Math.max(0.75, ui * 1.4);
+                  const r = 24 * Math.min(1.2, Math.max(0.75, ui * 1.4));
                   return (
                     <g
                       key={`arr_${eid}`}
@@ -1954,6 +1969,14 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                         ev.stopPropagation();
                         onEdgeClick?.(e);
                       }}
+                      onKeyDown={(ev) => {
+                        if (ev.key === 'Enter' || ev.key === ' ') {
+                          ev.preventDefault();
+                          onEdgeClick?.(e);
+                        }
+                      }}
+                      tabIndex={0}
+                      className="jx-route-arrow"
                       style={{ cursor: 'pointer' }}
                       role="button"
                       aria-label={`${map.stations[to]?.code ?? to} 쪽으로 · ${tag.text}`}

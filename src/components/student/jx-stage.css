@@ -626,3 +626,34 @@
     animation: none;
   }
 }
+
+/* 확정 단계 경고: 엔진이 알려 준 이유를 구간마다 한 줄씩 */
+.jx-risk-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 3px;
+}
+.jx-risk-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  font-weight: 700;
+  color: #9f1239;
+}
+.jx-risk-list svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* 지도 위 화살표 단추: 키보드로 고를 때 테두리를 굵게 */
+.jx-route-arrow:focus {
+  outline: none;
+}
+.jx-route-arrow:focus-visible > circle {
+  stroke: #f59e0b;
+  stroke-width: 6px;
+}
