@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { soundEngine, type MusicTrack } from '../../platform/audio/soundEngine.js';
+import { soundEngine, type MusicTrack, type SfxCue } from '../../platform/audio/soundEngine.js';
 import type { AtlasPhase, AtlasPrivateView, AtlasPublicView } from '../../games/color-atlas/engine/atlasGame.js';
 import { useMusic, useOnChange } from './useAudio.js';
 
@@ -31,6 +31,14 @@ const PHASE_CUE: Partial<Record<AtlasPhase, () => void>> = {
   },
 };
 
+const HOST_SFX: SfxCue[] = [
+  'ui-tap', 'ui-toggle', 'phase', 'phase-big', 'lightning', 'result', 'confetti', 'applause',
+  'join', 'leave', 'capture', 'card-flip', 'crate', 'tick', 'tick-urgent', 'time-up',
+];
+const STUDENT_SFX: SfxCue[] = [
+  'ui-tap', 'correct', 'wrong', 'mission', 'coins-pour', 'sos', 'drone', 'whoosh', 'result', 'lightning',
+];
+
 /** 남은 초 (멈춤이면 null). timerEndsAt을 기기 시계로 센다. */
 function useCountdownTicks(pub: AtlasPublicView | null): void {
   const endsAt = pub && !pub.paused ? pub.timerEndsAt : null;
@@ -50,10 +58,11 @@ function useCountdownTicks(pub: AtlasPublicView | null): void {
 
 /** 컬러 아틀라스 교사(전광판) 화면 */
 export function useAtlasHostAudio(pub: AtlasPublicView | null): void {
+  useEffect(() => soundEngine.preferSfx(HOST_SFX), []);
   useMusic(atlasTrackFor(pub), 2);
 
-  useOnChange(pub ? `${pub.round}:${pub.phase}` : null, () => {
-    if (pub) PHASE_CUE[pub.phase]?.();
+  useOnChange(pub ? `${pub.round}:${pub.phase}` : null, (_next, prev) => {
+    if (pub && prev !== null) PHASE_CUE[pub.phase]?.();
   });
 
   const lobbyCount = pub?.phase === 'LOBBY' ? pub.playerCount : -1;
@@ -87,33 +96,36 @@ export function useAtlasHostAudio(pub: AtlasPublicView | null): void {
 
 /** 컬러 아틀라스 학생 폰 (음악 없음, 내 행동에만 반응) */
 export function useAtlasStudentAudio(pub: AtlasPublicView | null, priv: AtlasPrivateView | null): void {
-  useOnChange(priv?.lastResult?.at ?? null, () => {
-    if (!priv?.lastResult) return;
+  useEffect(() => soundEngine.preferSfx(STUDENT_SFX), []);
+  // 모든 반응은 '이미 받은 상태에서 바뀐 것'에만 낸다. 재입장 때 지난 결과가 다시 울리지 않게.
+  useOnChange(priv ? (priv.lastResult?.at ?? 0) : null, (_next, prev) => {
+    if (prev === null || !priv?.lastResult) return;
     if (priv.lastResult.correct) soundEngine.playCorrect();
     else soundEngine.playWrong();
   });
 
-  useOnChange(Boolean(priv?.mission?.done), (done) => {
-    if (done) {
+  useOnChange(priv ? Boolean(priv.mission?.done) : null, (done, prev) => {
+    if (prev === false && done) {
       soundEngine.play('mission');
       if (typeof navigator !== 'undefined') navigator.vibrate?.([30, 40, 30]);
     }
   });
 
-  useOnChange(priv?.receipt?.round ?? null, (next) => {
-    if (next !== null) soundEngine.play('coins-pour', { gain: 0.8 });
+  useOnChange(priv ? (priv.receipt?.round ?? 0) : null, (next, prev) => {
+    if (prev !== null && next) soundEngine.play('coins-pour', { gain: 0.8 });
   });
 
-  useOnChange(priv?.sos.teamPing?.at ?? null, (next) => {
-    if (next) soundEngine.play('sos');
+  useOnChange(priv ? (priv.sos.teamPing?.at ?? 0) : null, (next, prev) => {
+    if (prev !== null && next) soundEngine.play('sos');
   });
 
-  useOnChange(priv?.drone.usedThisRound ?? 0, (next, prev) => {
-    if (next > prev) soundEngine.play('drone');
+  useOnChange(priv ? priv.drone.usedThisRound : null, (next, prev) => {
+    if (prev !== null && next !== null && next > prev) soundEngine.play('drone');
   });
 
-  useOnChange(pub ? `${pub.round}:${pub.phase}` : null, () => {
-    if (!pub) return;
+  useOnChange(pub ? `${pub.round}:${pub.phase}` : null, (_next, prev) => {
+    // 처음 입장해 공개 상태를 받는 순간(null → 첫 값)은 단계 전환이 아니다
+    if (!pub || prev === null) return;
     if (pub.phase === 'RESULT') soundEngine.play('result');
     else if (pub.phase === 'LIGHTNING') soundEngine.play('lightning', { gain: 0.6 });
     else soundEngine.play('whoosh');

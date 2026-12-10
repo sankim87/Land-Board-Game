@@ -42,15 +42,22 @@ export type SfxCue =
   | 'drone'
   | 'lightning'
   | 'confetti'
-  | 'applause'
-  | 'count-up';
+  | 'applause';
 
 export const SFX_CUES: SfxCue[] = [
   'ui-tap', 'ui-toggle', 'correct', 'wrong', 'agree', 'pass', 'blocked', 'coin', 'coins-pour',
   'bloom', 'fanfare', 'tick', 'tick-urgent', 'time-up', 'phase', 'phase-big', 'result', 'whoosh',
   'join', 'leave', 'card-flip', 'capture', 'crate', 'mission', 'sos', 'drone', 'lightning',
-  'confetti', 'applause', 'count-up',
+  'confetti', 'applause',
 ];
+
+/** 기본으로 미리 받는 효과음 (분기점 교사·전광판·학생 공통). 다른 화면은 preferSfx()로 바꾼다. */
+const DEFAULT_PRELOAD: SfxCue[] = [
+  'ui-tap', 'correct', 'wrong', 'agree', 'pass', 'blocked', 'coin', 'bloom', 'fanfare',
+  'tick', 'tick-urgent', 'join', 'leave', 'whoosh', 'confetti', 'applause',
+];
+/** 한 기기가 동시에 받는 효과음 파일 수 (교실 Wi-Fi에 요청이 몰리지 않게) */
+const PRELOAD_CONCURRENCY = 3;
 
 /** 샘플마다 원본 레벨이 달라 교실 스피커 기준으로 맞춘 배율 */
 const CUE_GAIN: Partial<Record<SfxCue, number>> = {
@@ -63,7 +70,6 @@ const CUE_GAIN: Partial<Record<SfxCue, number>> = {
   confetti: 0.7,
   drone: 0.7,
   whoosh: 0.6,
-  'count-up': 0.6,
 };
 
 export type MusicTrack =
@@ -153,7 +159,9 @@ class SoundEngine {
   private synthLevel = 0.35;
 
   private buffers = new Map<SfxCue, AudioBuffer>();
-  private loading: Promise<void> | null = null;
+  private pending = new Map<SfxCue, Promise<void>>();
+  private preferred: SfxCue[] = DEFAULT_PRELOAD;
+  private unlockHandler: (() => void) | null = null;
   private lastPlayed = new Map<SfxCue, number>();
 
   private wantedTrack: MusicTrack | null = null;
@@ -172,10 +180,7 @@ class SoundEngine {
   constructor() {
     this.snapshot = this.makeSnapshot();
     if (typeof window === 'undefined') return;
-    const unlock = () => this.unlock();
-    for (const ev of ['pointerdown', 'touchend', 'keydown', 'click'] as const) {
-      window.addEventListener(ev, unlock, { capture: true, passive: true });
-    }
+    this.attachUnlockListeners();
     if (typeof BroadcastChannel !== 'undefined') {
       try {
         this.channel = new BroadcastChannel('lbg-audio');
@@ -259,6 +264,24 @@ class SoundEngine {
     set(this.musicBus, musicOn ? this.settings.musicVolume ** 2 : 0);
   }
 
+  private static readonly UNLOCK_EVENTS = ['pointerdown', 'touchend', 'keydown', 'click'] as const;
+
+  private attachUnlockListeners(): void {
+    if (typeof window === 'undefined' || this.unlockHandler) return;
+    this.unlockHandler = () => this.unlock();
+    for (const ev of SoundEngine.UNLOCK_EVENTS) {
+      window.addEventListener(ev, this.unlockHandler, { capture: true, passive: true });
+    }
+  }
+
+  private detachUnlockListeners(): void {
+    if (typeof window === 'undefined' || !this.unlockHandler) return;
+    for (const ev of SoundEngine.UNLOCK_EVENTS) {
+      window.removeEventListener(ev, this.unlockHandler, { capture: true });
+    }
+    this.unlockHandler = null;
+  }
+
   /** 첫 사용자 입력 때 호출된다. 직접 불러도 된다. */
   unlock(): void {
     if (this.unlocked && this.ctx?.state === 'running') return;
@@ -266,10 +289,14 @@ class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx) return;
     void ctx.resume().then(() => {
+      // 잠금이 풀리면 입력마다 부를 필요가 없다 (자동재생이 다시 막히면 그때 다시 단다)
+      if (ctx.state === 'running') this.detachUnlockListeners();
       void this.preloadSfx();
+      this.announce();
       this.syncMusic();
       this.emit();
     });
+    this.announce();
     this.emit();
   }
 
@@ -277,6 +304,7 @@ class SoundEngine {
   setMuted(muted: boolean): void {
     this.settings = { ...this.settings, muted };
     this.saveSettings();
+    this.announce();
     this.applyGains();
     this.syncMusic();
     this.emit();
@@ -303,6 +331,7 @@ class SoundEngine {
   setMusicOff(off: boolean): void {
     this.settings = { ...this.settings, musicOff: off };
     this.saveSettings();
+    this.announce();
     this.applyGains();
     this.syncMusic();
     this.emit();
@@ -314,25 +343,45 @@ class SoundEngine {
   }
 
   // ------------------------------------------------------------------ 효과음 샘플
-  preloadSfx(): Promise<void> {
-    if (this.loading) return this.loading;
-    const ctx = this.ensureContext();
+  /**
+   * 이 화면에서 자주 쓰는 효과음을 정한다. 잠금이 풀린 뒤 이 목록만 미리 받는다.
+   * 목록에 없는 소리는 처음 부를 때 받는다 (그 한 번은 합성음으로 대신한다).
+   */
+  preferSfx(cues: SfxCue[]): void {
+    this.preferred = cues;
+    if (this.unlocked) void this.preloadSfx();
+  }
+
+  private loadCue(cue: SfxCue): Promise<void> {
+    if (this.buffers.has(cue)) return Promise.resolve();
+    const existing = this.pending.get(cue);
+    if (existing) return existing;
+    const ctx = this.ctx;
     if (!ctx || typeof fetch === 'undefined') return Promise.resolve();
-    const base = assetBase();
-    this.loading = Promise.all(
-      SFX_CUES.map(async (cue) => {
-        try {
-          const res = await fetch(`${base}audio/sfx/${cue}.mp3`);
-          if (!res.ok) return;
-          const data = await res.arrayBuffer();
-          const buf = await ctx.decodeAudioData(data);
-          this.buffers.set(cue, buf);
-        } catch {
-          // 이 소리만 합성음으로 대신한다
-        }
-      }),
-    ).then(() => undefined);
-    return this.loading;
+    const job = (async () => {
+      try {
+        const res = await fetch(`${assetBase()}audio/sfx/${cue}.mp3`);
+        if (!res.ok) return;
+        const buf = await ctx.decodeAudioData(await res.arrayBuffer());
+        this.buffers.set(cue, buf);
+      } catch {
+        // 이 소리만 합성음으로 대신한다
+      } finally {
+        this.pending.delete(cue);
+      }
+    })();
+    this.pending.set(cue, job);
+    return job;
+  }
+
+  /** 우선 목록을 동시에 3개씩 받는다. */
+  preloadSfx(cues: SfxCue[] = this.preferred): Promise<void> {
+    if (!this.ensureContext()) return Promise.resolve();
+    const queue = cues.filter((c) => !this.buffers.has(c) && !this.pending.has(c));
+    const worker = async () => {
+      for (let cue = queue.shift(); cue; cue = queue.shift()) await this.loadCue(cue);
+    };
+    return Promise.all(Array.from({ length: PRELOAD_CONCURRENCY }, worker)).then(() => undefined);
   }
 
   /**
@@ -350,7 +399,7 @@ class SoundEngine {
 
     const buf = this.buffers.get(cue);
     if (!buf) {
-      if (!this.loading) void this.preloadSfx();
+      void this.loadCue(cue);
       fallback?.();
       return;
     }
@@ -406,8 +455,18 @@ class SoundEngine {
     }
   }
 
+  /**
+   * 실제로 음악을 낼 수 있는 창만 우선순위를 알린다.
+   * 잠긴(아직 아무도 안 누른) 창이나 음소거·음악 끔 창은 0을 알려 다른 창이 계속 틀게 한다.
+   */
+  private effectivePriority(): number {
+    const canPlay = this.unlocked && !this.settings.muted && !this.settings.musicOff && this.wantedTrack !== null;
+    return canPlay ? this.priority : 0;
+  }
+
   private announce(): void {
-    this.channel?.postMessage({ type: 'hb', id: this.tabId, priority: this.priority });
+    this.channel?.postMessage({ type: 'hb', id: this.tabId, priority: this.effectivePriority() });
+    this.recomputeAllowed();
   }
 
   private onPeer(msg: unknown): void {
@@ -421,13 +480,14 @@ class SoundEngine {
 
   private recomputeAllowed(): void {
     const now = Date.now();
+    const mine = this.effectivePriority();
     let allowed = true;
     for (const [id, p] of this.peers) {
       if (now - p.at > 4500) {
         this.peers.delete(id);
         continue;
       }
-      if (p.priority > this.priority || (p.priority === this.priority && p.priority > 0 && id > this.tabId)) {
+      if (p.priority > mine || (p.priority === mine && p.priority > 0 && id > this.tabId)) {
         allowed = false;
       }
     }
@@ -476,13 +536,21 @@ class SoundEngine {
     node.connect(gain);
     gain.connect(this.musicBus);
     this.voice = { track: want, el, node, gain };
-    void el.play().catch(() => {
-      // 자동재생이 막히면 다음 입력 때 다시 시도한다
-      if (this.voice?.el === el) {
-        this.voice = null;
+    void el.play().catch((err: unknown) => {
+      if (this.voice?.el !== el) return;
+      // 실패한 곡은 바로 풀어 준다 (노드가 musicBus에 남지 않게)
+      node.disconnect();
+      gain.disconnect();
+      el.removeAttribute('src');
+      el.load();
+      this.voice = null;
+      // 자동재생 거부일 때만 잠금으로 되돌린다. 404·네트워크 오류는 효과음까지 막지 않는다.
+      if ((err as { name?: string } | null)?.name === 'NotAllowedError') {
         this.unlocked = false;
-        this.emit();
+        this.attachUnlockListeners();
+        this.announce();
       }
+      this.emit();
     });
     this.emit();
   }

@@ -66,7 +66,6 @@ CC0는 저작자 표시 의무가 없다. 그래도 출처 확인과 감사를 �
 | `lightning.mp3` | `sounds/cinematic-hits/cinematic-thunder-big.wav` | 번개 퀴즈 |
 | `confetti.mp3` | `sounds/celebration/celebration-confetti.wav` | 결과 발표 |
 | `applause.mp3` | `sounds/celebration/celebration-applause-small.wav` | 결과 발표 |
-| `count-up.mp3` | `sounds/data/data-countup-medium.wav` | (예비) |
 
 ## 합성음
 

@@ -56,7 +56,6 @@ SFX = {
     "lightning": ("cinematic-hits", "cinematic-thunder-big"),
     "confetti": ("celebration", "celebration-confetti"),
     "applause": ("celebration", "celebration-applause-small"),
-    "count-up": ("data", "data-countup-medium"),
 }
 
 # 게임 안 이름 -> (FMA 파일 이름, 최대 길이 초 또는 None)
