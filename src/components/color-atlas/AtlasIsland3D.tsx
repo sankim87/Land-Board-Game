@@ -15,8 +15,10 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { buildTree3D } from '../board/board3dModels.js';
 import type { AtlasBoardProps } from './AtlasBoard.js';
 import { atlasAsset, emblemAsset, hqAsset, terrainAsset } from './atlasAssets.js';
+import { computeBiomes, HEX_DIRS, riverPiece, type Biome } from './atlasBiomes.js';
 import { TargetIcon } from '../icons/GameIcons.js';
 import {
+  biomeTopTexture,
   grassTexture,
   rockTexture,
   sandTexture,
@@ -50,6 +52,9 @@ const TERRAIN_HEIGHT: Record<string, number> = {
   CAPITAL: 0.78,
 };
 const BASE_HEIGHT = 0.5;
+/** 초원 칸 풍경별 높이: 산지는 한 층 높게 솟는다 */
+const BIOME_HEIGHT: Record<Biome, number> = { PLAINS: 0.28, FOREST: 0.32, HIGHLAND: 0.5 };
+const BIOME_LIP: Record<Biome, string> = { PLAINS: '#6FAE4A', FOREST: '#4E8A3C', HIGHLAND: '#9C9A62' };
 
 const TERRAIN_TOP: Record<string, string> = {
   MEADOW: '#9BD46A',
@@ -640,8 +645,8 @@ function buildIsland(R: number, lakeKeys: Set<string> = new Set()): IslandBuild 
     if (c.d !== RIM || isFall(c)) continue;
     const n = hash01(c.q, c.r, 2);
     const top = 0.12 + hash01(c.q, c.r) * 0.14;
-    if (n < 0.42) {
-      const tree = buildTree3D(0.56 + hash01(c.q, c.r, 3) * 0.28, Math.floor(n * 10) % 3);
+    if (n < 0.3) {
+      const tree = buildTree3D(0.34 + hash01(c.q, c.r, 3) * 0.16, Math.floor(n * 10) % 3);
       tree.position.set(c.x + (hash01(c.q, c.r, 4) - 0.5) * 0.58, top, c.z + (hash01(c.q, c.r, 5) - 0.5) * 0.58);
       tree.traverse((o) => {
         if ((o as THREE.Mesh).isMesh) o.castShadow = true;
@@ -1377,13 +1382,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     const domeGeo = new THREE.SphereGeometry(TILE_R * 0.84, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52);
     const trapRingGeo = hexRingGeometry(TILE_R * 0.86, TILE_R * 0.56);
     const haloGeo = new THREE.TorusGeometry(TILE_R * 0.72, 0.032, 8, 36);
-    const chestBodyGeo = new THREE.BoxGeometry(0.34, 0.2, 0.24);
-    const chestLidGeo = new THREE.CylinderGeometry(0.12, 0.12, 0.34, 12, 1, false, 0, Math.PI);
-    const chestBandGeo = new THREE.BoxGeometry(0.36, 0.05, 0.26);
     layer.userData.geos = [
-      chestBodyGeo,
-      chestLidGeo,
-      chestBandGeo,
       prismGeo,
       bevelCollarGeo,
       ringSel,
@@ -1413,6 +1412,32 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     const stoneMat = getMat('decor-stone', () => new THREE.MeshStandardMaterial({ color: '#E8D5B0', roughness: 0.72 }));
     const mossMat = getMat('decor-moss', () => new THREE.MeshStandardMaterial({ color: '#7E8799', roughness: 0.86, flatShading: true }));
     const bushMat = getMat('decor-bush', () => new THREE.MeshStandardMaterial({ color: '#5DA644', roughness: 0.85, flatShading: true }));
+    // 풍경 소품 (작은 숲·언덕·풀꽃·강)
+    const biomes = computeBiomes(tiles, lakeKey ? lakeKey.split('|') : []);
+    const treeTrunkGeo = new THREE.CylinderGeometry(0.022, 0.03, 0.1, 6);
+    const pineGeo = new THREE.ConeGeometry(0.1, 0.18, 7);
+    const crownGeo = new THREE.DodecahedronGeometry(0.1, 0);
+    const hillGeo = new THREE.ConeGeometry(0.3, 0.26, 7, 1);
+    hillGeo.translate(0, 0.13, 0);
+    const hillCapGeo = new THREE.ConeGeometry(0.135, 0.1, 7, 1);
+    hillCapGeo.translate(0, 0.04, 0);
+    const flowerSmallGeo = new THREE.OctahedronGeometry(0.035, 0);
+    // 강 조각: 1024px 그림 안 육각형 외접 반지름 500px → 칸 반지름에 맞춘 판 크기
+    const riverPlaneGeo = new THREE.PlaneGeometry((1024 / 500) * TILE_R, (1024 / 500) * TILE_R);
+    riverPlaneGeo.rotateX(-Math.PI / 2);
+    const fallStripGeo = new THREE.PlaneGeometry(0.29, 1);
+    layer.userData.geos.push(treeTrunkGeo, pineGeo, crownGeo, hillGeo, hillCapGeo, flowerSmallGeo, riverPlaneGeo, fallStripGeo);
+    const treeTrunkMat = getMat('decor-tree-trunk', () => new THREE.MeshStandardMaterial({ color: '#7A5436', roughness: 0.9 }));
+    const pineMat = getMat('decor-pine', () => new THREE.MeshStandardMaterial({ color: '#2F7D4F', roughness: 0.82, flatShading: true }));
+    const leafMat = getMat('decor-leaf', () => new THREE.MeshStandardMaterial({ color: '#4C9A45', roughness: 0.82, flatShading: true }));
+    const leafLightMat = getMat('decor-leaf-light', () => new THREE.MeshStandardMaterial({ color: '#76B852', roughness: 0.82, flatShading: true }));
+    const hillMat = getMat('decor-hill', () => new THREE.MeshStandardMaterial({ color: '#7FA24A', roughness: 0.9, flatShading: true }));
+    const hillRockMat = getMat('decor-hill-rock', () => new THREE.MeshStandardMaterial({ color: '#B59A6E', roughness: 0.9, flatShading: true }));
+    const flowerWhiteMat = getMat('decor-flower-w', () => new THREE.MeshStandardMaterial({ color: '#FFFBEB', roughness: 0.6 }));
+    const flowerYellowMat = getMat('decor-flower-y', () => new THREE.MeshStandardMaterial({ color: '#FCD34D', roughness: 0.6 }));
+    const riverFallMat = getMat('decor-river-fall', () =>
+      new THREE.MeshStandardMaterial({ color: '#BFE9FA', emissive: '#38BDF8', emissiveIntensity: 0.25, roughness: 0.2, transparent: true, opacity: 0.9, side: THREE.DoubleSide }),
+    );
     const trapRingMat = getMat('ring-trap', () => new THREE.MeshBasicMaterial({ color: '#312E81', transparent: true, opacity: 0.55, depthWrite: false }));
     const anchorRingMat = getMat('ring-anchor', () => new THREE.MeshBasicMaterial({ color: '#1E293B', transparent: true, opacity: 1, depthWrite: false }));
     const legalRingMat = getMat('ring-legal', () => new THREE.MeshBasicMaterial({ color: '#FFFFFF', transparent: true, opacity: 0.8, depthWrite: false }));
@@ -1428,18 +1453,21 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     for (const t of tiles) {
       const { x, z } = axialToWorld(t.q, t.r);
       const owner = t.owner ? teamById.get(t.owner) : undefined;
-      const height = t.base ? BASE_HEIGHT : TERRAIN_HEIGHT[t.terrain] ?? 0.3;
+      const bio = biomes.get(t.key);
+      const height = t.base ? BASE_HEIGHT : bio ? BIOME_HEIGHT[bio.biome] : TERRAIN_HEIGHT[t.terrain] ?? 0.3;
       const bottom = -0.25;
       const g = new THREE.Group();
       const isSelected = activeSel === t.key;
       g.position.set(x, isSelected ? 0.12 : 0, z);
 
       // 윗면·옆면 재질 캐싱 (팀/지형별 한 번만 생성)
-      const topKey = owner ? `team-${owner.id}-${owner.main}` : `terrain-${t.terrain}`;
+      const topKey = owner ? `team-${owner.id}-${owner.main}` : bio ? `biome-${bio.biome}` : `terrain-${t.terrain}`;
       const top = owner
         ? genSurf(topKey, () => paintedTopTexture(owner.main, owner.border, PATTERN_BY_TEAM[owner.id]))
-        : genSurf(topKey, () => terrainTopTexture(t.terrain, TERRAIN_TOP[t.terrain] ?? '#A7DB7A'));
-      const lipColor = owner ? owner.main : t.terrain === 'MEADOW' ? '#6FAE4A' : t.terrain === 'CRYSTAL' ? '#9DB8E8' : '#B49A74';
+        : bio
+          ? genSurf(topKey, () => biomeTopTexture(bio.biome))
+          : genSurf(topKey, () => terrainTopTexture(t.terrain, TERRAIN_TOP[t.terrain] ?? '#A7DB7A'));
+      const lipColor = owner ? owner.main : bio ? BIOME_LIP[bio.biome] : t.terrain === 'MEADOW' ? '#6FAE4A' : t.terrain === 'CRYSTAL' ? '#9DB8E8' : '#B49A74';
       const sideKey = `side-${lipColor}-${owner ? 1 : 0}`;
       const side = genSurf(sideKey, () => tileSideTexture(lipColor, Boolean(owner)));
 
@@ -1464,7 +1492,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       R.pickables.push(body);
 
       // 입체 보드피스 느낌을 살리는 상단 베벨 칼라 (테두리 림)
-      const collarColor = owner ? owner.border : t.terrain === 'CAPITAL' ? '#D97706' : t.terrain === 'CRYSTAL' ? '#60A5FA' : '#7C9B5A';
+      const collarColor = owner ? owner.border : t.terrain === 'CAPITAL' ? '#D97706' : t.terrain === 'CRYSTAL' ? '#60A5FA' : bio?.biome === 'HIGHLAND' ? '#A89A6A' : bio?.biome === 'FOREST' ? '#4F7F3A' : '#7C9B5A';
       const collarMat = getMat(`mat-collar-${collarColor}-${t.terrain === 'CAPITAL' ? 1 : 0}`, () =>
         new THREE.MeshStandardMaterial({ color: collarColor, roughness: 0.55, metalness: t.terrain === 'CAPITAL' ? 0.35 : 0.08 }),
       );
@@ -1542,14 +1570,136 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
           ob.castShadow = true;
           g.add(ob);
         }
-      } else if (t.terrain === 'MEADOW' && !owner && !t.base) {
-        for (let bi = 0; bi < 2; bi++) {
-          const ang = hash01(t.q + bi, t.r, 51) * Math.PI * 2;
-          const dist = 0.5 + hash01(t.q, t.r + bi, 52) * 0.16;
-          const b = new THREE.Mesh(bushGeo, bushMat);
-          b.scale.setScalar(0.75 + hash01(t.q, t.r, 53 + bi) * 0.45);
-          b.position.set(Math.cos(ang) * dist, height + 0.08, Math.sin(ang) * dist);
-          g.add(b);
+      } else if (bio) {
+        // 풍경 소품: 작게, 칸 가장자리 쪽에 모아 가운데(표식·배지 자리)를 비운다.
+        // 팀이 칠한 칸에도 숲·언덕은 남긴다 (땅 모양은 그대로, 색만 바뀐다).
+        const side = bio.jitter * Math.PI * 2;
+        if (bio.river.length) {
+          // 강 칸은 물길이 잘 보이게 소품을 두지 않는다
+        } else if (bio.biome === 'FOREST') {
+          const n = owner ? 3 : 5;
+          for (let k = 0; k < n; k++) {
+            const ang = side + (k - (n - 1) / 2) * 0.62;
+            const dist = 0.5 + hash01(t.q + k, t.r, 61) * 0.2;
+            const s2 = 1.25 + hash01(t.q, t.r + k, 62) * 0.6;
+            const pine = (k + Math.floor(bio.jitter * 10)) % 2 === 0;
+            const tr = new THREE.Group();
+            const trunk = new THREE.Mesh(treeTrunkGeo, treeTrunkMat);
+            trunk.position.y = 0.05;
+            tr.add(trunk);
+            if (pine) {
+              const c1 = new THREE.Mesh(pineGeo, pineMat);
+              c1.position.y = 0.17;
+              const c2 = new THREE.Mesh(pineGeo, pineMat);
+              c2.scale.setScalar(0.72);
+              c2.position.y = 0.26;
+              tr.add(c1, c2);
+            } else {
+              const crown = new THREE.Mesh(crownGeo, k % 3 === 0 ? leafLightMat : leafMat);
+              crown.position.y = 0.19;
+              tr.add(crown);
+            }
+            tr.scale.setScalar(s2);
+            tr.position.set(Math.cos(ang) * dist, height, Math.sin(ang) * dist);
+            tr.rotation.y = hash01(t.q, t.r, 63 + k) * Math.PI;
+            tr.traverse((o) => {
+              if ((o as THREE.Mesh).isMesh) o.castShadow = true;
+            });
+            g.add(tr);
+          }
+        } else if (bio.biome === 'HIGHLAND') {
+          const n = owner ? 1 : 2;
+          for (let k = 0; k < n; k++) {
+            const ang = side + k * 0.95;
+            const dist = 0.36 + k * 0.16;
+            const hill = new THREE.Mesh(hillGeo, owner ? hillRockMat : hillMat);
+            const hs = k === 0 ? 1.35 : 0.95;
+            hill.scale.set(hs, hs * (0.9 + bio.jitter * 0.3), hs);
+            hill.position.set(Math.cos(ang) * dist, height, Math.sin(ang) * dist);
+            hill.rotation.y = bio.jitter * 3;
+            hill.castShadow = true;
+            hill.receiveShadow = true;
+            g.add(hill);
+            const cap = new THREE.Mesh(hillCapGeo, hillRockMat);
+            cap.scale.copy(hill.scale);
+            cap.position.copy(hill.position);
+            cap.position.y += 0.17 * hill.scale.y;
+            cap.rotation.y = hill.rotation.y;
+            g.add(cap);
+          }
+          if (!owner) {
+            const rk = new THREE.Mesh(bushGeo, hillRockMat);
+            rk.scale.set(0.8, 0.55, 0.7);
+            rk.position.set(Math.cos(side + 2.6) * 0.58, height + 0.03, Math.sin(side + 2.6) * 0.58);
+            g.add(rk);
+          }
+        } else if (!owner) {
+          // 평지: 작은 풀꽃 몇 송이만
+          for (let k = 0; k < 4; k++) {
+            const ang = side + k * 1.4;
+            const dist = 0.38 + hash01(t.q + k, t.r, 71) * 0.3;
+            const fl = new THREE.Mesh(flowerSmallGeo, k % 2 ? flowerWhiteMat : flowerYellowMat);
+            fl.position.set(Math.cos(ang) * dist, height + 0.03, Math.sin(ang) * dist);
+            g.add(fl);
+          }
+          // 평지 10칸 중 약 3칸에만 예전 나무 그림을 작게 칸 구석에 세운다 (2D와 같은 칸)
+          if (bio.jitter < 0.3 && !bio.river.length) {
+            const url = atlasAsset('terrain-meadow');
+            const tMat = getMat(`sp-${url}`, () => new THREE.SpriteMaterial({ map: tex(url), transparent: true, alphaTest: 0.08 }));
+            const ts = new THREE.Sprite(tMat);
+            ts.scale.set(0.82, 0.82, 1);
+            ts.center.set(0.5, 0.16);
+            ts.position.set(Math.cos(side) * 0.42, height, Math.sin(side) * 0.42);
+            ts.renderOrder = 3;
+            g.add(ts);
+          } else if (bio.jitter < 0.5) {
+            const b = new THREE.Mesh(bushGeo, bushMat);
+            b.scale.setScalar(0.6);
+            b.position.set(Math.cos(side + 3) * 0.6, height + 0.05, Math.sin(side + 3) * 0.6);
+            g.add(b);
+          }
+        }
+        // 강: 칸 위에 물길 띠, 낮은 칸·물로 넘어가는 변에는 작은 폭포
+        if (bio.river.length) {
+          // 미리 만든 강 조각 그림을 칸 윗면에 눕혀 60도 단위로 돌린다 (2D와 같은 그림)
+          const piece = riverPiece(bio);
+          if (piece) {
+            const url = atlasAsset(`river-${piece.kind}` as const);
+            const rMat = getMat(`river-piece-${url}`, () =>
+              new THREE.MeshStandardMaterial({
+                map: tex(url),
+                transparent: true,
+                alphaTest: 0.04,
+                roughness: 0.35,
+                depthWrite: false,
+                polygonOffset: true,
+                polygonOffsetFactor: -2,
+                polygonOffsetUnits: -2,
+              }),
+            );
+            const rv = new THREE.Mesh(riverPlaneGeo, rMat);
+            rv.rotation.y = (piece.rot * Math.PI) / 3;
+            rv.position.y = height + 0.006;
+            rv.renderOrder = 1;
+            rv.receiveShadow = true;
+            g.add(rv);
+          }
+          for (const d of bio.river) {
+            const [dq, dr] = HEX_DIRS[d];
+            const nKey = `${t.q + dq},${t.r + dr}`;
+            const nInfo = biomes.get(nKey);
+            const lower = d === bio.mouth ? WATER_Y : nInfo ? BIOME_HEIGHT[nInfo.biome] : height;
+            if (lower >= height - 0.01) continue;
+            const ex = SQ3 * (dq + dr / 2) * 0.5;
+            const ez = 1.5 * dr * 0.5;
+            const drop = height - lower;
+            const fall = new THREE.Mesh(fallStripGeo, riverFallMat);
+            fall.scale.set(1, drop, 1);
+            fall.position.set(ex * (d === bio.mouth ? 1.03 : 1.0), lower + drop / 2, ez * (d === bio.mouth ? 1.03 : 1.0));
+            fall.lookAt(fall.position.x + ex, fall.position.y, fall.position.z + ez);
+            fall.renderOrder = 1;
+            g.add(fall);
+          }
         }
       }
 
@@ -1577,21 +1727,14 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       // 보물 상자 (랜덤 배치 아이템): 금속 띠 두른 나무 상자 + 위에 떠 있는 물음표
       if (t.treasure) {
         const chest = new THREE.Group();
-        const chestWood = getMat('decor-chest-wood', () => new THREE.MeshStandardMaterial({ color: '#B45309', roughness: 0.7 }));
-        const chestGold = getMat('decor-chest-gold', () => new THREE.MeshStandardMaterial({ color: '#FBBF24', emissive: '#F59E0B', emissiveIntensity: 0.35, roughness: 0.3, metalness: 0.6 }));
-        const body = new THREE.Mesh(chestBodyGeo, chestWood);
-        body.position.y = 0.1;
-        body.castShadow = true;
-        chest.add(body);
-        const lid = new THREE.Mesh(chestLidGeo, chestWood);
-        lid.rotation.z = Math.PI / 2;
-        lid.rotation.y = Math.PI / 2;
-        lid.position.y = 0.2;
-        lid.castShadow = true;
-        chest.add(lid);
-        const band = new THREE.Mesh(chestBandGeo, chestGold);
-        band.position.y = 0.19;
-        chest.add(band);
+        // 나노바나나 보물 상자 그림 (2026-12-10 교체: 예전 상자 도형은 어설프다는 의견)
+        const chestUrl = atlasAsset('item-treasure');
+        const chestMat = getMat(`sp-${chestUrl}`, () => new THREE.SpriteMaterial({ map: tex(chestUrl), transparent: true, alphaTest: 0.08 }));
+        const chestSp = new THREE.Sprite(chestMat);
+        chestSp.scale.set(1.05, 1.05, 1);
+        chestSp.center.set(0.5, 0.16);
+        chestSp.renderOrder = 5;
+        chest.add(chestSp);
         let qTex = R.textures.get('treasure-q');
         if (!qTex) {
           const cv = document.createElement('canvas');
@@ -1599,15 +1742,15 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
           cv.height = 128;
           const cx = cv.getContext('2d');
           if (cx) {
-            cx.fillStyle = '#F59E0B';
-            cx.beginPath();
-            cx.arc(64, 64, 56, 0, Math.PI * 2);
-            cx.fill();
-            cx.lineWidth = 8;
-            cx.strokeStyle = '#78350F';
-            cx.stroke();
             cx.fillStyle = '#FFFBEB';
-            cx.font = '900 84px system-ui, sans-serif';
+            cx.beginPath();
+            cx.arc(64, 64, 54, 0, Math.PI * 2);
+            cx.fill();
+            cx.lineWidth = 10;
+            cx.strokeStyle = '#B45309';
+            cx.stroke();
+            cx.fillStyle = '#B45309';
+            cx.font = '900 80px system-ui, sans-serif';
             cx.textAlign = 'center';
             cx.textBaseline = 'middle';
             cx.fillText('?', 64, 70);
@@ -1616,14 +1759,13 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
           qTex.colorSpace = THREE.SRGBColorSpace;
           R.textures.set('treasure-q', qTex);
         }
-        const qMat = getMat('sp-treasure-q', () => new THREE.SpriteMaterial({ map: R.textures.get('treasure-q')!, transparent: true, depthTest: false }));
+        const qMat = getMat('sp-treasure-q2', () => new THREE.SpriteMaterial({ map: R.textures.get('treasure-q')!, transparent: true, depthTest: false }));
         const q = new THREE.Sprite(qMat);
-        q.scale.set(0.3, 0.3, 1);
-        q.position.y = 0.52;
+        q.scale.set(0.2, 0.2, 1);
+        q.position.set(0.34, 0.82, 0);
         q.renderOrder = 6;
         chest.add(q);
-        chest.scale.setScalar(1.35);
-        chest.position.set(0.38, height, -0.22);
+        chest.position.set(0.34, height, -0.18);
         g.add(chest);
         R.animatedDecor.push({ obj: chest, kind: 'chest', baseY: height, phase: t.q * 0.7 + t.r });
       }
@@ -1660,7 +1802,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       g.add(selGroup);
 
       // 지형 모형 / 본부 스프라이트 (URL별 SpriteMaterial 캐싱)
-      const img = t.base && t.owner ? hqAsset(t.owner) : terrainAsset(t.terrain);
+      const img = t.base && t.owner ? hqAsset(t.owner) : bio ? null : terrainAsset(t.terrain);
       if (img) {
         const spMat = getMat(`sp-${img}`, () => new THREE.SpriteMaterial({ map: tex(img), transparent: true, alphaTest: 0.08 }));
         const sp = new THREE.Sprite(spMat);

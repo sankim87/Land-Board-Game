@@ -67,6 +67,30 @@ ASSETS = {
     "action-ink-trap": ("icon", True, "A black ink splat with a small spring trap inside, purple accent."),
     "ui-paint": ("icon", False, "A single paint drop, rainbow gradient, flat glossy icon."),
     "ui-trophy": ("icon", False, "A gold trophy cup with a small hexagon map engraving."),
+    "item-treasure": ("terrain", False,
+        "A small closed pirate treasure chest, three-quarter view from slightly above: rounded barrel lid, warm honey wood planks #B7712F, "
+        "polished gold corner brackets and bands #F5B82E, a chunky gold lock plate on the front, a few gold coins and one tiny gem peeking "
+        "out under the lid, faint warm sparkle. Compact chunky proportions, same paper-craft miniature style as the castle keeps."),
+    "biome-forest": ("terrain", False,
+        "A tight little grove of four small paper-craft trees on a tiny mossy ground patch: two rounded deciduous trees in fresh green #5FA845 "
+        "and two slim layered pines in deep green #2F7D4F, different heights, low and compact, seen from slightly above. Keep it small and calm."),
+    "biome-hills": ("terrain", False,
+        "Two soft rolling highland hills made of layered paper, grassy olive green #9DBA62 slopes fading to warm tan rock #C9A97A on the tops, "
+        "one small grey boulder and one tiny pine at the foot. Low silhouette, wider than tall, seen from slightly above."),
+    "biome-plains": ("terrain", False,
+        "A very small low patch of meadow: a few grass tufts in light green #9BD46A with three tiny white and yellow wildflowers. "
+        "Extremely low and flat, wider than tall, minimal detail."),
+    "river-water": ("ocean", False,
+        "Seamless tileable top-down texture of calm river water made of layered paper: mid blue #4FB3E3 with soft lighter #8FD3F2 "
+        "ripple strokes flowing left to right, very subtle paper grain, flat even lighting, opaque background, no objects."),
+    "river-reeds": ("icon", False,
+        "A small clump of five paper-craft reeds and cattails seen from directly above at a slight angle, green #5FA845 blades "
+        "with two brown cattail heads, compact, soft shadow."),
+    "river-pebbles": ("icon", False,
+        "A small cluster of four smooth rounded river pebbles seen from directly above, warm grey and sand colors #BFB3A0 #9C9384, "
+        "paper-craft, soft shadow."),
+    "river-lily": ("icon", False,
+        "Two small round green lily pads #6DB552 with one tiny pink lotus flower, seen from directly above, paper-craft."),
     "board-ocean": ("ocean", False, "Seamless tileable top-down calm sea pattern, sky blue #38BDF8 to #0EA5E9, subtle paper-cut wave lines, opaque background."),
 }
 for team, (color, symbol) in TEAMS.items():

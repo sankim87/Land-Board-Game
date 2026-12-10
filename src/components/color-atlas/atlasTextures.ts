@@ -355,3 +355,49 @@ export function tileSideTexture(topHex: string, paint: boolean): SurfaceTex {
   });
   return finish(color.c, bump.c, 3);
 }
+
+/**
+ * 초원 칸 풍경별 윗면 (2026-12-10, San 요청 "평지·산지·강 등 자연스러운 구역").
+ * 1. PLAINS   밝은 연두 풀밭, 잔잔한 풀결
+ * 2. FOREST   짙은 이끼색 숲 바닥, 낙엽 얼룩
+ * 3. HIGHLAND 마른 풀 + 바위가 드러난 등고선 무늬
+ */
+export function biomeTopTexture(biome: 'PLAINS' | 'FOREST' | 'HIGHLAND'): SurfaceTex {
+  const size = 256;
+  const pal =
+    biome === 'FOREST'
+      ? { dark: hexToRgb('#3F7F3A'), base: hexToRgb('#5E9A45'), light: hexToRgb('#7DB357') }
+      : biome === 'HIGHLAND'
+        ? { dark: hexToRgb('#8C9A5A'), base: hexToRgb('#AEB774'), light: hexToRgb('#D6C79B') }
+        : { dark: hexToRgb('#78BC55'), base: hexToRgb('#98D26A'), light: hexToRgb('#BDE48C') };
+  const salt = biome === 'FOREST' ? 61 : biome === 'HIGHLAND' ? 71 : 81;
+  const { color, bump } = paintPixels(size, size, (x, y) => {
+    const n = fbm(x, y, salt, 64);
+    const blade = valueNoise(x * 3, y * 0.6, 6, salt + 5);
+    let c = n < 0.45 ? mix(pal.dark, pal.base, n / 0.45) : mix(pal.base, pal.light, (n - 0.45) / 0.55);
+    let ht = 90 + n * 90 + blade * 60;
+    if (biome === 'HIGHLAND') {
+      // 등고선: 잡음 높이를 띠로 끊어 계단 느낌을 낸다
+      const band = (n * 7) % 1;
+      if (band < 0.08) c = shade(c, 0.86);
+      ht = Math.floor(n * 7) * 30 + 40;
+    }
+    c = shade(c, 0.92 + blade * 0.14);
+    return [...c, clamp255(ht)];
+  });
+  const dots = biome === 'PLAINS' ? 18 : biome === 'FOREST' ? 30 : 14;
+  for (let i = 0; i < dots; i++) {
+    const x = hash01(i, 1, salt + 7) * size;
+    const y = hash01(i, 2, salt + 7) * size;
+    color.g.fillStyle =
+      biome === 'PLAINS'
+        ? i % 3 === 0 ? 'rgba(255,250,230,.85)' : 'rgba(255,214,102,.8)'
+        : biome === 'FOREST'
+          ? i % 2 ? 'rgba(40,90,40,.45)' : 'rgba(160,110,50,.35)'
+          : 'rgba(150,140,120,.65)';
+    color.g.beginPath();
+    color.g.arc(x, y, biome === 'HIGHLAND' ? 4 : 2.4, 0, Math.PI * 2);
+    color.g.fill();
+  }
+  return finish(color.c, bump.c);
+}

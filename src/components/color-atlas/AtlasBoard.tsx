@@ -10,6 +10,7 @@ import { BoardToolDrawer } from '../shell/BoardToolDrawer.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PublicTile } from '../../../games/color-atlas/engine/atlasGame.js';
 import { atlasAsset, emblemAsset, hqAsset, terrainAsset, svgFallback } from './atlasAssets.js';
+import { computeBiomes, riverPiece, type Biome, type BiomeInfo } from './atlasBiomes.js';
 
 export interface BoardTeam {
   id: string;
@@ -96,18 +97,73 @@ export function lakeCells(tiles: Array<{ key: string; q: number; r: number }>) {
   return out;
 }
 
-/** 보물 상자 표식: 금색 상자 + 물음표 (열기 전까지 내용은 비밀) */
+/** 보물 상자 표식: 나노바나나 보물 상자 그림 + 작은 물음표 배지 (열기 전까지 내용은 비밀) */
 const TreasureMark: React.FC = () => (
-  <g className="atlas-treasure" transform={`translate(${SIZE * 0.36} ${SIZE * 0.08})`} style={{ pointerEvents: 'none' }} aria-label="보물 상자">
-    <ellipse cx={0} cy={15} rx={17} ry={5} fill="#0F172A" opacity=".22" />
+  <g className="atlas-treasure" transform={`translate(${SIZE * 0.4} ${SIZE * 0.12})`} style={{ pointerEvents: 'none' }} aria-label="보물 상자">
+    <ellipse cx={0} cy={8} rx={17} ry={4.5} fill="#0F172A" opacity=".22" />
     <g className="atlas-treasure-bob">
-    <rect x={-16} y={-9} width={32} height={23} rx={5} fill="#B45309" stroke="#78350F" strokeWidth={2} />
-    <path d="M-16 -2 C-16 -16 16 -16 16 -2 Z" fill="#F59E0B" stroke="#78350F" strokeWidth={2} />
-    <rect x={-16} y={-3} width={32} height={4} fill="#FCD34D" />
-    <text x={0} y={12} textAnchor="middle" fontSize={15} fontWeight={900} fill="#FFFBEB">?</text>
+      <image onError={svgFallback} href={atlasAsset('item-treasure')} x={-30} y={-41} width={60} height={60} />
+      <g transform="translate(19 -28)">
+        <circle r={8} fill="#FFFBEB" stroke="#B45309" strokeWidth={2} />
+        <text y={4} textAnchor="middle" fontSize={11} fontWeight={900} fill="#B45309">?</text>
+      </g>
     </g>
   </g>
 );
+
+/** 풍경별 중립 칸 바탕색 (팀 색이 잘 보이도록 옅은 색만 쓴다) */
+const BIOME_FILL: Record<Biome, string> = {
+  PLAINS: '#E6F1D2',
+  FOREST: '#D3E6BE',
+  HIGHLAND: '#EDE4CB',
+};
+const BIOME_STROKE: Record<Biome, string> = {
+  PLAINS: '#C5D8AA',
+  FOREST: '#B2CC97',
+  HIGHLAND: '#D3C39D',
+};
+
+/** 방향 번호 → 화면 각도(도). atlasBiomes HEX_DIRS 순서. */
+const DIR_DEG = [0, -60, -120, 180, 120, 60];
+/** 강 조각 그림은 1024px 안에 외접 반지름 500px 육각형이다 → 칸 크기에 맞춘 폭 */
+const RIVER_IMG = (1024 / 500) * SIZE;
+
+/** 미리 만든 강 조각을 골라 돌려 놓는다. 물로 빠지는 변에는 짧은 물길을 덧댄다. */
+const RiverPiece: React.FC<{ info: BiomeInfo }> = ({ info }) => {
+  const piece = riverPiece(info);
+  if (!piece) return null;
+  const ap = (SIZE * SQ3) / 2;
+  return (
+    <g className="atlas-river" aria-hidden style={{ pointerEvents: 'none' }}>
+      {info.mouth >= 0 && (
+        <g transform={`rotate(${DIR_DEG[info.mouth]})`}>
+          <rect x={ap - 4} y={-10.2} width={16} height={20.4} fill="#D6C79E" />
+          <rect x={ap - 4} y={-7.5} width={16} height={15} fill="#57B6E4" />
+        </g>
+      )}
+      <image
+        href={atlasAsset(`river-${piece.kind}` as const)}
+        x={-RIVER_IMG / 2}
+        y={-RIVER_IMG / 2}
+        width={RIVER_IMG}
+        height={RIVER_IMG}
+        transform={`rotate(${-60 * piece.rot})`}
+      />
+    </g>
+  );
+};
+
+/** 풍경 소품 그림. 평지는 대부분 비워 두어 보드가 숨 쉴 공간을 남긴다. */
+function biomeStamp(info: BiomeInfo): { href: string; w: number; dx: number; dy: number } | null {
+  const side = info.jitter < 0.5 ? -1 : 1;
+  // 강 조각이 놓인 칸은 물길이 가려지지 않게 소품을 두지 않는다
+  if (info.river.length) return null;
+  if (info.biome === 'FOREST') return { href: atlasAsset('biome-forest'), w: SIZE * 1.36, dx: side * SIZE * 0.1, dy: -SIZE * 0.92 };
+  if (info.biome === 'HIGHLAND') return { href: atlasAsset('biome-hills'), w: SIZE * 1.4, dx: side * SIZE * 0.08, dy: -SIZE * 0.86 };
+  // 평지 10칸 중 약 3칸에만 예전 나무 그림을 작게, 칸 한쪽 구석에 둔다
+  if (info.jitter < 0.3 && !info.river.length) return { href: atlasAsset('terrain-meadow'), w: SIZE * 0.9, dx: side * SIZE * 0.34, dy: -SIZE * 0.78 };
+  return null;
+}
 
 const clampZoom = (z: number) => Math.min(4, Math.max(0.5, z));
 
@@ -272,6 +328,8 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
     () => (lakeKeys ? lakeKeys.map((key) => { const [q, r] = key.split(',').map(Number); return { key, q, r }; }) : lakeCells(tiles)),
     [tiles, lakeKeys],
   );
+  // 초원 칸 풍경(평지·숲·산지)과 강. 지도 모양이 같으면 결과도 같다.
+  const biomes = useMemo(() => computeBiomes(tiles, lakes.map((c) => c.key)), [tiles, lakes]);
   const markersByTile = useMemo(() => {
     const m = new Map<string, BoardMarker[]>();
     for (const mk of markers) {
@@ -321,6 +379,16 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
             <pattern id="pt-diamond" width="14" height="14" patternUnits="userSpaceOnUse">
               <path d="M7 1l6 6-6 6-6-6z" fill="#fff" opacity=".24" />
             </pattern>
+            <pattern id="pt-contour" width="40" height="22" patternUnits="userSpaceOnUse">
+              <path d="M0 16c10-9 20-9 30-2s14 4 10 0M-4 5c8-5 18-5 26 0" fill="none" stroke="#B9A57B" strokeOpacity=".45" strokeWidth="1.6" />
+            </pattern>
+            <pattern id="pt-grass" width="26" height="20" patternUnits="userSpaceOnUse">
+              <path d="M5 14l2-6 2 6M17 6l1.6-5 1.6 5" fill="none" stroke="#86B865" strokeOpacity=".45" strokeWidth="1.4" strokeLinecap="round" />
+            </pattern>
+            <pattern id="pt-moss" width="18" height="18" patternUnits="userSpaceOnUse">
+              <circle cx="4" cy="5" r="2.2" fill="#7FAF5E" opacity=".28" />
+              <circle cx="13" cy="13" r="1.6" fill="#5E9446" opacity=".25" />
+            </pattern>
             <filter id="atlas-soft" x="-20%" y="-20%" width="140%" height="140%">
               <feDropShadow dx="0" dy="3" stdDeviation="3" floodColor="#0f172a" floodOpacity=".25" />
             </filter>
@@ -348,13 +416,15 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
             {sorted.map((t) => {
               const { x, y } = toXY(t.q, t.r);
               const owner = t.owner ? teamById.get(t.owner) : null;
-              const base = owner?.main ?? (t.terrain === 'CRYSTAL' ? '#DBEAFE' : t.terrain === 'CAPITAL' ? '#E2E8F0' : '#E9F0DE');
+              const bio = biomes.get(t.key);
+              const base = owner?.main ?? (bio ? BIOME_FILL[bio.biome] : t.terrain === 'CRYSTAL' ? '#DBEAFE' : t.terrain === 'CAPITAL' ? '#E2E8F0' : '#E9F0DE');
               const side = owner?.border ?? '#B9C7A8';
               const isSel = selectedKey === t.key;
               const isHi = highlight.has(t.key);
               const anim = captured.has(t.key) ? 'is-captured' : flipped.has(t.key) ? 'is-flipped' : '';
               const pattern = owner ? PATTERN_BY_TEAM[owner.id] : null;
-              const img = t.base && t.owner ? hqAsset(t.owner) : terrainAsset(t.terrain);
+              const img = t.base && t.owner ? hqAsset(t.owner) : bio ? null : terrainAsset(t.terrain);
+              const stamp = bio ? biomeStamp(bio) : null;
               const tileMarkers = markersByTile.get(t.key) ?? [];
               return (
                 <g
@@ -374,8 +444,12 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
                 >
                   <g className="atlas-tile-body">
                     <polygon points={hex} transform={`translate(${sideDx} ${sideDy})`} fill={side} />
-                    <polygon points={hex} fill={base} stroke={owner ? owner.border : '#C9D6B8'} strokeWidth={owner ? 3 : 1.5} />
+                    <polygon points={hex} fill={base} stroke={owner ? owner.border : bio ? BIOME_STROKE[bio.biome] : '#C9D6B8'} strokeWidth={owner ? 3 : 1.5} />
+                    {!owner && bio?.biome === 'HIGHLAND' && <polygon points={hexInner} fill="url(#pt-contour)" />}
+                    {!owner && bio?.biome === 'FOREST' && <polygon points={hexInner} fill="url(#pt-moss)" />}
+                    {!owner && bio?.biome === 'PLAINS' && <polygon points={hexInner} fill="url(#pt-grass)" />}
                     {pattern && <polygon points={hexInner} fill={`url(#pt-${pattern})`} />}
+                    {bio && bio.river.length > 0 && <RiverPiece info={bio} />}
                     {t.terrain === 'CAPITAL' && <polygon points={hexPoints(SIZE - 12)} fill="#1E293B" opacity={owner ? 0.85 : 0.12} />}
                     {isHi && (
                       <>
@@ -400,6 +474,17 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
                         y={-SIZE * 0.98}
                         width={SIZE * 1.56}
                         height={SIZE * 1.56}
+                        style={{ pointerEvents: 'none' }}
+                      />
+                    )}
+                    {stamp && (
+                      <image onError={svgFallback}
+                        href={stamp.href}
+                        x={stamp.dx - stamp.w / 2}
+                        y={stamp.dy}
+                        width={stamp.w}
+                        height={stamp.w}
+                        opacity={owner ? 0.92 : 1}
                         style={{ pointerEvents: 'none' }}
                       />
                     )}

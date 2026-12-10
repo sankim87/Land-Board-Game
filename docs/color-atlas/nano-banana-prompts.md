@@ -82,3 +82,28 @@
 4. 이 9개는 `chroma_key.py --defringe-only`로 가장자리 3px의 색만 안쪽 색으로 바꿨습니다.
 5. 알파(모양)와 크기는 바꾸지 않았습니다.
 6. 명령: `python3 scripts/atlas/chroma_key.py 원본.png 결과.png --kind terrain --defringe-only`
+
+## 보드 풍경·보물 상자 (2026-12-10)
+
+San 요청: 나무가 너무 커서 보드가 어지럽다. 평지·산지·강 같은 자연스러운 구역으로 다듬는다. 보물 상자는 어설픈 도형 대신 그림 에셋으로 바꾼다.
+
+1. 새 에셋 4개를 Nano Banana 3로 만들었다. 프롬프트는 `scripts/atlas/generate_nb3.py`에 있다.
+   - `item-treasure` 보물 상자 (2D·3D 공통)
+   - `biome-forest` 작은 숲 (2D 숲 칸)
+   - `biome-hills` 낮은 언덕 (2D 산지 칸)
+   - `biome-plains` 풀꽃 (지금은 쓰지 않음, 예비)
+2. 초원 칸 풍경은 `src/components/color-atlas/atlasBiomes.ts`가 정한다. 게임 규칙·점수와는 상관없는 보기 전용 계산이다.
+   - 초원 칸의 22%는 산지, 나머지의 35%는 숲, 나머지는 평지다.
+   - 강은 산지에서 시작해 가장 가까운 호수·바다까지 초원 칸을 따라 흐른다. 초원이 18칸 이상이면 2줄기다.
+   - 같은 지도는 늘 같은 풍경이 나온다.
+3. 3D 섬은 그림 대신 작은 모형(나무·언덕·풀꽃·물길·작은 폭포)을 쓴다. 초원 칸의 큰 나무 그림(`terrain-meadow`)은 보드에서 뺐다.
+
+### 강 조각 (2026-12-10 2차)
+
+San 의견: 선으로 그린 강은 어설프다. 강 칸을 미리 만들어 두고 랜덤 지도에 맞춰 배치한다.
+
+1. 조각 4종: `river-spring`(샘), `river-straight`(직선), `river-bend`(완만한 굽이), `river-sharp`(급한 굽이).
+2. 만드는 법: `scripts/atlas/make_river_tiles.py`가 Nano Banana 3 재료(`scripts/atlas/river-src/` 물결·갈대·조약돌·연잎)로 조각을 합성한다.
+3. 물길은 변의 가운데에서 변과 수직으로, 같은 폭(150px/1024px)으로 드나든다. 그래서 어떻게 돌려 붙여도 이웃 칸과 이어진다.
+4. 판에서는 `riverPiece()`가 조각 종류와 60도 회전 수를 고른다. 2D·3D가 같은 그림을 쓴다.
+5. 강 칸에는 숲·언덕 소품을 두지 않는다. 예전 나무 그림(`terrain-meadow`)은 평지 10칸 중 약 3칸에 작게 둔다.
