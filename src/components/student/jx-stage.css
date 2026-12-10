@@ -1,0 +1,628 @@
+/* ==========================================================================
+   분기점 학생 폰 — "단계가 곧 화면" (이슈 #31 안 A)
+   1줄 머리띠 + 단계 바 + 지도(남는 높이 전부) + 아래 시트 1장. 지도 단계는 스크롤 없음.
+   ========================================================================== */
+
+.mobile-app.jx-app {
+  padding-bottom: 0;
+}
+.mobile-app.jx-app.is-stage {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ---------- 맨 위 한 줄 ---------- */
+.jx-top {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  height: 52px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 10px;
+  background: #1b2632;
+  color: #ffffff;
+}
+.jx-top-num {
+  min-width: 42px;
+  height: 34px;
+  padding: 0 6px;
+  border-radius: 10px;
+  border: 2px solid #ffffff;
+  background: var(--train, #2563eb);
+  color: var(--on-train, #ffffff);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 900;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+.jx-top-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.13);
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.jx-top-stat small {
+  font-size: 11px;
+  opacity: 0.72;
+}
+.jx-top-stat.is-dest {
+  color: #fde68a;
+  font-family: var(--font-mono);
+}
+.jx-top-name {
+  font-weight: 800;
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jx-top-gap {
+  flex: 1;
+}
+.jx-top-clock {
+  height: 34px;
+  padding: 0 9px;
+  border-radius: 9px;
+  background: #0b121a;
+  color: #fce49c;
+  display: inline-flex;
+  align-items: center;
+  font-size: 17px;
+  font-weight: 900;
+}
+.jx-top-clock.is-urgent {
+  background: #c52840;
+  color: #ffffff;
+  animation: jxClockPulse 1s ease-in-out infinite;
+}
+@keyframes jxClockPulse {
+  50% { transform: scale(1.07); }
+}
+.jx-top-menu {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: #ffffff;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+.jx-dot {
+  position: absolute;
+  top: 7px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 99px;
+  background: #a78bfa;
+  box-shadow: 0 0 0 2px #1b2632;
+}
+
+/* ---------- 단계 바(전광판과 같은 4칸) ---------- */
+.jx-phasebar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  background: #fffdf9;
+  border-bottom: 1px solid #e6dfd0;
+}
+.jx-phase-round {
+  font-size: 12px;
+  font-weight: 800;
+  color: #64748b;
+  padding-right: 3px;
+}
+.jx-phase-seg {
+  flex: 1;
+  text-align: center;
+  padding: 4px 0;
+  border-radius: 7px;
+  background: #eef2f6;
+  color: #94a3b8;
+  font-size: 12.5px;
+  font-weight: 800;
+  transition: background 0.25s, color 0.25s;
+}
+.jx-phase-seg.is-done {
+  background: #d1fae5;
+  color: #065f46;
+}
+.jx-phase-seg.is-on {
+  background: #066e50;
+  color: #ffffff;
+}
+
+.jx-partner-strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: #fef3c7;
+  color: #78350f;
+  font-size: 13.5px;
+  font-weight: 800;
+}
+.jx-offline {
+  flex: none;
+  padding: 6px 12px;
+  background: #c52840;
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 800;
+  text-align: center;
+}
+
+/* ---------- 지도 + 아래 시트 ---------- */
+.jx-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.jx-stage-map {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  background: #efe8d9;
+}
+.jx-stage-map > .board-25d-wrapper,
+.board-25d-wrapper.is-fill,
+.board-25d-wrapper.is-fill .board-25d-slab,
+.board-25d-wrapper.is-fill .board-25d-surface {
+  height: 100%;
+}
+.board-25d-wrapper.is-fill .board-25d-surface {
+  background: #efe8d9;
+}
+.board-25d-wrapper.is-fill svg {
+  max-height: none !important;
+}
+/* 3D 지도도 남는 높이를 꽉 채운다 */
+.jx-stage-3d,
+.jx-stage-3d > div {
+  height: 100%;
+}
+
+.jx-zoom-cluster.is-phone {
+  top: 10px;
+  right: 10px;
+  left: auto;
+  bottom: auto;
+  flex-direction: column;
+}
+
+.jx-deal-chip {
+  position: absolute;
+  z-index: 26;
+  top: 10px;
+  left: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 99px;
+  background: #ffffff;
+  color: #0f172a;
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 900;
+  box-shadow: 0 6px 16px -6px rgba(15, 23, 42, 0.45);
+  cursor: pointer;
+}
+.jx-deal-chip b {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: #c52840;
+  color: #ffffff;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.jx-deal-chip.is-on {
+  background: #1b2632;
+  color: #fce49c;
+}
+
+.jx-map-pill {
+  position: absolute;
+  z-index: 24;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 99px;
+  background: #1b2632;
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 6px 16px -8px rgba(15, 23, 42, 0.6);
+}
+.jx-map-pill.is-gold {
+  background: #fde68a;
+  color: #78350f;
+  animation: jxPing 0.6s ease-out 3;
+}
+@keyframes jxPing {
+  50% { transform: translateX(-50%) scale(1.08); }
+}
+
+.jx-sheet {
+  flex: none;
+  position: relative;
+  z-index: 28;
+  max-height: 46%;
+  overflow-y: auto;
+  display: grid;
+  gap: 8px;
+  padding: 6px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+  border-radius: 20px 20px 0 0;
+  background: #ffffff;
+  box-shadow: 0 -8px 24px -10px rgba(15, 23, 42, 0.35);
+  animation: jxSheetUp 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.1);
+}
+.jx-sheet.is-tall {
+  max-height: 64%;
+}
+@keyframes jxSheetUp {
+  from { transform: translateY(14px); opacity: 0.6; }
+  to { transform: translateY(0); opacity: 1; }
+}
+.jx-sheet-grab {
+  width: 40px;
+  height: 5px;
+  border-radius: 3px;
+  background: #cbd5e1;
+  margin: 0 auto 2px;
+}
+.jx-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.jx-sheet-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 19px;
+  font-weight: 900;
+  color: #0f172a;
+  letter-spacing: -0.02em;
+}
+.jx-sheet-sub {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #475569;
+}
+.jx-sheet-sub.is-warn {
+  color: #9f1239;
+  font-weight: 700;
+}
+.jx-sheet-x {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 10px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+.jx-sheet-actions {
+  display: flex;
+  gap: 8px;
+}
+.jx-sheet-actions > .btn {
+  flex: 1;
+}
+.jx-sheet-actions > .jx-sheet-cta {
+  flex: 1.6;
+}
+.jx-sheet .btn-lg {
+  min-height: 52px;
+}
+.jx-sheet-cta {
+  width: 100%;
+}
+.jx-sheet-scroll {
+  overflow-y: auto;
+  min-height: 0;
+}
+.jx-sheet-block {
+  display: grid;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px dashed #e2e8f0;
+}
+.jx-sheet-label {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #475569;
+}
+.jx-sheet-links {
+  display: flex;
+  justify-content: space-between;
+}
+.jx-link {
+  border: none;
+  background: none;
+  padding: 6px 2px;
+  color: #1c5d8f;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.jx-link:disabled {
+  color: #94a3b8;
+  cursor: default;
+}
+
+.jx-chip-row {
+  display: flex;
+  gap: 6px;
+}
+.jx-chip-row.is-wrap {
+  flex-wrap: wrap;
+}
+.jx-chip {
+  flex: 1;
+  min-height: 42px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 2px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.jx-chip-row.is-wrap .jx-chip {
+  flex: 0 0 auto;
+}
+.jx-chip.is-on {
+  background: #1b2632;
+  border-color: #1b2632;
+  color: #fce49c;
+}
+
+.jx-route-slots {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.jx-route-slot {
+  height: 44px;
+  border-radius: 12px;
+  border: 2px dashed #cbd5e1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: #94a3b8;
+  font-size: 16px;
+  font-weight: 900;
+}
+.jx-route-slot.is-on {
+  border: 2px solid #2563eb;
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+.jx-route-slot.is-goal {
+  border-color: #c48417;
+  background: #fef3c7;
+  color: #78350f;
+}
+
+.jx-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 800;
+}
+.jx-pill.is-gold { background: #fef3c7; color: #78350f; }
+.jx-pill.is-red { background: #ffe4e6; color: #9f1239; }
+.jx-pill.is-green { background: #dcfce7; color: #14532d; }
+.jx-pill.is-violet { background: #ede9fe; color: #5b21b6; }
+
+/* ---------- 지도 아닌 단계(대기·퀴즈·종료·관전) ---------- */
+.jx-scroll {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 14px 24px;
+}
+.jx-mini-board {
+  padding: 6px;
+}
+
+/* ---------- 메뉴 ---------- */
+.jx-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  background: rgba(15, 23, 42, 0.45);
+}
+.jx-menu {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(340px, 88vw);
+  overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 14px 14px calc(18px + env(safe-area-inset-bottom, 0px));
+  background: #fffdf9;
+  box-shadow: -10px 0 30px -12px rgba(15, 23, 42, 0.5);
+  animation: jxMenuIn 0.2s ease-out;
+}
+@keyframes jxMenuIn {
+  from { transform: translateX(24px); opacity: 0.4; }
+  to { transform: translateX(0); opacity: 1; }
+}
+.jx-menu-item {
+  width: 100%;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1.5px solid #e2dccf;
+  background: #ffffff;
+  color: #0f172a;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  text-align: left;
+  cursor: pointer;
+}
+.jx-menu-item.is-details {
+  display: block;
+  padding: 0 12px;
+}
+.jx-menu-item.is-details summary {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  list-style: none;
+}
+.jx-menu-item.is-details p {
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.55;
+  color: #334155;
+}
+.jx-menu-ping {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+}
+.jx-menu-ping .input-field {
+  min-height: 42px;
+  font-size: 14px;
+}
+.jx-menu-ping .jx-pill {
+  grid-column: 1 / -1;
+}
+.jx-menu-foot {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+  color: #475569;
+}
+.jx-conn {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 99px;
+  background: #c48417;
+}
+.jx-conn.is-on {
+  background: #066e50;
+}
+
+/* ---------- 단계 띠 ---------- */
+.jx-stinger {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.jx-stinger span {
+  padding: 14px 28px;
+  border-radius: 16px;
+  background: #1b2632;
+  color: #fce49c;
+  font-size: 26px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  box-shadow: 0 18px 40px -12px rgba(15, 23, 42, 0.6);
+  animation: jxSting 1.25s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes jxSting {
+  0% { transform: translateX(-60vw); opacity: 0; }
+  18% { transform: translateX(0); opacity: 1; }
+  78% { transform: translateX(0); opacity: 1; }
+  100% { transform: translateX(60vw); opacity: 0; }
+}
+
+/* 알림이 시트·탭을 가리지 않게 위로 */
+.mobile-frame-outer:has(.jx-sheet) .toast-banner {
+  top: 100px;
+  bottom: auto;
+  max-width: 210px;
+  padding: 8px 12px;
+  font-size: 13px;
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jx-sheet,
+  .jx-menu,
+  .jx-stinger span,
+  .jx-map-pill.is-gold,
+  .jx-top-clock.is-urgent {
+    animation: none;
+  }
+}

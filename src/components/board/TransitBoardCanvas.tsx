@@ -26,6 +26,25 @@ interface TransitBoardCanvasProps {
   routeOptionEdgeIds?: Set<string>;
   /** 경로가 시작되는 역(번호 1·2·3을 붙일 방향을 정한다) */
   routeStartStationId?: string | null;
+  /**
+   * 학생 폰 전용 가벼운 지도: 좌표 눈금·역 이름·다리 이름·광장 진행 표·공개 요청 말풍선을 숨기고,
+   * 역 코드는 labelStationIds 와 목적지에만, 열차 번호는 내 열차에만 쓴다.
+   */
+  phone?: boolean;
+  /** 지도가 부모 높이를 꽉 채운다(viewBox 비율을 화면 비율에 맞춘다). */
+  fill?: boolean;
+  /** phone 모드에서 역 코드를 써 줄 역 */
+  labelStationIds?: Set<string>;
+  /** 자동 카메라: 이 역들이 모두 보이게 확대·이동한다. 손으로 옮기면 멈추고 ◎ 로 돌아온다. */
+  fitStationIds?: string[];
+  /** 값이 바뀌면 자동 카메라를 다시 켠다(단계가 바뀔 때 등). */
+  cameraKey?: string;
+  /** 목적지까지 가장 짧은 길(노란 점선) */
+  ghostPathEdgeIds?: string[];
+  /** 경로 고르기: 다음 칸 후보를 누를 수 있는 큰 화살표 단추로 띄운다. */
+  routeArrows?: boolean;
+  /** 좌표 눈금을 밖에서 켜고 끈다(주면 보기 도구 서랍의 단추보다 우선). */
+  rulers?: boolean;
 }
 
 export interface BoardPreview {
@@ -77,11 +96,20 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
   preview = null,
   routeOptionEdgeIds,
   routeStartStationId = null,
+  phone = false,
+  fill = false,
+  labelStationIds,
+  fitStationIds,
+  cameraKey,
+  ghostPathEdgeIds,
+  routeArrows = false,
+  rulers,
 }) => {
   const uid = useId().replace(/:/g, '');
   const [tilted, setTilted] = useState(!compact && defaultTilted);
   const [showOwnerTags, setShowOwnerTags] = useState(false);
-  const [showRulers, setShowRulers] = useState(() => readRulerPref(true));
+  const [rulerPref, setShowRulers] = useState(() => readRulerPref(true));
+  const showRulers = rulers ?? rulerPref;
   const toggleRulers = () => {
     setShowRulers((v) => {
       try {
@@ -116,14 +144,31 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
   );
   /** 내 열차를 따라가는 중인지(손으로 지도를 옮기면 꺼진다) */
   const [following, setFollowing] = useState(Boolean(focusStationId));
-  const vbW = width / zoom;
-  const vbH = height / zoom;
+  /** fill 모드: 지도 칸의 세로/가로 비율(화면에 맞춰 viewBox 를 늘린다) */
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const [aspect, setAspect] = useState<number | null>(null);
+  useEffect(() => {
+    if (!fill) return undefined;
+    const el = surfaceRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(() => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      if (w > 0 && h > 0) setAspect(h / w);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [fill]);
+  const vbWOf = (z: number) => width / z;
+  const vbHOf = (z: number) => (fill && aspect ? (width / z) * aspect : height / z);
+  const vbW = vbWOf(zoom);
+  const vbH = vbHOf(zoom);
   const clampCenter = (c: { x: number; y: number }, z = zoom) => {
-    const w = width / z;
-    const h = height / z;
+    const w = vbWOf(z);
+    const h = vbHOf(z);
     return {
-      x: Math.min(width - w / 2, Math.max(w / 2, c.x)),
-      y: Math.min(height - h / 2, Math.max(h / 2, c.y)),
+      x: w >= width ? width / 2 : Math.min(width - w / 2, Math.max(w / 2, c.x)),
+      y: h >= height ? height / 2 : Math.min(height - h / 2, Math.max(h / 2, c.y)),
     };
   };
   const c0 = clampCenter(center ?? { x: width / 2, y: height / 2 });
@@ -132,8 +177,33 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
   const ui = 1 / zoom;
 
   const focusKey = focusStationId && map.stations[focusStationId] ? focusStationId : null;
+  const fitSig = (fitStationIds ?? []).filter((id) => map.stations[id]).join(',');
+  const [refit, setRefit] = useState(0);
+  // 단계가 바뀌면(cameraKey) 자동 카메라를 다시 켠다.
   useEffect(() => {
-    if (!focusKey || !following) return;
+    if (!fitSig) return;
+    setFollowing(true);
+    setRefit((n) => n + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cameraKey]);
+  useEffect(() => {
+    if (!fitSig || !following) return;
+    const pts = fitSig.split(',').map((id) => posOf(id));
+    const xs = pts.map((p) => p.x);
+    const ys = pts.map((p) => p.y);
+    const margin = cell * 0.85;
+    const bw = Math.max(...xs) - Math.min(...xs) + margin * 2;
+    const bh = Math.max(...ys) - Math.min(...ys) + margin * 2;
+    const ar = fill && aspect ? aspect : height / width;
+    const z = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, width / Math.max(bw, bh / ar, cell * 2.6)));
+    const c = { x: (Math.max(...xs) + Math.min(...xs)) / 2, y: (Math.max(...ys) + Math.min(...ys)) / 2 };
+    setZoom(z);
+    setCenter(clampCenter(c, z));
+    // posOf·clampCenter 는 지도 크기와 비율이 바뀔 때만 달라진다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fitSig, following, aspect, refit, cell, padX, padY]);
+  useEffect(() => {
+    if (fitSig || !focusKey || !following) return;
     setCenter(posOf(focusKey));
     // posOf 는 map 이 바뀔 때만 달라진다
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -170,6 +240,11 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
     setFollowing(false);
   };
   const focusMine = () => {
+    if (fitSig) {
+      setFollowing(true);
+      setRefit((n) => n + 1);
+      return;
+    }
     if (!focusKey) return;
     setZoom((z) => (z < FOCUS_ZOOM ? FOCUS_ZOOM : z));
     setFollowing(true);
@@ -209,13 +284,14 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
       const nz = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, (d.zoom0 ?? 1) * (dist / Math.max(1, d.pinch0))));
       setZoom(nz);
       setCenter((c) => clampCenter(c ?? { x: d.cx, y: d.cy }, nz));
+      setFollowing(false);
       suppressClickRef.current = true;
       return;
     }
     const dx = e.clientX - d.startX;
     const dy = e.clientY - d.startY;
     if (!d.moved && Math.hypot(dx, dy) < 8) return;
-    if (zoom <= 1.001) return;
+    if (vb.w >= width - 0.5 && vb.h >= height - 0.5) return;
     if (!d.moved) {
       d.moved = true;
       suppressClickRef.current = true;
@@ -391,9 +467,10 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
 
   return (
     <div
-      className={`board-25d-wrapper ${compact ? 'is-compact' : ''}`}
+      className={`board-25d-wrapper ${compact ? 'is-compact' : ''} ${fill ? 'is-fill' : ''} ${phone ? 'is-phone' : ''}`}
       data-phase={phase}
     >
+      {!phone && (
       <BoardToolDrawer compact={compact} label="보드 보기 도구">
       <div className="board-25d-controls">
         {!compact && (
@@ -428,9 +505,10 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
         </button>
       </div>
       </BoardToolDrawer>
+      )}
 
       {/* 확대·축소는 서랍에 숨기지 않고 항상 보이게 둔다 */}
-      <div className={`jx-zoom-cluster ${compact ? 'is-compact' : ''}`} role="group" aria-label="지도 확대·축소">
+      <div className={`jx-zoom-cluster ${compact ? 'is-compact' : ''} ${phone ? 'is-phone' : ''}`} role="group" aria-label="지도 확대·축소">
         <button type="button" onClick={() => zoomBy(1.3)} disabled={zoom >= MAX_ZOOM - 0.01} aria-label="확대">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
         </button>
@@ -448,18 +526,18 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
       </div>
 
       <div className={`board-25d-slab ${tilted && !compact ? 'is-tilted' : ''}`}>
-        <div className="board-25d-surface">
+        <div className="board-25d-surface" ref={surfaceRef}>
           <svg
             ref={svgRef}
             viewBox={`${vb.x.toFixed(1)} ${vb.y.toFixed(1)} ${vb.w.toFixed(1)} ${vb.h.toFixed(1)}`}
             style={{
               width: '100%',
               height: '100%',
-              maxHeight: compact ? 370 : 'calc(100vh - 46px)',
+              maxHeight: fill ? 'none' : compact ? 370 : 'calc(100vh - 46px)',
               display: 'block',
               userSelect: 'none',
               // 확대했을 때는 손가락으로 지도를 옮긴다(페이지 스크롤 대신)
-              touchAction: zoom > 1.01 ? 'none' : 'pan-y',
+              touchAction: fill || zoom > 1.01 ? 'none' : 'pan-y',
               cursor: zoom > 1.01 ? 'grab' : undefined,
             }}
             onPointerDown={onPointerDown}
@@ -818,8 +896,8 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                     <circle cx={cx} cy={cy - 3.2} r={compact ? 2.4 : 3} fill="#BAE6FD" stroke="#0284C7" strokeWidth={0.9} />
                   </g>
 
-                  {/* Surround Status Plaque or 4-Dot Progress */}
-                  {isSurrounded ? (
+                  {/* Surround Status Plaque or 4-Dot Progress (폰에서는 숨김) */}
+                  {phone ? null : isSurrounded ? (
                     <g filter={`url(#${idPlaqueShadow})`}>
                       <rect
                         x={px}
@@ -893,11 +971,13 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                 <g
                   key={edge.id}
                   className="board-edge-group"
+                  data-edge-id={edge.id}
+                  data-edge-kind={edge.kind}
                   onClick={() => onEdgeClick?.(edge)}
                   style={{ cursor: onEdgeClick ? 'pointer' : 'default' }}
                 >
                   {/* Generous invisible hit area for effortless desktop & touch tapping */}
-                  <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="transparent" strokeWidth={28} />
+                  <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="transparent" strokeWidth={phone ? 40 : 28} />
 
                   {/* Hover highlight halo */}
                   {onEdgeClick && (
@@ -992,7 +1072,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                       />
 
                       {/* Elevated Bridge Nameplate */}
-                      {edge.bridgeName && (
+                      {edge.bridgeName && !phone && (
                         <g filter={`url(#${idPlaqueShadow})`}>
                           <rect
                             x={mx - 40}
@@ -1222,6 +1302,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
 
                   {/* Public Posting Callout Sign (Collision-aware: avoids plazas above & landmarks above bridges) */}
                   {phase !== 'RESOLVE' &&
+                    !phone &&
                     !isSelectedBuild &&
                     (postingsByEdge.get(edge.id)?.length ?? 0) > 0 && (() => {
                       const st1 = map.stations[edge.from];
@@ -1339,8 +1420,26 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
               </g>
             )}
 
+            {/* 8.6 목적지까지 가장 짧은 길: 노란 점선(글 대신 그림으로 길을 알려 준다) */}
+            {ghostPathEdgeIds && ghostPathEdgeIds.length > 0 && (
+              <g pointerEvents="none" className="jx-ghost-path">
+                {ghostPathEdgeIds.map((eid) => {
+                  const e = map.edges[eid];
+                  if (!e) return null;
+                  const a = posOf(e.from);
+                  const b = posOf(e.to);
+                  return (
+                    <g key={`gh_${eid}`}>
+                      <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#FFFDF9" strokeWidth={9} strokeLinecap="round" opacity={0.8} />
+                      <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#E0A42E" strokeWidth={5} strokeLinecap="round" strokeDasharray="2 9" className="fx-route-march" />
+                    </g>
+                  );
+                })}
+              </g>
+            )}
+
             {/* 8.7 경로 고르기: 다음에 갈 수 있는 선로(하늘색 빛) + 이미 고른 경로 번호 1·2·3 */}
-            {routeOptionEdgeIds && routeOptionEdgeIds.size > 0 && routeTailId && (
+            {routeOptionEdgeIds && routeOptionEdgeIds.size > 0 && routeTailId && !routeArrows && (
               <g pointerEvents="none">
                 {Array.from(routeOptionEdgeIds).map((eid) => {
                   const e = map.edges[eid];
@@ -1395,6 +1494,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                     <circle cx={previewGeom.b.x} cy={previewGeom.b.y} r={22} fill="none" stroke="#0369A1" strokeWidth={3.4} className="fx-hotspot-pulse" />
                   </>
                 )}
+                {!phone && (
                 <g transform={`translate(${previewGeom.m.x}, ${previewGeom.m.y - (previewGeom.isHoriz ? 30 : 0)}) ${previewGeom.isHoriz ? '' : 'translate(0, 0)'}`}>
                   <g transform={previewGeom.isHoriz ? '' : 'translate(44, 0)'}>
                     <rect x={-40} y={-13} width={80} height={26} rx={13} fill={preview!.kind === 'build' ? '#1B2632' : '#0369A1'} stroke="#FFFFFF" strokeWidth={2} />
@@ -1403,6 +1503,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                     </text>
                   </g>
                 </g>
+                )}
               </g>
             )}
 
@@ -1410,7 +1511,8 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
             {Object.values(map.stations).map((st) => {
               const { x, y } = posOf(st.id);
               const isHighlightedDest = destPos && highlightedTrain?.currentDestinationId === st.id;
-              const tileSize = compact ? 27 : 30;
+              const showCode = !phone || Boolean(isHighlightedDest) || Boolean(labelStationIds?.has(st.id));
+              const tileSize = phone && !showCode ? 15 : compact ? 27 : 30;
               const half = tileSize / 2;
 
               return (
@@ -1461,7 +1563,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                     strokeWidth={isHighlightedDest ? 2.4 : 1.9}
                   />
                   {/* Crisp Coordinate Code (Legible!) */}
-                  <text
+                  {showCode && <text
                     x={x}
                     y={y + 4.4}
                     textAnchor="middle"
@@ -1471,10 +1573,10 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                     fill={st.name || isHighlightedDest ? '#18222D' : '#4E5F72'}
                   >
                     {st.code}
-                  </text>
+                  </text>}
 
-                  {/* Named City Landmark Sign Plaque */}
-                  {st.name && (() => {
+                  {/* Named City Landmark Sign Plaque (폰에서는 숨김) */}
+                  {st.name && !phone && (() => {
                     const plaque = trainsByStation.has(st.id) ? `${st.code} ${st.name}` : st.name;
                     return (
                     <g transform={`translate(${x}, ${y + 25})`} filter={`url(#${idPlaqueShadow})`}>
@@ -1508,7 +1610,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
             {(map.mysteryBoxes ?? []).map((box) => {
               if (!map.stations[box.stationId]) return null;
               const { x, y } = posOf(box.stationId);
-              const s = compact ? 20 : 24;
+              const s = phone ? 16 : compact ? 20 : 24;
               // 강변 열(다리 이름표가 오른쪽 위에 붙음)에서는 상자를 왼쪽 위로 옮긴다.
               const onRiverBank = map.stations[box.stationId].col === map.riverAfterCol;
               const bx = onRiverBank ? x - (compact ? 10 : 12) - s : x + (compact ? 10 : 12);
@@ -1521,9 +1623,9 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                   <rect x={bx + 3} y={by + 3} width={s - 6} height={(s - 6) / 2.4} rx={3} fill="#A78BFA" opacity={0.55} />
                   <text
                     x={bx + s / 2}
-                    y={by + s / 2 + (compact ? 6 : 7)}
+                    y={by + s / 2 + (phone ? 4.6 : compact ? 6 : 7)}
                     textAnchor="middle"
-                    fontSize={compact ? 16 : 19}
+                    fontSize={phone ? 12.5 : compact ? 16 : 19}
                     fontWeight={900}
                     fill="#FEF3C7"
                     fontFamily="inherit"
@@ -1548,7 +1650,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                   <g
                     key={train.id}
                     className="train-token-group"
-                    transform={`translate(${tx}, ${ty})`}
+                    transform={`translate(${tx}, ${ty})${phone && !isMine ? ' scale(0.72)' : ''}`}
                     filter={`url(#${idTokenShadow})`}
                   >
                     {/* Player Ownership Ground Halo */}
@@ -1637,7 +1739,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                       fill={train.textOnColor}
                       fontFamily="var(--font-mono)"
                     >
-                      {train.numberLabel}
+                      {phone && !isMine ? '' : train.numberLabel}
                     </text>
                   </g>
                 );
@@ -1649,7 +1751,8 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
               {Array.from(trainsByStation.keys()).map((stId) => {
                 const st = map.stations[stId];
                 // 이름 있는 역은 아래 이름표에 좌표를 붙여 보여 준다(8번 층).
-                if (!st || st.name) return null;
+                if (!st || (st.name && !phone)) return null;
+                if (phone && !labelStationIds?.has(stId)) return null;
                 const { x, y } = posOf(stId);
                 const w = compact ? 28 : 30;
                 const h = compact ? 18 : 19;
@@ -1670,6 +1773,8 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                 {lastResolution.movements.map((mov) => {
                   const train = trainById.get(mov.trainId);
                   if (!train) return null;
+                  // 폰: 내 열차의 결과 도장만 (다른 열차는 지나간 자취만 남긴다)
+                  if (phone && mov.trainId !== highlightTrainId) return null;
                   return (
                     <g key={`res_badges_${mov.trainId}`}>
                       {mov.steps.map((step, sIdx) => {
@@ -1815,6 +1920,58 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                     </>
                   );
                 })()}
+              </g>
+            )}
+
+            {/* 8.75 폰 경로 고르기: 다음 칸 후보마다 누를 수 있는 큰 화살표 단추 + 통행 조건 */}
+            {routeArrows && routeOptionEdgeIds && routeOptionEdgeIds.size > 0 && routeTailId && (
+              <g className="jx-route-arrows">
+                {Array.from(routeOptionEdgeIds).map((eid) => {
+                  const e = map.edges[eid];
+                  if (!e) return null;
+                  const from = routeTailId!;
+                  const to = otherEnd(e, from);
+                  const a = posOf(from);
+                  const b = posOf(to);
+                  const deg = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+                  const owner = e.ownerTrainId ? trainById.get(e.ownerTrainId) : null;
+                  const tag =
+                    e.kind === 'public'
+                      ? { text: '무료', fill: '#DCFCE7', ink: '#14532D' }
+                      : e.kind === 'candidate'
+                        ? selectedBuildEdgeId === eid
+                          ? { text: '내가 지음', fill: '#DBEAFE', ink: '#1E3A8A' }
+                          : { text: '미개통', fill: '#E2E8F0', ink: '#334155' }
+                        : owner?.id === highlightTrainId
+                          ? { text: '내 선로', fill: '#DCFCE7', ink: '#14532D' }
+                          : { text: `${owner?.numberLabel ?? '?'}호 표`, fill: '#FEF3C7', ink: '#78350F' };
+                  const r = 24 * Math.max(0.75, ui * 1.4);
+                  return (
+                    <g
+                      key={`arr_${eid}`}
+                      transform={`translate(${b.x}, ${b.y})`}
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        onEdgeClick?.(e);
+                      }}
+                      style={{ cursor: 'pointer' }}
+                      role="button"
+                      aria-label={`${map.stations[to]?.code ?? to} 쪽으로 · ${tag.text}`}
+                    >
+                      <line x1={a.x - b.x} y1={a.y - b.y} x2={0} y2={0} stroke="#38BDF8" strokeWidth={16} strokeLinecap="round" opacity={0.3} />
+                      <circle r={r} fill="#FFFFFF" stroke="#2563EB" strokeWidth={3.2} filter={`url(#${idTokenShadow})`} />
+                      <g transform={`rotate(${deg}) scale(${r / 24})`}>
+                        <path d="M -9 0 L 8 0 M 1 -7 L 8 0 L 1 7" fill="none" stroke="#1D4ED8" strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" />
+                      </g>
+                      <g transform={`translate(0, ${r + 12 * (r / 24)}) scale(${r / 24})`}>
+                        <rect x={-27} y={-10} width={54} height={20} rx={10} fill={tag.fill} stroke="#FFFFFF" strokeWidth={1.5} />
+                        <text y={4.5} textAnchor="middle" fontSize={12} fontWeight={900} fill={tag.ink}>
+                          {tag.text}
+                        </text>
+                      </g>
+                    </g>
+                  );
+                })}
               </g>
             )}
 
