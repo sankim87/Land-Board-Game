@@ -9,7 +9,8 @@
   z-index: 30;
   bottom: 14px;
   display: flex;
-  flex-direction: column;
+  /* DOM은 버튼 → 도구 순서(키보드 탐색), 화면에서는 도구 줄이 버튼 위 */
+  flex-direction: column-reverse;
   gap: 10px;
   pointer-events: none;
 }
@@ -161,6 +162,12 @@
 
 /* ---------- 화면별 배치: 보드가 화면 전체를 쓴다 ---------- */
 /* 분기점 전광판 */
+/* 닫힌 패널(translateX로 밀려난 박스)이 문서 가로 스크롤 폭을 늘리지 않게 패널을 담은 층에서 가로 넘침을 자른다. */
+.display-editorial-body.is-board-first,
+.jx-live-grid.is-board-first,
+.atlas-play-grid.is-board-first {
+  overflow-x: clip;
+}
 .display-editorial-body.is-board-first {
   position: relative;
   grid-template-columns: 1fr;
@@ -195,4 +202,17 @@
 }
 @media (max-width: 1040px) {
   .display-editorial-body.is-board-first { grid-template-rows: minmax(70vh, 1fr); }
+}
+
+/* 좁은 화면: 위쪽 막대 버튼이 줄바꿈되어 문서 가로 스크롤을 만들지 않게 한다. */
+@media (max-width: 760px) {
+  .atlas-topbar,
+  .atlas-controls,
+  .atelier-topbar,
+  .atelier-topbar > div {
+    flex-wrap: wrap;
+    height: auto;
+  }
+  .atlas-topbar { gap: 10px; padding: 10px 12px; }
+  .atelier-topbar { row-gap: 8px; padding-top: 8px; padding-bottom: 8px; }
 }

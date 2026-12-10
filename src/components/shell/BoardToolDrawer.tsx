@@ -29,6 +29,17 @@ export const BoardToolDrawer: React.FC<BoardToolDrawerProps> = ({
 }) => {
   const [open, setOpen] = useState(defaultOpen);
   const rootRef = useRef<HTMLDivElement>(null);
+  const trayRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  // 키보드로 열었을 때만 첫 도구로 포커스를 옮긴다(마우스로 열 때는 그대로 둔다).
+  const focusFirstRef = useRef(false);
+
+  useEffect(() => {
+    if (!open || !focusFirstRef.current) return;
+    focusFirstRef.current = false;
+    const first = trayRef.current?.querySelector<HTMLElement>('button:not([disabled]), [href], input, select, [tabindex]:not([tabindex="-1"])');
+    first?.focus();
+  }, [open]);
   const trayId = useId();
 
   useEffect(() => {
@@ -37,7 +48,11 @@ export const BoardToolDrawer: React.FC<BoardToolDrawerProps> = ({
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key !== 'Escape') return;
+      // 서랍 안에 포커스가 있었으면 열기 버튼으로 돌려준다.
+      const inside = rootRef.current?.contains(document.activeElement);
+      setOpen(false);
+      if (inside) triggerRef.current?.focus();
     };
     window.addEventListener('pointerdown', onDown);
     window.addEventListener('keydown', onKey);
@@ -55,20 +70,26 @@ export const BoardToolDrawer: React.FC<BoardToolDrawerProps> = ({
       onPointerDown={(e) => e.stopPropagation()}
       onWheel={(e) => e.stopPropagation()}
     >
-      <div id={trayId} className="lbg-tools-tray" role="group" aria-label={label} hidden={!open}>
-        {children}
-      </div>
       <button
         type="button"
+        ref={triggerRef}
         className="lbg-tools-trigger"
         aria-expanded={open}
         aria-controls={trayId}
         aria-label={open ? `${label} 닫기` : `${label} 열기`}
         title={label}
-        onClick={() => setOpen((v) => !v)}
+        onClick={(e) => {
+          // detail === 0 이면 키보드(Enter/Space)로 누른 것
+          if (!open && e.detail === 0) focusFirstRef.current = true;
+          setOpen((v) => !v);
+        }}
       >
         {open ? <CloseGlyph /> : <SlidersGlyph />}
       </button>
+      {/* 키보드 순서: 열기 버튼 → 도구들. 화면에서는 CSS(column-reverse)로 도구 줄이 버튼 위에 보인다. */}
+      <div ref={trayRef} id={trayId} className="lbg-tools-tray" role="group" aria-label={label} hidden={!open}>
+        {children}
+      </div>
     </div>
   );
 };
