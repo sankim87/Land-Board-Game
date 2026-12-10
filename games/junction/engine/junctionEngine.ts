@@ -18,6 +18,7 @@ import {
   selectMapPreset,
 } from '../shared/maps.js';
 import { getTrainTheme } from '../shared/themes.js';
+import { BRIEFING_SCENE_BEATS, BRIEFING_SCENE_COUNT } from '../shared/briefing.js';
 import {
   BONUS_QUIZ_CREDITS,
   BONUS_QUIZ_POINTS,
@@ -288,10 +289,11 @@ export class JunctionEngine {
       ? Math.trunc(patch.beatIdx)
       : this.tutorialSync.beatIdx;
 
+    const stepIdx = Math.max(0, Math.min(BRIEFING_SCENE_COUNT - 1, rawStep));
     this.tutorialSync = {
       active: nextActive,
-      stepIdx: Math.max(0, Math.min(7, rawStep)),
-      beatIdx: Math.max(0, Math.min(5, rawBeat)),
+      stepIdx,
+      beatIdx: Math.max(0, Math.min(BRIEFING_SCENE_BEATS[stepIdx] - 1, rawBeat)),
     };
     return {
       ok: true,

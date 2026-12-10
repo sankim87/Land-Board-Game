@@ -5,6 +5,7 @@ import { decodeCsvBytes, gradeAnswer, parseCsvText } from '../../../platform/csv
 import { CSV_TEMPLATE_TEXT, SAMPLE_CSV_PACKS } from '../../../platform/csv/samples.js';
 import { JunctionEngine } from '../engine/junctionEngine.js';
 import { edgeIdOf, evaluateDeliveryOption, stationIdOf } from '../shared/maps.js';
+import { BRIEFING_SCENE_BEATS, BRIEFING_SCENE_COUNT } from '../shared/briefing.js';
 
 function createStartedEngine(playerNames: string[], pairingMode: 'auto' | 'solo' | 'pair' = 'solo') {
   const engine = new JunctionEngine('123456', 'host-secret');
@@ -713,8 +714,28 @@ describe('Junction v1.4 Core Rules & Edge Cases', () => {
     engine.setTutorialSync({ active: true, stepIdx: 99, beatIdx: -5 });
     expect(engine.projectPublicBoard().tutorialSync).toEqual({
       active: true,
-      stepIdx: 7,
+      stepIdx: BRIEFING_SCENE_COUNT - 1,
       beatIdx: 0,
+    });
+
+    // 교사 리모컨처럼 '다음'만 눌러도 마지막 장면의 마지막 문장까지 간다 (PR #26 리뷰)
+    engine.setTutorialSync({ active: true, stepIdx: 0, beatIdx: 0 });
+    let guard = 0;
+    for (;;) {
+      const cur = engine.projectPublicBoard().tutorialSync!;
+      const maxBeat = BRIEFING_SCENE_BEATS[cur.stepIdx] - 1;
+      if (cur.beatIdx < maxBeat) engine.setTutorialSync({ active: true, stepIdx: cur.stepIdx, beatIdx: cur.beatIdx + 1 });
+      else if (cur.stepIdx < BRIEFING_SCENE_COUNT - 1) engine.setTutorialSync({ active: true, stepIdx: cur.stepIdx + 1, beatIdx: 0 });
+      else break;
+      const after = engine.projectPublicBoard().tutorialSync!;
+      expect(after).not.toEqual(cur);
+      guard += 1;
+      expect(guard).toBeLessThan(200);
+    }
+    expect(engine.projectPublicBoard().tutorialSync).toEqual({
+      active: true,
+      stepIdx: BRIEFING_SCENE_COUNT - 1,
+      beatIdx: BRIEFING_SCENE_BEATS[BRIEFING_SCENE_COUNT - 1] - 1,
     });
 
     // Auto-closes synced briefing when teacher starts the match
