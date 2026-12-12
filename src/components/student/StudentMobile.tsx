@@ -14,7 +14,9 @@ import { soundEngine } from '../../../platform/audio/soundEngine.js';
 import { resetTransportModeCache } from '../../../platform/transport/backendMode.js';
 import { useRoomConnection } from '../../hooks/useRoomConnection.js';
 import { LazyTransitBoard3D } from '../board/LazyTransitBoard3D.js';
+import { routeOptionTag } from '../board/routeOption.js';
 import { TransitBoardCanvas } from '../board/TransitBoardCanvas.js';
+import { RoutePlan, TravelledRoute } from './RouteTicket.js';
 import { StudentMoments } from './StudentMoments.js';
 import { BonusQuizCard, SecretMissionCard, useSecretTrainBadge } from './StudentSurprises.js';
 import { PHONE_RULER_KEY, STAGE_STEPS, STAGE_STINGER, shortestBuiltPath, stageIndexOf } from './jxStageUtils.js';
@@ -134,16 +136,17 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
     return new Set(getBuildableCandidateEdges(pub.map, myTrain.stationId, 3).map((e) => e.id));
   }, [pub, myTrain]);
 
-  const routeTailStationId = useMemo(() => {
-    if (!pub || !myTrain) return null;
-    let curr = myTrain.stationId;
+  const routeStations = useMemo(() => {
+    if (!pub || !myTrain) return [];
+    const ids = [myTrain.stationId];
     for (const eid of myTrain.draft.routeEdgeIds) {
       const edge = pub.map.edges[eid];
       if (!edge) break;
-      curr = getOtherStation(edge, curr);
+      ids.push(getOtherStation(edge, ids[ids.length - 1]));
     }
-    return curr;
+    return ids;
   }, [pub, myTrain]);
+  const routeTailStationId = routeStations.at(-1) ?? null;
 
   const nextStepEdges = useMemo(() => {
     if (!pub || !routeTailStationId || !myTrain) return [];
@@ -295,9 +298,13 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
 
   // ---------- 지도 카메라·라벨 ----------
   const myMovement =
-    phase === 'RESOLVE' && myTrain ? pub.lastResolution?.movements.find((m) => m.trainId === myTrain.id) ?? null : null;
+    phase === 'RESOLVE' && myTrain && pub.lastResolution?.round === pub.round
+      ? pub.lastResolution.movements.find((m) => m.trainId === myTrain.id) ?? null
+      : null;
   const tailNeighbors =
-    phase === 'FINALIZE' && routeTailStationId ? nextStepEdges.map((e) => getOtherStation(e, routeTailStationId)) : [];
+    phase === 'FINALIZE' && canBuild && !myTrain?.draft.routeLocked && routeTailStationId
+      ? nextStepEdges.map((e) => getOtherStation(e, routeTailStationId))
+      : [];
   // 확정 단계: 목적지가 3칸 안이면 함께 보이게 화면에 넣는다.
   const destNear = (() => {
     if (!myTrain) return false;
@@ -314,7 +321,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
           ...(selectedEdge ? [selectedEdge.from, selectedEdge.to] : []),
         ]
       : phase === 'FINALIZE'
-        ? [routeTailStationId ?? myTrain.stationId, ...tailNeighbors, ...(destNear ? [myTrain.currentDestinationId] : [])]
+        ? [...routeStations, ...tailNeighbors, ...(destNear ? [myTrain.currentDestinationId] : [])]
         : myMovement
           ? [myMovement.startStationId, ...myMovement.steps.map((s) => s.toStationId), myMovement.endStationId]
           : [myTrain.stationId];
@@ -322,7 +329,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
     [
       myTrain?.stationId,
       myTrain?.currentDestinationId,
-      phase === 'FINALIZE' ? routeTailStationId : null,
+      ...(phase === 'FINALIZE' ? routeStations : []),
       ...tailNeighbors,
       selectedEdge?.from,
       selectedEdge?.to,
@@ -798,63 +805,34 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
   const renderFinalizeMain = () => {
     if (!myTrain) return null;
     const steps = myTrain.draft.routeEdgeIds;
-    let cur = myTrain.stationId;
-    const slots = [0, 1, 2].map((i) => {
-      const e = steps[i] ? pub.map.edges[steps[i]] : null;
-      if (!e) return null;
-      cur = getOtherStation(e, cur);
-      return cur;
-    });
     const locked = myTrain.draft.routeLocked;
+    const plan = (
+      <RoutePlan
+        board={pub}
+        train={myTrain}
+        stationIds={routeStations}
+        canBuild={canBuild}
+        options={nextStepEdges}
+        onChoose={handleEdgeTap}
+      />
+    );
     if (!canBuild) {
       return (
         <>
-          <strong className="jx-sheet-title">{agreedGrantableOffers.length > 0 ? '통행표를 골라요' : '낼 통행표가 없어요'}</strong>
-          <p className="jx-sheet-sub">기관사가 경로를 정하는 중이에요.</p>
+          {plan}
+          {agreedGrantableOffers.length === 0 && <p className="jx-sheet-sub">낼 통행표가 없어요.</p>}
           {renderPassPicker()}
         </>
       );
     }
     return (
       <>
-        <strong className="jx-sheet-title">{locked ? '✓ 경로 확정했어요' : '경로 3칸 고르기'}</strong>
-        <p className="jx-sheet-sub">
-          {locked ? '마감 전까지 다시 바꿀 수 있어요.' : steps.length >= 3 ? '확정을 눌러요.' : '지도 위 화살표를 눌러요.'}
-        </p>
-        <div className="jx-route-slots">
-          {slots.map((st, i) => (
-            <span
-              key={i}
-              className={`jx-route-slot ${st ? 'is-on' : ''} ${st && st === myTrain.currentDestinationId ? 'is-goal' : ''}`}
-            >
-              {st ? (
-                <>
-                  <b className="mono">{codeOf(st)}</b>
-                  {st === myTrain.currentDestinationId && <AnchorIcon size={13} color="currentColor" />}
-                </>
-              ) : (
-                i + 1
-              )}
-            </span>
-          ))}
-        </div>
-        {myTrain.routeRiskWarnings.length > 0 && (
-          <ul className="jx-risk-list" aria-label="막힐 수 있는 구간">
-            {myTrain.routeRiskWarnings.map((w) => (
-              <li key={w.edgeId}>
-                <AlertIcon size={14} color="currentColor" />
-                <span>
-                  <b>{w.ownerLabel}</b> {w.reason}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
+        {plan}
         <div className="jx-sheet-actions">
           <button
             type="button"
             className="btn btn-lg btn-outline"
-            disabled={steps.length === 0}
+            disabled={locked || steps.length === 0}
             onClick={() => send('student:setRoute', { routeEdgeIds: steps.slice(0, -1), lock: false })}
           >
             ↶ 한 칸 취소
@@ -864,7 +842,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
             className={`btn btn-lg ${locked ? 'btn-dark' : 'btn-agree'} jx-sheet-cta`}
             onClick={() => send('student:setRoute', { routeEdgeIds: steps, lock: !locked })}
           >
-            {locked ? '다시 고치기' : '이 경로로 확정'}
+            {locked ? '다시 고치기' : steps.length ? '이 경로로 확정' : '이 역에서 대기'}
           </button>
         </div>
         {renderPassPicker()}
@@ -874,7 +852,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
 
   const renderResolveMain = () => {
     if (!myTrain) return null;
-    if (!myReceipt) {
+    if (!myReceipt || myReceipt.round !== pub.round) {
       return (
         <>
           <strong className="jx-sheet-title">모든 열차가 출발했어요</strong>
@@ -894,6 +872,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
             {receiptOpen ? '접기' : '자세히'}
           </button>
         </div>
+        {myMovement && <TravelledRoute map={pub.map} movement={myMovement} />}
         <p className="jx-sheet-sub">{myReceipt.stoppedReason ? `✕ ${myReceipt.stoppedReason}` : myReceipt.movementSummary}</p>
         <div className="jx-chip-row is-wrap">
           {myReceipt.delivered && <span className="jx-pill is-gold">도착 +4점</span>}
@@ -1198,19 +1177,22 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                   {dealBadge > 0 && <b className="mono">{dealBadge}</b>}
                 </button>
               )}
-              {!destPing && nextPing && (
+              {toast && <div className="jx-map-pill is-toast" role="status">{toast}</div>}
+              {!toast && !destPing && nextPing && (
                 <div className="jx-map-pill is-gold" role="status">
                   <SparkIcon size={15} color="currentColor" /> 다음 목적지 {nextPing}
                 </div>
               )}
-              {destPing && myTrain && (
+              {!toast && destPing && myTrain && (
                 <div className="jx-map-pill is-gold" role="status">
                   <AnchorIcon size={15} color="currentColor" /> 새 목적지 {codeOf(myTrain.currentDestinationId)}
                 </div>
               )}
-              {!destPing && !nextPing && phase === 'FINALIZE' && routeOptionIds && routeOptionIds.size > 0 && myTrain && (
+              {!toast && !destPing && !nextPing && phase === 'FINALIZE' && routeOptionIds && routeOptionIds.size > 0 && myTrain && (
                 <div className="jx-map-pill" role="status">
-                  화살표를 눌러요 · {myTrain.draft.routeEdgeIds.length + 1}번째 칸
+                  {routeStations.includes(myTrain.currentDestinationId)
+                    ? '목적지에 닿으면 운행을 마쳐요'
+                    : use3DBoard ? '역 목록에서 다음 역을 골라요' : '화살표나 역 목록으로 선택 · 최대 3칸'}
                 </div>
               )}
             </div>
@@ -1522,11 +1504,11 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                       <CompassIcon size={17} /> 지도를 글로 보기
                     </summary>
                     <p>{summaryText}</p>
-                    {routeOptionIds && routeTailStationId && myTrain && (
+                    {routeOptionIds && routeOptionIds.size > 0 && routeTailStationId && myTrain && (
                       <div className="jx-chip-row is-wrap" role="group" aria-label="다음 칸 고르기">
                         {nextStepEdges.map((e) => (
                           <button key={e.id} type="button" className="jx-chip" onClick={() => handleEdgeTap(e)}>
-                            → {codeOf(getOtherStation(e, routeTailStationId))}
+                            → {codeOf(getOtherStation(e, routeTailStationId))} · {routeOptionTag(pub, e, myTrain.id, buildPreviewEdgeId).text}
                           </button>
                         ))}
                       </div>
@@ -1576,8 +1558,8 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
         )}
       </div>
 
-      {toast && <div className="toast-banner fx-float-in">{toast}</div>}
-      <StudentMoments view={view} />
+      {!stageMode && toast && <div className="toast-banner fx-float-in">{toast}</div>}
+      <StudentMoments view={view} movement={myMovement} />
     </div>
   );
 };
