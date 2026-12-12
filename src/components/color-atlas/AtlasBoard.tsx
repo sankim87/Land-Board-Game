@@ -444,7 +444,7 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
               const side = owner?.border ?? '#B9C7A8';
               const isSel = selectedKey === t.key;
               const isHi = highlight.has(t.key);
-              const anim = captured.has(t.key) ? 'is-captured' : flipped.has(t.key) ? 'is-flipped' : '';
+              const anim = flipped.has(t.key) ? 'is-flipped' : captured.has(t.key) ? 'is-captured' : '';
               const pattern = owner ? PATTERN_BY_TEAM[owner.id] : null;
               const img = t.base && t.owner ? hqAsset(t.owner) : bio ? null : terrainAsset(t.terrain);
               const stamp = bio ? biomeStamp(bio) : null;
@@ -463,7 +463,8 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
                   }}
                   tabIndex={onTileClick && isHi ? 0 : undefined}
                   role={onTileClick ? 'button' : undefined}
-                  aria-label={`${t.label} ${owner ? owner.name : '중립'}`}
+                  aria-pressed={onTileClick ? isSel : undefined}
+                  aria-label={`${t.label} ${owner ? owner.name : '중립'}${isHi ? ' · 선택 가능' : ''}${anim ? (flipped.has(t.key) ? ' · 포위' : ' · 점령') : ''}`}
                 >
                   <g className="atlas-tile-body">
                     <polygon points={hex} transform={`translate(${sideDx} ${sideDy})`} fill={side} />
@@ -532,9 +533,9 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
                         <line x1={6} y1={0} x2={12} y2={0} stroke="#FFFFFF" strokeWidth={1.8} strokeLinecap="round" />
                       </g>
                     ))}
-                    {showLabels && (
-                      <g transform={`translate(0 ${SIZE * 0.6})`} style={{ pointerEvents: 'none' }}>
-                        <rect x={-19} y={-11} width={38} height={21} rx={10} fill="#fff" opacity=".92" />
+                    {(showLabels || isSel || anim) && (
+                      <g className="atlas-coordinate" transform={`translate(0 ${SIZE * 0.55})`} style={{ pointerEvents: 'none' }}>
+                        <rect x={-21} y={-12} width={42} height={23} rx={10} fill="#fff" opacity=".96" />
                         <text textAnchor="middle" y={5} className="atlas-tile-label">
                           {t.label}
                         </text>
