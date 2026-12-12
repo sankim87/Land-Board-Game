@@ -8,6 +8,7 @@ import { decodeCsvBytes, parseCsvText } from '../../../platform/csv/parser.js';
 import { SAMPLE_CSV_PACKS, getSamplePackQuestions } from '../../../platform/csv/samples.js';
 import { buildAppUrl } from '../../../platform/shell/joinUrl.js';
 import { PACE_LABEL, PHASE_SECONDS, phaseSeconds, teamCountFor, type AtlasPhase, type AtlasPublicView, type TimePace } from '../../../games/color-atlas/engine/atlasGame.js';
+import { submissionLabel } from './atlasReadout.js';
 import { AtlasBoardView } from './AtlasBoardView.js';
 import { SidePanel } from '../shell/SidePanel.js';
 import type { BoardPing } from './AtlasBoard.js';
@@ -346,6 +347,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
   const reveal = pub.phase === 'REVEAL' ? pub.lastReveal : null;
   const totalPlayers = pub.teams.reduce((a, t) => a + t.members.length, 0);
   const ready = pub.teams.reduce((a, t) => a + t.readyCount, 0);
+  const submitted = submissionLabel(pub.phase, ready, totalPlayers);
   const pings: BoardPing[] = pub.teams
     .filter((t) => t.diplomacy?.kind === 'TARGET')
     .map((t) => ({ tileKey: (t.diplomacy as { tileKey: string }).tileKey, color: t.main, text: t.name.split(' ')[0] }));
@@ -418,16 +420,34 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
       <main className="atlas-play-grid is-board-first">
         <section className="atlas-board-panel">
           <PhaseStinger phase={pub.phase} round={pub.round} fever={pub.feverRound} />
-          <div className="atlas-phase-banner">
-            <span className="atlas-phase-icon" aria-hidden>{renderPhaseIcon(pub.phase)}</span>
-            <b>{PHASE_STEPS[stepIdx]?.label}</b>
-            <span>{PHASE_STEPS[stepIdx]?.hint}</span>
-            {(pub.phase === 'DEPLOY' || pub.phase === 'LIGHTNING') && (
-              <em className="atlas-ready-meter" style={{ ['--p' as string]: `${totalPlayers ? (ready / totalPlayers) * 100 : 0}%` }}>
-                {ready} / {totalPlayers}명 제출
-              </em>
+          <aside className="atlas-phase-banner" aria-label="라운드 현황">
+            <div className="atlas-phase-title">
+              {renderPhaseIcon(pub.phase)}
+              <b>{PHASE_STEPS[stepIdx]?.label}</b>
+              {submitted && <strong role="status">{submitted}</strong>}
+            </div>
+            {reveal ? (
+              <div className="atlas-change-key">
+                <span>점령 {reveal.capturedKeys.length}칸</span>
+                <span>포위 {reveal.flippedKeys.length}칸</span>
+              </div>
+            ) : <p>{PHASE_STEPS[stepIdx]?.hint}</p>}
+            {pub.phase === 'DEPLOY' && (
+              <ul className="atlas-checkin" aria-label="팀별 출격 등록 현황">
+                {pub.teams.map((t) => (
+                  <li key={t.id}>
+                    <img src={emblemAsset(t.id)} onError={svgFallback} alt="" />
+                    <span>{t.name.split(' ')[0]}</span>
+                    <i aria-hidden><i style={{ width: `${100 * t.readyCount / Math.max(1, t.members.length)}%`, background: t.main }} /></i>
+                    <b>{t.readyCount}/{t.members.length}</b>
+                  </li>
+                ))}
+              </ul>
             )}
-          </div>
+            {reveal && reveal.lines.length > 0 && (
+              <RevealCallout key={reveal.round} lines={reveal.lines.slice(0, 4)} />
+            )}
+          </aside>
           {crateNow && (
             <div className="atlas-crate-banner" role="status">
               <span className="atlas-crate-ic" aria-hidden><GiftIcon size={24} color="#D97706" /></span>
@@ -436,9 +456,6 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
                 <p>{crateNow.teamIds.map(teamName).join(' · ')}에 역전 카드 1장</p>
               </div>
             </div>
-          )}
-          {reveal && reveal.lines.length > 0 && (
-            <RevealCallout key={reveal.round} lines={reveal.lines.slice(0, 4)} />
           )}
           <AtlasBoardView
             tiles={pub.tiles}
@@ -487,10 +504,10 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
                     {t.diplomacy?.kind === 'PEACE' && <span className="is-diplo"><HandshakeIcon size={14} /> {teamName(t.diplomacy.teamId)} 불가침</span>}
                   </div>
                 )}
-                <div className="atlas-team-members" aria-label="제출 현황">
-                  {t.members.map((m, i) => (
-                    <i key={m.id} title={m.name} className={`${i < t.readyCount ? 'is-ready' : ''} ${m.connected ? '' : 'is-off'}`} />
-                  ))}
+                {/* 공개 상태에는 팀 합계만 있다. 명단 앞쪽 학생을 제출자로 표시하지 않는다. */}
+                <div className="atlas-team-members">
+                  {submitted && <b>{submissionLabel(pub.phase, t.readyCount, t.members.length)}</b>}
+                  <span>접속 {t.members.filter((m) => m.connected).length} / {t.members.length}명</span>
                 </div>
               </li>
             ))}
@@ -571,7 +588,7 @@ const PhaseStinger: React.FC<{ phase: AtlasPhase; round: number; fever: boolean 
   );
 };
 
-/** 결과 한 줄씩: 강조 → 퇴장 → 다음 줄. 옆 점수판과 겹치지 않게 섬 위쪽 가운데에 1줄만 띄운다. */
+/** 섬 중앙을 가리지 않고 현황판 아래에 판정 한 줄씩 표시한다. */
 function RevealCallout({ lines }: { lines: string[] }) {
   const [idx, setIdx] = useState(0);
   useEffect(() => {
@@ -582,8 +599,8 @@ function RevealCallout({ lines }: { lines: string[] }) {
   if (idx >= lines.length) return null;
   return (
     <div className="atlas-reveal-callout" aria-hidden>
+      <span className="atlas-reveal-count">판정 {idx + 1} / {lines.length}</span>
       <p key={idx}>{lines[idx]}</p>
-      <span className="atlas-reveal-count">{idx + 1} / {lines.length}</span>
     </div>
   );
 }
