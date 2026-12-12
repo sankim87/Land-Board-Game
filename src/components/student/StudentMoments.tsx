@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { StudentPrivateView } from '../../../games/junction/shared/types.js';
+import type { StudentPrivateView, TrainMovementPublic } from '../../../games/junction/shared/types.js';
+import { TravelledRoute } from './RouteTicket.js';
 import { soundEngine } from '../../../platform/audio/soundEngine.js';
 import {
   CheckCircleIcon,
@@ -50,7 +51,10 @@ function buzz(pattern: number | number[]): void {
   }
 }
 
-export const StudentMoments: React.FC<{ view: StudentPrivateView | null }> = ({ view }) => {
+export const StudentMoments: React.FC<{
+  view: StudentPrivateView | null;
+  movement: TrainMovementPublic | null;
+}> = ({ view, movement }) => {
   const [moment, setMoment] = useState<Moment | null>(null);
   const attemptsRef = useRef<number | null>(null);
   const receiptKeyRef = useRef<string | null>(null);
@@ -85,7 +89,7 @@ export const StudentMoments: React.FC<{ view: StudentPrivateView | null }> = ({ 
     if (phase && phase !== 'RESOLVE') sawEarlierPhaseRef.current = true;
   }, [phase]);
   useEffect(() => {
-    if (phase !== 'RESOLVE' || !receipt) return;
+    if (phase !== 'RESOLVE' || !receipt || receipt.round !== round) return;
     const key = `${receipt.round}:${receipt.trainId}`;
     if (receiptKeyRef.current === key) return;
     receiptKeyRef.current = key;
@@ -152,7 +156,7 @@ export const StudentMoments: React.FC<{ view: StudentPrivateView | null }> = ({ 
       if (soundTimer !== undefined) window.clearTimeout(soundTimer);
       extraTimers.forEach((t) => window.clearTimeout(t));
     };
-  }, [phase, receipt?.round, receipt?.trainId]);
+  }, [phase, round, receipt?.round, receipt?.trainId]);
 
   // 3) 숨은 동전 발견 · 도전 문제 채점 (내 폰에서만)
   const coinFound = Boolean(view?.secretCoinFound);
@@ -186,7 +190,14 @@ export const StudentMoments: React.FC<{ view: StudentPrivateView | null }> = ({ 
     if (!moment) return;
     const ms = moment.kind === 'quiz' ? 1100 : 3600;
     const t = window.setTimeout(() => setMoment((cur) => (cur?.id === moment.id ? null : cur)), ms);
-    return () => window.clearTimeout(t);
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMoment(null);
+    };
+    window.addEventListener('keydown', close);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('keydown', close);
+    };
   }, [moment]);
 
   if (!moment) return null;
@@ -210,6 +221,8 @@ export const StudentMoments: React.FC<{ view: StudentPrivateView | null }> = ({ 
     );
   }
 
+  if (!view || phase !== 'RESOLVE') return null;
+  const waiting = moment.iconKind === 'train' && movement?.steps.length === 0;
   return (
     <div
       key={moment.id}
@@ -227,13 +240,14 @@ export const StudentMoments: React.FC<{ view: StudentPrivateView | null }> = ({ 
       )}
       <div className="jx-moment-card">
         <div className="jx-moment-icon">{renderMomentIcon(moment.iconKind)}</div>
-        <div className="jx-moment-title">{moment.title}</div>
+        <div className="jx-moment-title">{waiting ? '이번 턴은 대기' : moment.title}</div>
+        {movement && <TravelledRoute map={view.publicBoard.map} movement={movement} replay />}
         {moment.lines.map((l, i) => (
           <div key={i} className="jx-moment-line">
             {l}
           </div>
         ))}
-        <div className="jx-moment-tap">눌러서 닫기</div>
+        <button type="button" className="jx-moment-tap">눌러서 닫기</button>
       </div>
     </div>
   );
