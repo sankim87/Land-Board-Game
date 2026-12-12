@@ -72,13 +72,35 @@ export function decodeCsvBytes(bytes: Uint8Array): { text: string; encoding: 'UT
   }
 }
 
-function parseCsvRows(text: string): string[][] {
-  const rows: string[][] = [];
+interface CsvRow {
+  cells: string[];
+  rowNumber: number;
+}
+
+function parseCsvRows(text: string, issues: CsvValidationIssue[]): CsvRow[] {
+  const rows: CsvRow[] = [];
   let row: string[] = [];
   let field = '';
   let inQuotes = false;
+  let closedQuote = false;
+  let line = 1;
+  let rowNumber = 1;
+  const clean = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
 
-  const clean = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const finishRow = () => {
+    row.push(field);
+    if (row.some((cell) => cell.trim())) rows.push({ cells: row, rowNumber });
+    row = [];
+    field = '';
+    closedQuote = false;
+  };
+
+  // A broken quote makes the boundary of subsequent records ambiguous. Do not
+  // apply even an otherwise usable prefix of the pack in either game.
+  const invalid = (reason: string): CsvRow[] => {
+    issues.push({ rowNumber, severity: 'error', message: `${rowNumber}행: ${reason} 파일을 고쳐 다시 올려 주세요.` });
+    return [];
+  };
 
   for (let i = 0; i < clean.length; i += 1) {
     const ch = clean[i];
@@ -89,29 +111,33 @@ function parseCsvRows(text: string): string[][] {
           i += 1;
         } else {
           inQuotes = false;
+          closedQuote = true;
         }
       } else {
+        if (ch === '\n') line += 1;
         field += ch;
       }
-    } else if (ch === '"') {
-      inQuotes = true;
     } else if (ch === ',') {
       row.push(field);
       field = '';
+      closedQuote = false;
     } else if (ch === '\n') {
-      row.push(field);
-      rows.push(row);
-      row = [];
+      finishRow();
+      line += 1;
+      rowNumber = line;
+    } else if (closedQuote) {
+      if (!/\s/.test(ch)) return invalid('닫는 큰따옴표 뒤에는 쉼표나 줄바꿈이 필요해요.');
+    } else if (ch === '"' && !field.trim()) {
+      // A quote inside ordinary prose is literal, not the start of a multiline field.
+      inQuotes = true;
       field = '';
     } else {
       field += ch;
     }
   }
-  if (field.length > 0 || row.length > 0) {
-    row.push(field);
-    rows.push(row);
-  }
-  return rows.filter((r) => r.some((cell) => cell.trim().length > 0));
+  if (inQuotes) return invalid('닫는 큰따옴표가 없어요.');
+  finishRow();
+  return rows;
 }
 
 function parseDifficulty(raw: string | undefined): DifficultyLevel {
@@ -125,16 +151,18 @@ export function parseCsvText(
   text: string,
   encoding: 'UTF-8' | 'EUC-KR' = 'UTF-8',
 ): CsvParseResult {
-  const rawRows = parseCsvRows(text);
   const issues: CsvValidationIssue[] = [];
+  const rawRows = parseCsvRows(text, issues);
   const questions: CsvQuestion[] = [];
 
   if (rawRows.length < 2) {
-    issues.push({
-      rowNumber: 1,
-      severity: 'error',
-      message: '헤더 행과 최소 1개의 문제 행이 필요해요. (필수 열: 문제, 정답)',
-    });
+    if (!issues.length) {
+      issues.push({
+        rowNumber: rawRows[0]?.rowNumber ?? 1,
+        severity: 'error',
+        message: '헤더 행과 최소 1개의 문제 행이 필요해요. (필수 열: 문제, 정답)',
+      });
+    }
     return {
       questions: [],
       issues,
@@ -150,7 +178,7 @@ export function parseCsvText(
   }
 
   const headerMap = new Map<string, number>();
-  rawRows[0].forEach((rawCol, idx) => {
+  rawRows[0].cells.forEach((rawCol, idx) => {
     const key = rawCol.trim().toLowerCase();
     const mapped = HEADER_ALIASES[key] ?? HEADER_ALIASES[rawCol.trim()];
     if (mapped && !headerMap.has(mapped)) {
@@ -160,7 +188,7 @@ export function parseCsvText(
 
   if (!headerMap.has('question') || !headerMap.has('answer')) {
     issues.push({
-      rowNumber: 1,
+      rowNumber: rawRows[0].rowNumber,
       severity: 'error',
       message: '필수 헤더 열 `문제`(question)와 `정답`(answer)을 찾을 수 없어요.',
     });
@@ -188,8 +216,7 @@ export function parseCsvText(
   const byDifficulty: Record<DifficultyLevel, number> = { easy: 0, medium: 0, hard: 0 };
 
   for (let i = 1; i < rawRows.length; i += 1) {
-    const r = rawRows[i];
-    const rowNumber = i + 1;
+    const { cells: r, rowNumber } = rawRows[i];
     const questionText = getCell(r, 'question');
     const rawAnswer = getCell(r, 'answer');
 

@@ -95,6 +95,9 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
   useAtlasHostAudio(pub);
   const joinUrl = host.roomCode ? atlasStudentUrl(host.roomCode) : null;
   const qr = useQr(joinUrl);
+  const csvRequest = React.useRef(0);
+  const [csvLoading, setCsvLoading] = useState(false);
+  useEffect(() => () => { csvRequest.current += 1; }, []);
   const [csvNote, setCsvNote] = useState<string | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   const closeGuide = useCallback(() => setGuideOpen(false), []);
@@ -133,16 +136,27 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
   const boardTeams = pub.blindRanking ? pub.teams : rankedTeams;
 
   const onCsvFile = async (file: File) => {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const { text, encoding } = decodeCsvBytes(bytes);
-    const res = parseCsvText(text, encoding);
-    if (res.questions.length === 0) {
-      setCsvNote(`문제를 읽지 못했어요. (오류 ${res.issues.length}건)`);
-      return;
+    const request = ++csvRequest.current;
+    setCsvLoading(true);
+    setCsvNote('문제 파일을 읽는 중이에요…');
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (request !== csvRequest.current) return;
+      const { text, encoding } = decodeCsvBytes(bytes);
+      const res = parseCsvText(text, encoding);
+      if (res.questions.length === 0) {
+        setCsvNote(`기존 문제팩 유지 · ${res.issues[0]?.message ?? '문제를 읽지 못했어요.'}`);
+        return;
+      }
+      host.setQuestions(res.questions);
+      setPackId('custom');
+      const excluded = res.issues.length ? ` · 오류 ${res.issues.length}건 제외 (첫 오류: ${res.issues[0].rowNumber}행)` : '';
+      setCsvNote(`${file.name} · ${res.questions.length}문항 적용${excluded}`);
+    } catch {
+      if (request === csvRequest.current) setCsvNote('파일을 읽지 못했어요. CSV 파일을 다시 선택해 주세요.');
+    } finally {
+      if (request === csvRequest.current) setCsvLoading(false);
     }
-    host.setQuestions(res.questions);
-    setPackId('custom');
-    setCsvNote(`${file.name} · ${res.questions.length}문항 적용`);
   };
 
   // ------------------------------------------------------------------ 로비 (전광판: QR을 크게, 설정은 한쪽으로)
@@ -212,6 +226,8 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
                   value={packId}
                   onChange={(e) => {
                     const id = e.target.value;
+                    csvRequest.current += 1;
+                    setCsvLoading(false);
                     setPackId(id);
                     if (id !== 'custom') {
                       host.setQuestions(getSamplePackQuestions(id));
@@ -225,12 +241,16 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               </label>
               <label className="atlas-btn is-ghost atlas-file">
                 CSV 올리기
-                <input type="file" accept=".csv,text/csv" onChange={(e) => e.target.files?.[0] && onCsvFile(e.target.files[0])} />
+                <input type="file" accept=".csv,text/csv" onChange={(e) => {
+                  const file = e.currentTarget.files?.[0];
+                  e.currentTarget.value = '';
+                  if (file) void onCsvFile(file);
+                }} />
               </label>
               <a className="atlas-btn is-ghost" href={`${import.meta.env.BASE_URL}templates/junction-quiz-template.csv`} download>빈 양식</a>
               <button type="button" className="atlas-btn is-ghost" onClick={() => host.addBotPlayers(5)}>봇 +5</button>
             </div>
-            {csvNote && <p className="atlas-note">{csvNote}</p>}
+            {csvNote && <p role="status" className="atlas-note">{csvNote}</p>}
             <div className="atlas-setup2 atlas-game-settings" aria-label="게임 설정">
               <RoundStepper value={pub.maxRounds} min={pub.roundMin} max={pub.roundMax} onChange={host.setRounds} />
               <label className="atlas-setup2-field">
@@ -243,7 +263,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               </label>
               <span className="atlas-note">예상 {estimateMinutes(pub.maxRounds, pub.pace)}분 · 지도는 시작할 때마다 새로 섞여요</span>
             </div>
-            <button type="button" className="atlas-btn is-primary is-xl atlas-start" disabled={n === 0} onClick={host.next}>
+            <button type="button" className="atlas-btn is-primary is-xl atlas-start" disabled={n === 0 || csvLoading} onClick={host.next}>
               게임 시작 ▶
             </button>
           </section>

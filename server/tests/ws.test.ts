@@ -120,6 +120,31 @@ describe('WebSocket 3-Role Switching & State Projection Integration', () => {
     }
   });
 
+  it('keeps the active pack when a fourth CSV item is left inside an open quote', () => {
+    const rm = new RoomManager(false);
+    try {
+      const { roomCode } = rm.createRoom('777777');
+      const engine = rm.getRoom(roomCode)!.engine;
+      const received: string[] = [];
+      const ws = { readyState: 1, send: (data: string) => received.push(data) };
+      const session: ClientSession = { ws, roomCode, role: 'teacher' };
+      const upload = (csvText: string, packName: string) => {
+        rm.handleMessage(session, JSON.stringify({ action: 'teacher:uploadCsv', csvText, packName }));
+      };
+      const valid = '문제,정답\n가,1\n나,2\n다,3';
+      upload(valid, '원본');
+      const before = engine.projectTeacherControl().csvStats;
+      expect(before).toMatchObject({ packName: '원본', totalQuestions: 3 });
+      upload(valid + '\n\n라,"4\n마,5', '오류');
+      expect(engine.projectTeacherControl().csvStats).toEqual(before);
+      expect(received.map((data) => JSON.parse(data))).toContainEqual(
+        expect.objectContaining({ type: 'action_result', ok: false, error: expect.stringContaining('6행') }),
+      );
+    } finally {
+      rm.destroy();
+    }
+  });
+
   it('B-1 & B-2 Fuzz: survives null/string/NaN/negative/malformed payloads on every action without crashing or corrupting numeric state', () => {
     const rm = new RoomManager(false);
     try {
