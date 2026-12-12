@@ -428,7 +428,7 @@ export class RoomManager {
             if (csvParsed.questions.length < 3) {
               result = {
                 ok: false,
-                error: `유효한 문항이 ${csvParsed.questions.length}개뿐이에요. 최소 3개 이상 필요해요.`,
+                error: csvParsed.issues[0]?.message ?? `유효한 문항이 ${csvParsed.questions.length}개뿐이에요. 최소 3개 이상 필요해요.`,
               };
             } else {
               result = engine.setCsvQuestions(packName, csvParsed.questions);

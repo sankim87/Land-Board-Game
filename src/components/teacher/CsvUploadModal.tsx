@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { decodeCsvBytes, parseCsvText } from '../../../platform/csv/parser.js';
 import { CSV_TEMPLATE_TEXT, SAMPLE_CSV_PACKS } from '../../../platform/csv/samples.js';
 import type { CsvParseResult } from '../../../platform/plugin.js';
@@ -12,26 +12,38 @@ interface CsvUploadModalProps {
   onApplyCustomCsv: (packName: string, csvText: string) => void;
 }
 
-export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
-  open,
+// A closed picker must not retain a previous file or a read still in flight.
+export const CsvUploadModal: React.FC<CsvUploadModalProps> = (props) =>
+  props.open ? <CsvUploadSession {...props} /> : null;
+
+const CsvUploadSession: React.FC<CsvUploadModalProps> = ({
   currentPackName,
   onClose,
   onApplySample,
   onApplyCustomCsv,
 }) => {
-  const [customName, setCustomName] = useState('');
-  const [customText, setCustomText] = useState('');
-  const [preview, setPreview] = useState<CsvParseResult | null>(null);
-
-  if (!open) return null;
+  const latest = useRef(0);
+  const [upload, setUpload] = useState<{
+    name: string;
+    text: string;
+    preview: CsvParseResult;
+  } | null>(null);
+  const [status, setStatus] = useState('');
+  const preview = upload?.preview;
 
   const handleFile = async (file: File) => {
-    const buf = new Uint8Array(await file.arrayBuffer());
-    const { text, encoding } = decodeCsvBytes(buf);
-    const parsed = parseCsvText(text, encoding);
-    setCustomName(file.name.replace(/\.csv$/i, ''));
-    setCustomText(text);
-    setPreview(parsed);
+    const request = ++latest.current;
+    setUpload(null);
+    setStatus(`${file.name} 읽는 중…`);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (request !== latest.current) return;
+      const { text, encoding } = decodeCsvBytes(bytes);
+      setUpload({ name: file.name, text, preview: parseCsvText(text, encoding) });
+      setStatus('');
+    } catch {
+      if (request === latest.current) setStatus('파일을 읽지 못했어요. CSV로 저장한 뒤 다시 선택해 주세요.');
+    }
   };
 
   const downloadTemplate = () => {
@@ -47,7 +59,7 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
-        className="modal-panel fx-float-in"
+        className="modal-panel fx-float-in csv-picker"
         role="dialog"
         aria-modal="true"
         aria-label="교사 CSV 문제팩 설정"
@@ -75,7 +87,7 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
           </button>
         </div>
 
-        <div style={{ padding: 26, display: 'flex', flexDirection: 'column', gap: 22 }}>
+        <div style={{ padding: 'clamp(14px, 4vw, 26px)', display: 'flex', flexDirection: 'column', gap: 22 }}>
           {/* Built-in Sample Packs */}
           <div>
             <div style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--ink-primary)', marginBottom: 10 }}>
@@ -115,7 +127,7 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
           </div>
 
           {/* Custom CSV Upload + Downloadable Templates */}
-          <div style={{ borderTop: '1.5px dashed var(--border-strong)', paddingTop: 20, display: 'grid', gap: 14 }}>
+          <div style={{ borderTop: '1.5px dashed var(--border-strong)', paddingTop: 20, display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 14 }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
               <span style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--ink-primary)' }}>
                 2. 내 교과 CSV 양식 다운로드 & 업로드 (UTF-8 / 엑셀 EUC-KR 자동 감지)
@@ -181,7 +193,7 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
                     <tr>
                       <td>지구는 태양 주위를 공전한다.</td>
                       <td><strong>O</strong></td>
-                      <td>(비워두면 자동 OX)</td>
+                      <td>O | X (보기1에 O, 보기2에 X)</td>
                       <td>하 / 지구과학</td>
                     </tr>
                     <tr>
@@ -195,7 +207,7 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
               </div>
             </div>
 
-            <label
+            <label className="csv-select"
               style={{
                 display: 'block',
                 border: '2px dashed var(--border-strong)',
@@ -209,14 +221,15 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
               <input
                 type="file"
                 accept=".csv,text/csv"
-                style={{ display: 'none' }}
+                aria-label="문제 CSV 파일 선택"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
+                  e.currentTarget.value = '';
                   if (file) void handleFile(file);
                 }}
               />
               <div style={{ fontWeight: 800, fontSize: 16, color: 'var(--ink-primary)' }}>
-                작성한 CSV 파일을 클릭해서 업로드하세요
+                CSV 파일 선택 · 적용 전에 먼저 확인해요
               </div>
               <div style={{ fontSize: 14, color: 'var(--ink-secondary)', marginTop: 6 }}>
                 필수 열: <code>문제,정답</code> · 선택 열: <code>보기1~4,난이도,주제,해설</code>
@@ -226,69 +239,43 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
               </div>
             </label>
 
-            {preview && (
-              <div
-                style={{
-                  marginTop: 14,
-                  padding: 16,
-                  borderRadius: 14,
-                  background: '#FFFFFF',
-                  border: '1.5px solid var(--border-light)',
-                }}
-              >
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                  <span className="badge badge-dark">{preview.encoding}</span>
-                  <span className="badge badge-green">유효 문항 {preview.stats.validCount}개</span>
-                  <span className="badge badge-slate">
-                    객관식 {preview.stats.byType.choice} · OX {preview.stats.byType.ox} · 단답 {preview.stats.byType.short}
-                  </span>
-                  {preview.issues.length > 0 && (
-                    <span className="badge badge-red">오류 행 {preview.issues.length}건</span>
-                  )}
+            <div role="status" aria-live="polite" className="csv-status">{status}</div>
+            {upload && preview && (
+              <section className="csv-check" aria-label="업로드할 문제팩 확인" aria-live="polite">
+                <div className="csv-check-head">
+                  <strong><FileIcon size={17} /> {upload.name}</strong>
+                  <span className="badge badge-slate">{preview.encoding}</span>
                 </div>
-
-                {preview.stats.validCount < 30 && (
-                  <div
-                    style={{
-                      marginTop: 10,
-                      padding: '10px 12px',
-                      borderRadius: 10,
-                      background: '#FDF4DC',
-                      border: '1px solid #E6C477',
-                      color: '#6A4205',
-                      fontSize: 14,
-                      fontWeight: 700,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 8,
-                    }}
-                  >
-                    <AlertIcon size={17} color="#B45309" />
-                    <span>권장 문항 수(30문항)보다 적어요 ({preview.stats.validCount}문항). 5라운드 페어 수업 중 일부 문항이 재사용될 수 있어요.</span>
+                <p className="csv-counts">
+                  <strong>적용 가능 {preview.stats.validCount}문항</strong>
+                  <span>객관식 {preview.stats.byType.choice} · OX {preview.stats.byType.ox} · 단답 {preview.stats.byType.short}</span>
+                </p>
+                {preview.issues.length > 0 && (
+                  <div className="csv-issues">
+                    <strong><AlertIcon size={17} /> 수정할 곳 {preview.issues.length}건 · 원본 CSV의 줄 번호 기준</strong>
+                    <ul tabIndex={0} aria-label="수정할 행">
+                      {preview.issues.map((issue, idx) => <li key={idx}>{issue.message}</li>)}
+                    </ul>
                   </div>
                 )}
-
-                {preview.issues.length > 0 && (
-                  <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 13.5, color: 'var(--accent-crimson-ink)' }}>
-                    {preview.issues.slice(0, 6).map((iss, idx) => (
-                      <li key={idx}>{iss.message}</li>
-                    ))}
-                  </ul>
+                {preview.stats.validCount < 3 ? (
+                  <p>최소 3문항이 필요해요. 파일을 수정한 뒤 같은 파일을 다시 선택할 수 있어요.</p>
+                ) : preview.stats.validCount < 30 && (
+                  <p>5라운드 페어 수업에서는 30문항보다 적으면 같은 문제가 다시 나올 수 있어요.</p>
                 )}
-
-                <div style={{ marginTop: 14, display: 'flex', justifyContent: 'flex-end' }}>
-                  <button
-                    className="btn btn-agree"
-                    disabled={preview.stats.validCount < 3}
-                    onClick={() => {
-                      onApplyCustomCsv(customName || '교사 업로드 CSV', customText);
-                      onClose();
-                    }}
-                  >
-                    이 CSV ({preview.stats.validCount}문항) 적용하기
-                  </button>
-                </div>
-              </div>
+                <button
+                  type="button"
+                  className="btn btn-agree"
+                  disabled={preview.stats.validCount < 3}
+                  onClick={() => {
+                    onApplyCustomCsv(upload.name.replace(/\.csv$/i, '') || '교사 업로드 CSV', upload.text);
+                    onClose();
+                  }}
+                >
+                  {preview.issues.length > 0 && preview.stats.validCount >= 3 ? '오류 행 제외 · ' : ''}
+                  {preview.stats.validCount}문항 적용하기
+                </button>
+              </section>
             )}
           </div>
         </div>

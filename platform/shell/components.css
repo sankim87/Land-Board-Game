@@ -1705,6 +1705,34 @@
   margin-bottom: 16px;
 }
 
+.csv-picker { overflow-wrap: anywhere; }
+.csv-picker .csv-template-box { grid-template-columns: minmax(0, 1fr); }
+.csv-select { position: relative; }
+.csv-select input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.csv-select:focus-within { outline: 3px solid #066e50; outline-offset: 3px; }
+.csv-status:empty { display: none; }
+.csv-status { font-size: 14px; font-weight: 700; }
+.csv-check {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  background: #fff;
+  border: 1.5px solid var(--border-light);
+  border-radius: 14px;
+  padding: 16px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink-secondary);
+}
+.csv-check p { margin: 0; }
+.csv-check-head, .csv-counts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.csv-check-head strong { font-size: 16px; color: var(--ink-primary); min-width: 0; }
+.csv-check svg { vertical-align: middle; }
+.csv-counts strong { color: #066e50; font-size: 16px; }
+.csv-issues { padding: 12px; background: #fff3ed; border-left: 4px solid #bd4429; border-radius: 8px; color: #862c18; }
+.csv-issues ul { max-height: 10rem; overflow-y: auto; margin: 6px 0 0; padding-left: 20px; }
+.csv-check button { min-height: 44px; white-space: normal; }
+
 .csv-template-box {
   background: #f8fafc;
   border: 1.5px solid #e2e8f0;
