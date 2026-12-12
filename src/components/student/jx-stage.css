@@ -270,6 +270,13 @@
   pointer-events: none;
   box-shadow: 0 6px 16px -8px rgba(15, 23, 42, 0.6);
 }
+.jx-map-pill.is-toast {
+  max-width: 92%;
+  width: max-content;
+  text-align: center;
+  white-space: normal;
+  word-break: keep-all;
+}
 .jx-map-pill.is-gold {
   background: #fde68a;
   color: #78350f;
@@ -430,32 +437,227 @@
   color: #fce49c;
 }
 
-.jx-route-slots {
+/* 경로 확정 → 출발: 같은 역 순서로 읽는 노선표. */
+.jx-sheet:has(.jx-route-head) .jx-sheet-actions .btn {
+  padding-inline: 6px;
+}
+.jx-sheet:has(.jx-route-head) .jx-sheet-actions .btn-outline {
+  flex-basis: 16px;
+}
+.jx-sheet:has(.jx-picker:not([hidden]), .jx-risk-list) {
+  max-height: 56%;
+}
+@media (max-height: 660px) {
+  .jx-stage-map .jx-map-pill {
+    bottom: 3px;
+    padding: 4px 10px;
+    font-size: 12px;
+  }
+  .jx-sheet:has(.jx-rail) {
+    gap: 5px;
+    padding-bottom: calc(9px + env(safe-area-inset-bottom, 0px));
+  }
+}
+.jx-route-head {
+  min-height: 40px;
+}
+.jx-route-head .mono {
+  color: #066e50;
+  font-size: 15px;
+}
+.jx-picker-toggle,
+.jx-picker button {
+  border: none;
+  border-radius: 10px;
+  background: #e6f0fa;
+  color: #174569;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  min-height: 40px;
+  padding: 0 12px;
+}
+.jx-picker:not([hidden]) {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
   gap: 6px;
 }
-.jx-route-slot {
-  height: 44px;
+.jx-picker button {
+  display: grid;
+  place-items: center;
+  min-height: 54px;
+  padding: 4px 0;
+  font-size: 12px;
+}
+.jx-picker .mono {
+  font-size: 17px;
+}
+.jx-sheet button:focus-visible,
+.jx-moment-result button:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+.jx-rail {
+  --rail: #64e6c0;
+  --signal: #ffda82;
+  --spacing: calc(100% / (var(--hops) + 1));
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   border-radius: 12px;
-  border: 2px dashed #cbd5e1;
-  display: inline-flex;
+  background: #192c3d;
+  color: #fff;
+}
+.jx-rail-stop {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 8px 0 7px;
+  font-size: 18px;
+  line-height: 1.1;
+}
+.jx-rail-stop + .jx-rail-stop::before {
+  content: '';
+  position: absolute;
+  top: 14px;
+  right: 50%;
+  width: 100%;
+  border-top: 4px solid var(--rail);
+}
+.jx-rail-pin {
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+  border: 4px solid var(--rail);
+  border-radius: 50%;
+  background: #192c3d;
+}
+.jx-rail-stop small {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 4px;
-  color: #94a3b8;
-  font-size: 16px;
-  font-weight: 900;
+  gap: 2px;
+  color: #c8d7e7;
+  font-size: 12px;
+  font-weight: 700;
 }
-.jx-route-slot.is-on {
-  border: 2px solid #2563eb;
-  background: #dbeafe;
-  color: #1d4ed8;
+.jx-rail-stop.is-empty {
+  --rail: #8093a7;
+  color: #c8d7e7;
 }
-.jx-route-slot.is-goal {
-  border-color: #c48417;
-  background: #fef3c7;
-  color: #78350f;
+.jx-rail-stop.is-empty::before,
+.jx-rail-stop.is-risk::before {
+  border-top-style: dashed;
+}
+.jx-rail-stop.is-goal small,
+.jx-rail-stop.is-goal b,
+.jx-rail-stop.is-risk {
+  color: var(--signal);
+}
+.jx-rail-stop.is-risk .jx-rail-pin,
+.jx-rail-stop.is-goal .jx-rail-pin {
+  border: 0;
+  background: var(--signal);
+  color: #192c3d;
+  text-align: center;
+  font: 900 14px/16px sans-serif;
+}
+.jx-rail-stop.is-risk::before {
+  border-color: var(--signal);
+}
+.jx-rail-engine {
+  position: absolute;
+  z-index: 2;
+  top: 4px;
+  left: calc(100% - var(--spacing) / 2);
+  display: grid;
+  place-items: center;
+  transform: translateX(-50%);
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--signal);
+  color: #192c3d;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .jx-rail-stop:not(.is-empty) .jx-rail-pin {
+    animation: jxSignalOn 240ms ease-out;
+  }
+  .jx-rail-engine {
+    animation: jxRailRun calc(var(--hops) * 340ms) ease-in-out 450ms both;
+  }
+}
+@keyframes jxSignalOn {
+  from { transform: scale(0.5); }
+  65% { transform: scale(1.2); }
+}
+@keyframes jxRailRun {
+  from { left: calc(var(--spacing) / 2); }
+}
+
+/* 나란히 놓을 공간이 있을 때는 지도 높이를 시트에 양보하지 않는다. */
+@media (orientation: landscape) and (min-width: 640px) {
+  .mobile-app.jx-app.is-stage {
+    max-width: 1180px;
+  }
+  .jx-stage {
+    flex-direction: row;
+  }
+  .jx-stage-map {
+    min-width: 0;
+  }
+  .jx-app .jx-stage .jx-sheet {
+    width: clamp(300px, 39vw, 396px);
+    max-height: none;
+    min-height: 0;
+    align-content: start;
+    grid-auto-rows: max-content;
+    border-radius: 0;
+    padding: 12px 14px;
+    box-shadow: -6px 0 18px -8px #0f172a33;
+  }
+  .jx-stage .jx-sheet-grab {
+    display: none;
+  }
+}
+@media (orientation: landscape) and (min-width: 900px) and (min-height: 550px) {
+  .jx-stage {
+    background: repeating-linear-gradient(135deg, #f3efe6, #f3efe6 8px, #eee8dc 8px, #eee8dc 9px);
+  }
+  .jx-app .jx-stage .jx-sheet {
+    align-self: center;
+    max-height: calc(100% - 32px);
+    padding: 20px;
+    margin-inline: 16px;
+    border-radius: 18px;
+    box-shadow: 0 6px 22px #0f172a1a;
+  }
+}
+.mobile-frame-outer .jx-moment-card {
+  max-height: 94dvh;
+  overflow-y: auto;
+  padding: 18px 14px 10px;
+}
+.mobile-frame-outer .jx-moment-tap {
+  min-height: 36px;
+  margin: 0;
+  border: 0;
+  border-radius: 10px;
+  background: #eef2f7;
+  color: #344458;
+  cursor: pointer;
+}
+@media (max-height: 480px) {
+  .mobile-frame-outer .jx-moment-card {
+    width: min(86vw, 440px);
+    padding: 10px 14px;
+    gap: 5px;
+  }
+  .mobile-frame-outer .jx-moment-icon { display: none; }
+  .mobile-frame-outer .jx-moment-title { font-size: 22px; }
+  .mobile-frame-outer .jx-moment-line { font-size: 15px; }
 }
 
 .jx-pill {
@@ -607,16 +809,6 @@
   100% { transform: translateX(60vw); opacity: 0; }
 }
 
-/* 알림이 시트·탭을 가리지 않게 위로 */
-.mobile-frame-outer:has(.jx-sheet) .toast-banner {
-  top: 100px;
-  bottom: auto;
-  max-width: 210px;
-  padding: 8px 12px;
-  font-size: 13px;
-  text-align: center;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .jx-sheet,
   .jx-menu,
@@ -629,24 +821,17 @@
 
 /* 확정 단계 경고: 엔진이 알려 준 이유를 구간마다 한 줄씩 */
 .jx-risk-list {
-  margin: 0;
+  margin: 6px 0 0;
   padding: 0;
   list-style: none;
   display: grid;
   gap: 3px;
-}
-.jx-risk-list li {
-  display: flex;
-  align-items: flex-start;
-  gap: 5px;
   font-size: 13.5px;
   line-height: 1.4;
-  font-weight: 700;
   color: #9f1239;
 }
-.jx-risk-list svg {
-  flex: none;
-  margin-top: 2px;
+.jx-risk-list b {
+  white-space: nowrap;
 }
 
 /* 지도 위 화살표 단추: 키보드로 고를 때 테두리를 굵게 */

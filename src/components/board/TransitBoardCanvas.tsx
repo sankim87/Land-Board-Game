@@ -5,6 +5,7 @@ import type {
   PublicPosting,
   RailEdge,
 } from '../../../games/junction/shared/types.js';
+import { routeOptionTag } from './routeOption.js';
 import { Cube25dIcon } from '../icons/GameIcons.js';
 
 interface TransitBoardCanvasProps {
@@ -1936,30 +1937,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                   const a = posOf(from);
                   const b = posOf(to);
                   const deg = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
-                  const owner = e.ownerTrainId ? trainById.get(e.ownerTrainId) : null;
-                  // 엔진과 같은 조건: 이번 라운드 무료 광장에 내 열차가 참여했으면 그 광장 선로는 표 없이 지나간다.
-                  const plazaFree =
-                    e.kind === 'private' &&
-                    owner?.id !== highlightTrainId &&
-                    map.plazas.some(
-                      (pl) =>
-                        pl.freeActiveRound === board.round &&
-                        Boolean(highlightTrainId) &&
-                        pl.participantTrainIds.includes(highlightTrainId!) &&
-                        pl.edgeIds.includes(e.id),
-                    );
-                  const tag =
-                    plazaFree
-                      ? { text: '광장 무료', fill: '#DCFCE7', ink: '#14532D' }
-                      : e.kind === 'public'
-                      ? { text: '무료', fill: '#DCFCE7', ink: '#14532D' }
-                      : e.kind === 'candidate'
-                        ? selectedBuildEdgeId === eid
-                          ? { text: '내가 지음', fill: '#DBEAFE', ink: '#1E3A8A' }
-                          : { text: '미개통', fill: '#E2E8F0', ink: '#334155' }
-                        : owner?.id === highlightTrainId
-                          ? { text: '내 선로', fill: '#DCFCE7', ink: '#14532D' }
-                          : { text: `${owner?.numberLabel ?? '?'}호 표`, fill: '#FEF3C7', ink: '#78350F' };
+                  const tag = routeOptionTag(board, e, highlightTrainId, selectedBuildEdgeId);
                   const r = 24 * Math.min(1.2, Math.max(0.75, ui * 1.4));
                   return (
                     <g
