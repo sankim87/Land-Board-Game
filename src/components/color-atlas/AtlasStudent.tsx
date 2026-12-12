@@ -14,6 +14,9 @@ import type {
 } from '../../../games/color-atlas/engine/atlasGame.js';
 import { joinAtlasRoom, type AtlasStudentClient } from '../../../platform/transport/atlas/atlasTransport.js';
 import { AtlasBoard, type BoardMarker, type BoardPing } from './AtlasBoard.js';
+import { COOP_BONUS, INK_TRAP_COST, SHIELD_COST } from '../../../games/color-atlas/engine/boardResolver.js';
+import { TERRAIN_META } from '../../../games/color-atlas/shared/themeTokens.js';
+import { deployBlocker, paintPreview } from './atlasReadout.js';
 import { useCoordToggle } from './AtlasBoardView.js';
 import { atlasAsset, emblemAsset, svgFallback } from './atlasAssets.js';
 import { AtlasGuide } from './AtlasGuide.js';
@@ -44,8 +47,8 @@ const NAME_KEY = 'lbg_atlas_student_name';
 type StudentTab = 'now' | 'map' | 'mission' | 'team';
 const ACTIONS: Array<{ id: DeployAction; label: string; cost: string; asset: 'action-capture' | 'action-shield' | 'action-ink-trap'; help: string }> = [
   { id: 'CAPTURE', label: '점령', cost: '물감 걸기', asset: 'action-capture', help: '인접한 빈 땅·상대 땅에 물감을 걸어 차지해요.' },
-  { id: 'SHIELD', label: '방어 코팅', cost: '15', asset: 'action-shield', help: '우리 땅 1칸의 공격을 한 번 막아요.' },
-  { id: 'INK_TRAP', label: '먹물 함정', cost: '15', asset: 'action-ink-trap', help: '우리 땅이나 붙은 빈 땅에 숨겨 둬요. 걸린 팀은 실패해요.' },
+  { id: 'SHIELD', label: '방어 코팅', cost: String(SHIELD_COST), asset: 'action-shield', help: '우리 땅 1칸의 공격을 한 번 막아요.' },
+  { id: 'INK_TRAP', label: '먹물 함정', cost: String(INK_TRAP_COST), asset: 'action-ink-trap', help: '우리 땅이나 붙은 빈 땅에 숨겨 둬요. 걸린 팀은 실패해요.' },
 ];
 const DIFFS = [
   { id: 'easy', label: '쉬움', reward: 10 },
@@ -140,7 +143,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   // 출격 초안 (확정 전 로컬 상태)
   const [selKey, setSelKey] = useState<string | null>(null);
   const [act, setAct] = useState<DeployAction>('CAPTURE');
-  const [paint, setPaint] = useState(10);
+  const [paint, setPaint] = useState<number | null>(null);
   const [card, setCard] = useState<CardKind | null>(null);
   const [tab, setTab] = useState<StudentTab>('now');
   const [peek, setPeek] = useState(false);
@@ -262,8 +265,8 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
       setSelKey(null);
       setAct('CAPTURE');
     } else {
-      // 출격 단계가 시작되면 기본값을 보유 물감 전부로 맞춘다.
-      setPaint(Math.max(1, privRef.current?.me.paint ?? 1));
+      // 단계 전환보다 늦게 온 드론 보급도 반영한다. 직접 조절한 뒤에는 초안을 유지한다.
+      setPaint(null);
     }
   }, [pub?.phase, pub?.round]);
   useEffect(() => {
@@ -335,18 +338,27 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
     : undefined;
   const selTile = selKey ? pub.tiles.find((t) => t.key === selKey) ?? null : null;
   const minInvest = selKey ? priv.minInvest[selKey] ?? 10 : 10;
-  const teamPaintOnSel = priv.teammates.filter((t) => t.deployment?.tileKey === selKey && t.deployment.action === 'CAPTURE').reduce((a, t) => a + (t.deployment?.paint ?? 0), 0);
   // 슬라이더 값은 보유 물감을 넘을 수 없다. 표시·검사·전송 모두 같은 값을 쓴다.
-  const effectivePaint = Math.max(0, Math.min(paint, priv.me.paint));
-  const cost = act === 'CAPTURE' ? effectivePaint : 15;
+  const effectivePaint = Math.max(0, Math.min(paint ?? priv.me.paint, priv.me.paint));
+  const cost = act === 'CAPTURE' ? effectivePaint : act === 'SHIELD' ? SHIELD_COST : INK_TRAP_COST;
   const useCard = act === 'CAPTURE' ? card : null;
-  const canConfirm = Boolean(selKey && legalFor.includes(selKey) && cost <= priv.me.paint && (act !== 'CAPTURE' || effectivePaint >= 1));
+  const blocker = deployBlocker(act, legalFor, selKey, priv.me.paint, cost);
+  const isTarget = !!selKey && legalFor.includes(selKey);
+  const preview = act === 'CAPTURE' && selKey && isTarget
+    ? paintPreview(priv.teammates, selKey, effectivePaint, minInvest) : null;
+  const terrain = selTile && TERRAIN_META[selTile.terrain as keyof typeof TERRAIN_META];
+  const ownerName = selTile?.owner === myTeam?.id ? '우리 땅'
+    : pub.teams.find((t) => t.id === selTile?.owner)?.name.split(' ')[0] ?? '중립';
+  const accepted = priv.deployment;
+  const acceptedTile = pub.tiles.find((t) => t.key === accepted?.tileKey);
+  const reveal = pub.phase === 'REVEAL' ? pub.lastReveal : null;
+  const mapPicking = pub.phase === 'DEPLOY' && !accepted?.gateQuestion;
   const confirmed =
-    priv.deployment &&
-    priv.deployment.tileKey === selKey &&
-    priv.deployment.action === act &&
-    (priv.deployment.card ?? null) === useCard &&
-    (act !== 'CAPTURE' || priv.deployment.paint === effectivePaint);
+    accepted &&
+    accepted.tileKey === selKey &&
+    accepted.action === act &&
+    (accepted.card ?? null) === useCard &&
+    (act !== 'CAPTURE' || accepted.paint === effectivePaint);
   const coolingDown = Date.now() < localCooldownUntil;
   const droneLeft = Math.max(0, Math.ceil((localDroneUntil - Date.now()) / 1000));
   const inGame = pub.phase !== 'LOBBY' && pub.phase !== 'RESULT';
@@ -361,8 +373,10 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
       lakeKeys={pub.lakes}
       teams={pub.teams.map((t) => ({ id: t.id, name: t.name, main: t.main, border: t.border }))}
       highlightKeys={interactive ? legalFor : []}
+      capturedKeys={reveal?.capturedKeys}
+      flippedKeys={reveal?.flippedKeys}
       selectedKey={interactive ? selKey : null}
-      selectColor={myTeam?.main}
+      selectColor={isTarget ? myTeam?.main : '#9F1239'}
       trapKeys={priv.teamTrapKeys}
       markers={markers}
       pings={pings}
@@ -371,6 +385,23 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
       onToggleLabels={toggleCoords}
       compact
     />
+  );
+
+  const targetTitle = selTile
+    ? `${terrain?.label ?? '타일'} · ${ownerName}`
+    : legalFor.length ? '지도에서 점선 칸을 누르세요' : '다른 행동을 골라요';
+  const actionName = ACTION_LABEL[act];
+  const targetHint = !legalFor.length ? `${actionName} 가능한 칸이 없어요`
+    : selTile && !isTarget ? `${actionName} 불가 · 다른 칸이나 행동을 골라요`
+    : `${actionName} 가능 ${legalFor.length}칸${selTile?.treasure ? ' · 보물 상자' : ''}`;
+  const targetReadout = (
+    <div className={`st-target ${selTile && !isTarget ? 'is-invalid' : ''}`} role="status" aria-atomic="true">
+      <b key={selKey}>{selTile?.label ?? <TargetIcon size={20} />}</b>
+      <div>
+        <strong>{targetTitle}</strong>
+        <small>{targetHint}</small>
+      </div>
+    </div>
   );
 
   const missionCard = priv.mission && (
@@ -426,7 +457,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   );
 
   return (
-    <div className="st-shell" style={teamStyle}>
+    <div className={`st-shell ${mapPicking && tab === 'now' ? 'is-planning' : ''}`} style={teamStyle}>
       {refreshGuard}
       <header className="st-head">
         <div className="st-team">
@@ -442,7 +473,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
           ) : null}
           <div>
             <b>{myTeam?.name ?? '팀 배정 대기'}</b>
-            <span>{priv.me.name}{online ? '' : ' · 연결 끊김'}</span>
+            <span>{online ? priv.me.name : '연결 끊김'}</span>
           </div>
         </div>
         <div className="st-head-right">
@@ -572,12 +603,8 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                     <div className="st-board">{board(true)}</div>
                     <section className="st-sheet" aria-label="출격 단계">
                       <ol className="st-steps">
-                        <li className={selKey ? 'is-done' : 'is-now'}>
-                          <span>1</span>
-                          <div>{selTile ? <b>{selTile.label} 선택</b> : <em>지도에서 점선 칸을 누르세요</em>}</div>
-                        </li>
-                        <li className={selKey ? 'is-now' : ''}>
-                          <span>2</span>
+                        <li>{targetReadout}</li>
+                        <li>
                           <div className="st-acts" role="radiogroup" aria-label="행동">
                             {ACTIONS.map((a) => (
                               <button key={a.id} type="button" role="radio" aria-checked={act === a.id} className={act === a.id ? 'is-on' : ''} onClick={() => setAct(a.id)}>
@@ -589,25 +616,28 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                           </div>
                         </li>
                         {act === 'CAPTURE' && (
-                          <li className={selKey ? 'is-now' : ''}>
-                            <span>3</span>
+                          <li>
                             <div className="st-slider">
+                              <span>내 물감</span>
                               <input type="range" min={priv.me.paint > 0 ? 1 : 0} max={Math.max(1, priv.me.paint)} value={effectivePaint} disabled={priv.me.paint <= 1} onChange={(e) => setPaint(Number(e.target.value))} aria-label="걸 물감" />
                               <b>{effectivePaint}</b>
                             </div>
-                            {selKey && (
-                              <div className="st-power" aria-label="팀 합계와 최소 물감">
-                                <i style={{ width: `${Math.min(100, ((teamPaintOnSel + effectivePaint) / Math.max(minInvest, 1)) * 100)}%` }} />
+                            {preview && (
+                              <div className={`st-power ${preview.shortfall ? 'is-short' : ''}`} role="status">
+                                <i style={{ width: `${Math.min(100, (preview.total / Math.max(minInvest, 1)) * 100)}%` }} />
                                 <span>
-                                  팀 합계 {teamPaintOnSel + effectivePaint} / 최소 {minInvest}
-                                  {priv.teammates.some((t) => t.deployment?.tileKey === selKey) ? ' · 합류 +10' : ''}
+                                  팀 물감 {preview.total} / 최소 {minInvest}
+                                  <strong>{preview.shortfall ? `${preview.shortfall} 더 필요`
+                                    : preview.others ? `협동 전투력 +${COOP_BONUS}` : '최소 충족'}</strong>
                                 </span>
                               </div>
                             )}
                           </li>
                         )}
                       </ol>
-                      <p className="st-hint">{ACTIONS.find((a) => a.id === act)?.help}</p>
+                      {!preview && (
+                        <p className="st-hint">{useCard === 'EXPRESS' ? '급행 점프로 두 칸 떨어진 땅에도 출격해요.' : ACTIONS.find((a) => a.id === act)?.help}</p>
+                      )}
 
                       {(priv.teamCards > 0 || priv.diplomacy.open) && (
                         <details className="st-extra" open={Boolean(card) || undefined}>
@@ -674,16 +704,22 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                       )}
 
                       <div className="st-confirm">
+                        {accepted && !confirmed && (
+                          <span className="st-saved" role="status">
+                            현재 등록: {acceptedTile?.label} · {ACTION_LABEL[accepted.action]} {accepted.paint}
+                            {accepted.card === 'EXPRESS' ? ' · 급행 점프' : accepted.card === 'BOMB' ? ' · 물감 폭탄' : ''}
+                          </span>
+                        )}
                         <button
                           type="button"
-                          className="atlas-btn is-primary is-xl"
-                          disabled={!canConfirm || Boolean(confirmed)}
-                          onClick={() => selKey && send({ type: 'deploy:set', tileKey: selKey, action: act, paint: act === 'CAPTURE' ? effectivePaint : 15, card: useCard })}
+                          className={`atlas-btn is-primary is-xl ${confirmed ? 'is-saved' : ''}`}
+                          disabled={!!blocker || Boolean(confirmed)}
+                          onClick={() => selKey && send({ type: 'deploy:set', tileKey: selKey, action: act, paint: cost, card: useCard })}
                         >
-                          {confirmed ? '출격 확정됨 ✓' : priv.deployment ? '출격 수정' : '출격 확정'}
+                          {confirmed ? `✓ ${selTile?.label} 출격 등록됨` : blocker ?? (accepted ? '수정 확정' : '출격 확정')}
                         </button>
                         {priv.deployment && (
-                          <button type="button" className="atlas-btn is-ghost" onClick={() => send({ type: 'deploy:clear' })}>취소</button>
+                          <button type="button" className="atlas-btn is-ghost" onClick={() => send({ type: 'deploy:clear' })}>출격 취소</button>
                         )}
                       </div>
                     </section>
@@ -717,6 +753,11 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                     </span>
                   ))}
                 </div>
+                {reveal && (reveal.capturedKeys.length > 0 || reveal.flippedKeys.length > 0) && (
+                  <button className="st-view-changes atlas-btn" type="button" onClick={() => setTab('map')}>
+                    <MapIcon size={20} /> 점령 {reveal.capturedKeys.length}칸 · 포위 {reveal.flippedKeys.length}칸 지도 보기
+                  </button>
+                )}
                 <h2 className="st-h">전체 판정</h2>
                 <ul>{pub.lastReveal?.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
               </div>
@@ -745,8 +786,18 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
         {/* ---------------- 지도 탭 ---------------- */}
         {tab === 'map' && (
           <div className="st-map">
-            <div className="st-map-board">{board(false)}</div>
-            <p className="st-dim st-map-note st-inline-ic">점선은 출격할 수 있는 칸, <TargetIcon size={14} /> 표시는 다른 팀의 표적 지정이에요.</p>
+            <div className="st-map-board">{board(mapPicking)}</div>
+            {mapPicking ? (
+              <div className="st-map-picker">
+                {targetReadout}
+                <button type="button" className="atlas-btn" onClick={() => setTab('now')}>출격 설정</button>
+              </div>
+            ) : (
+              <p className="st-dim st-map-note st-inline-ic">
+                {reveal ? '짙은 좌표는 점령, 금색 좌표는 포위로 바뀐 칸이에요.'
+                  : <><TargetIcon size={16} /> 표적 · 두 손가락으로 확대하거나 회전하세요.</>}
+              </p>
+            )}
           </div>
         )}
 

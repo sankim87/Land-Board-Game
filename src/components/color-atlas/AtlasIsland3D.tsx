@@ -1292,7 +1292,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     compact,
     lakeKey,
   ]);
-  const overlayKey = JSON.stringify([showLabels, pings]);
+  const overlayKey = JSON.stringify([showLabels, pings, capturedKeys, flippedKeys]);
   useEffect(() => {
     rt.current.labelsDirty = true;
     rt.current.dirty = true;
@@ -1928,21 +1928,22 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     >
       <div className="atlas-island-sky" aria-hidden />
       <div ref={labelLayerRef} className="atlas-island-labels" aria-hidden>
-        {showLabels &&
-          tiles.map((t) => {
-            const owner = t.owner ? teamById.get(t.owner) : null;
-            return (
-              <span
-                key={t.key}
-                ref={(el) => {
-                  if (el) rt.current.labelEls.set(t.key, el);
-                  else rt.current.labelEls.delete(t.key);
-                }}
-                className={`atlas-island-label ${selectedKey === t.key ? 'is-selected' : ''}`} style={owner ? { borderColor: owner.border } : undefined}>
-                {t.label}
-              </span>
-            );
-          })}
+        {tiles.map((t) => {
+          const change = flippedKeys.includes(t.key) ? 'is-flipped' : capturedKeys.includes(t.key) ? 'is-captured' : '';
+          if (!showLabels && !change) return null;
+          const owner = t.owner ? teamById.get(t.owner) : null;
+          return (
+            <span
+              key={t.key}
+              ref={(el) => {
+                if (el) rt.current.labelEls.set(t.key, el);
+                else rt.current.labelEls.delete(t.key);
+              }}
+              className={`atlas-island-label ${change} ${selectedKey === t.key ? 'is-selected' : ''}`} style={owner ? { borderColor: owner.border } : undefined}>
+              {t.label}
+            </span>
+          );
+        })}
         {Object.entries(
           pings.reduce<Record<string, typeof pings>>((m, p) => ({ ...m, [p.tileKey]: [...(m[p.tileKey] ?? []), p] }), {}),
         ).map(([key, list]) => (
