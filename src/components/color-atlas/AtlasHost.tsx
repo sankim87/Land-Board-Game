@@ -110,6 +110,8 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
   const [endAsk, setEndAsk] = useState(false);
   // 언더독 상자 배너는 CRATE_BANNER_MS 동안만 보이고 사라진다 (단계가 끝날 때까지 남던 버그)
   const [crateShownFor, setCrateShownFor] = useState<number | null>(null);
+  const camRef = React.useRef<HTMLDivElement | null>(null);
+  useCameraShot(camRef, `${pub?.round ?? 0}-${pub?.phase ?? ''}`);
   const crateRound = pub?.lastCrate && pub.lastCrate.round === pub.round && pub.phase === 'CHARGE' ? pub.lastCrate.round : null;
   useEffect(() => {
     if (crateRound === null) return undefined;
@@ -458,7 +460,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
       <main className="atlas-play-grid is-board-first">
         <section className="atlas-board-panel">
           <PhaseStinger phase={pub.phase} round={pub.round} fever={pub.feverRound} />
-          <aside className="atlas-phase-banner" aria-label="라운드 현황">
+          <aside key={`banner-${pub.round}-${pub.phase}`} className="atlas-phase-banner" aria-label="라운드 현황">
             <div className="atlas-phase-title">
               {renderPhaseIcon(pub.phase)}
               <b>{PHASE_STEPS[stepIdx]?.label}</b>
@@ -495,15 +497,17 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               </div>
             </div>
           )}
-          <AtlasBoardView
-            tiles={pub.tiles}
-            lakeKeys={pub.lakes}
-            teams={teamsForBoard}
-            capturedKeys={reveal?.capturedKeys}
-            flippedKeys={reveal?.flippedKeys}
-            anchorKeys={pub.lastReveal?.anchorKeys}
-            pings={pings}
-          />
+          <div className="atlas-cam-shot" ref={camRef}>
+            <AtlasBoardView
+              tiles={pub.tiles}
+              lakeKeys={pub.lakes}
+              teams={teamsForBoard}
+              capturedKeys={reveal?.capturedKeys}
+              flippedKeys={reveal?.flippedKeys}
+              anchorKeys={pub.lastReveal?.anchorKeys}
+              pings={pings}
+            />
+          </div>
         </section>
 
         {/* 점수판·판정 기록: 평소엔 닫힌 오른쪽 패널. 리빌 한 줄 자막이 끝나면 잠깐 떴다가 들어간다. */}
@@ -520,8 +524,8 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
         >
         <div className="atlas-side">
           <ul className="atlas-scoreboard" aria-label="팀 점수">
-            {boardTeams.map((t) => (
-              <li key={t.id} className={pub.bountyTeamId === t.id ? 'is-bounty' : ''} style={{ ['--team' as string]: t.main, ['--team-head' as string]: t.header, ['--team-ink' as string]: t.headerText }}>
+            {boardTeams.map((t, i) => (
+              <li key={t.id} className={pub.bountyTeamId === t.id ? 'is-bounty' : ''} style={{ ['--i' as string]: i, ['--team' as string]: t.main, ['--team-head' as string]: t.header, ['--team-ink' as string]: t.headerText }}>
                 <div className="atlas-team-head">
                   <img onError={svgFallback} src={emblemAsset(t.id)} alt="" />
                   <b>{t.name}</b>
@@ -603,6 +607,28 @@ function renderPhaseIcon(phase: AtlasPhase) {
 }
 
 const PHASE_NO: Record<string, string> = { CHARGE: '01', DEPLOY: '02', LIGHTNING: '03', REVEAL: '04' };
+/** 단계 전환 장면 길이. 레터박스 → 제목 → 퇴장 (CSS atlas-st-* 키프레임과 같은 값) */
+const STINGER_MS = 2200;
+
+/**
+ * 단계가 바뀔 때 보드를 "카메라가 다가가듯" 천천히 밀어 넣는다.
+ * 3D 캔버스를 다시 만들지 않도록 key 대신 Web Animations API로 같은 요소에 재생한다.
+ */
+function useCameraShot(ref: React.RefObject<HTMLDivElement | null>, shotKey: string) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof el.animate !== 'function') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const a = el.animate(
+      [
+        { transform: 'scale(1.06)', filter: 'saturate(.7) brightness(.85)' },
+        { transform: 'scale(1)', filter: 'none' },
+      ],
+      { duration: 1600, easing: 'cubic-bezier(.2,.8,.2,1)' },
+    );
+    return () => a.cancel();
+  }, [ref, shotKey]);
+}
 
 /** 단계가 바뀔 때 1.4초 동안 전광판을 가로지르는 장면 전환 배너 (이슈 #15 5장, 분기점과 같은 형식). */
 const PhaseStinger: React.FC<{ phase: AtlasPhase; round: number; fever: boolean }> = ({ phase, round, fever }) => {
@@ -610,13 +636,16 @@ const PhaseStinger: React.FC<{ phase: AtlasPhase; round: number; fever: boolean 
   useEffect(() => {
     if (!PHASE_NO[phase]) return undefined;
     setShow({ key: `${round}-${phase}`, phase });
-    const id = window.setTimeout(() => setShow(null), 1400);
+    const id = window.setTimeout(() => setShow(null), STINGER_MS);
     return () => window.clearTimeout(id);
   }, [phase, round]);
   if (!show) return null;
   const step = PHASE_STEPS.find((s) => s.id === show.phase);
   return (
     <div key={show.key} className={`atlas-stinger is-${show.phase.toLowerCase()}`} aria-hidden>
+      {/* 시네마틱 레터박스: 위아래 검은 띠가 들어왔다가 빠진다 */}
+      <i className="atlas-letterbox is-top" />
+      <i className="atlas-letterbox is-bottom" />
       <div className="atlas-stinger-band">
         <span>PHASE {PHASE_NO[show.phase]}</span>
         <b style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>{renderPhaseIcon(show.phase)} {step?.label}</b>

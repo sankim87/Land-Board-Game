@@ -4,7 +4,7 @@
 // 이슈 #8 U-2: 출격은 "타일 → 행동 → 물감 → 확정" 4단계를 하단 시트 한 곳에 둔다.
 // ============================================================================
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DRONE_MS, SECRET_LUCKY_PAINT, WRONG_COOLDOWN_MS, type CardKind } from '../../../games/color-atlas/engine/atlasGame.js';
+import { DRONE_MS, SECRET_LUCKY_PAINT, WRONG_COOLDOWN_MS, phaseSeconds, type CardKind } from '../../../games/color-atlas/engine/atlasGame.js';
 import type {
   AskedQuestion,
   AtlasAction,
@@ -26,6 +26,11 @@ import { useAtlasStudentAudio } from '../../audio/useAtlasAudio.js';
 import {
   BoltIcon,
   BombIcon,
+  CheckCircleIcon,
+  CrownIcon,
+  FlaskIcon,
+  PaletteIcon,
+  XCircleIcon,
   CoinIcon,
   DroneIcon,
   GiftIcon,
@@ -51,10 +56,134 @@ const ACTIONS: Array<{ id: DeployAction; label: string; cost: string; asset: 'ac
   { id: 'INK_TRAP', label: '먹물 함정', cost: String(INK_TRAP_COST), asset: 'action-ink-trap', help: '우리 땅이나 붙은 빈 땅에 숨겨 둬요. 걸린 팀은 실패해요.' },
 ];
 const DIFFS = [
-  { id: 'easy', label: '쉬움', reward: 10 },
-  { id: 'medium', label: '보통', reward: 15 },
-  { id: 'hard', label: '어려움', reward: 25 },
+  { id: 'easy', label: '쉬움', reward: 10, stars: 1 },
+  { id: 'medium', label: '보통', reward: 15, stars: 2 },
+  { id: 'hard', label: '어려움', reward: 25, stars: 3 },
 ] as const;
+
+/** 단계마다 "지금 할 일" 한 줄 (학생 폰 상단 안내 카드) */
+const PHASE_GUIDE: Record<string, { label: string; todo: string; step: number }> = {
+  CHARGE: { label: '퀴즈 충전', todo: '문제를 풀어 물감을 모아요', step: 1 },
+  DEPLOY: { label: '비밀 출격', todo: '지도에서 칸을 고르고 출격을 확정해요', step: 2 },
+  LIGHTNING: { label: '번개 퀴즈', todo: '충돌한 칸! 빨리 맞히면 전투력 +20', step: 3 },
+  REVEAL: { label: '리빌', todo: '전광판에서 결과를 함께 봐요', step: 4 },
+};
+const CHOICE_TONES = ['#2563EB', '#DB2777', '#D97706', '#059669', '#7C3AED', '#0891B2'];
+
+/** 상단 "지금 할 일" 카드: 단계 아이콘 · 할 일 한 줄 · 남은 시간 막대 · 라운드 4단계 점 */
+const PhaseHero: React.FC<{ pub: AtlasPublicView }> = ({ pub }) => {
+  const [, setNow] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setNow((n) => n + 1), 250);
+    return () => window.clearInterval(id);
+  }, []);
+  const g = PHASE_GUIDE[pub.phase];
+  if (!g) return null;
+  const leftMs = pub.paused || pub.timerEndsAt === null ? (pub.pausedRemainingSec ?? 0) * 1000 : Math.max(0, pub.timerEndsAt - Date.now());
+  const total = Math.max(1, phaseSeconds(pub.phase as 'CHARGE', pub.pace) * 1000);
+  const frac = Math.max(0, Math.min(1, leftMs / total));
+  const sec = Math.ceil(leftMs / 1000);
+  const urgent = sec <= 10 && !pub.paused;
+  return (
+    <section className={`st-hero is-${pub.phase.toLowerCase()} ${urgent ? 'is-urgent' : ''}`} aria-label="지금 할 일">
+      <div className="st-hero-row">
+        <span className="st-hero-ic" aria-hidden>{renderPhaseGlyph(pub.phase)}</span>
+        <div className="st-hero-text">
+          <small>{pub.round}/{pub.maxRounds} 라운드{pub.feverRound ? ' · 피버 ×2' : ''} · {g.label}</small>
+          <b key={pub.phase}>{g.todo}</b>
+        </div>
+        <strong className="st-hero-time" role="timer">{pub.paused ? '멈춤' : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`}</strong>
+      </div>
+      <div className="st-hero-bar" aria-hidden><i style={{ transform: `scaleX(${frac})` }} /></div>
+      <ol className="st-hero-steps" aria-hidden>
+        {[1, 2, 3, 4].map((n) => <li key={n} className={n === g.step ? 'is-now' : n < g.step ? 'is-done' : ''} />)}
+      </ol>
+    </section>
+  );
+};
+
+function renderPhaseGlyph(phase: string) {
+  switch (phase) {
+    case 'CHARGE': return <FlaskIcon size={24} />;
+    case 'DEPLOY': return <PaletteIcon size={24} />;
+    case 'LIGHTNING': return <BoltIcon size={24} />;
+    default: return <SparkIcon size={24} />;
+  }
+}
+
+/** 물감 부자 상점: 물감이 기준 이상이면 열린다 (정찰 망원경 · 물감 후원). */
+const RichShop: React.FC<{
+  priv: AtlasPrivateView;
+  pub: AtlasPublicView;
+  send: (a: AtlasAction) => void;
+}> = ({ priv, pub, send }) => {
+  const r = priv.rich;
+  const [pickTeam, setPickTeam] = useState(false);
+  if (!r) return null;
+  const others = pub.teams.filter((t) => t.id !== priv.me.teamId);
+  const scoutTeam = r.scout ? pub.teams.find((t) => t.id === r.scout!.teamId) : null;
+  if (!r.open && !r.scout) {
+    if (pub.phase !== 'CHARGE') return null;
+    const k = Math.min(1, priv.me.paint / r.threshold);
+    return (
+      <div className="st-rich-goal" aria-label={`부자 상점까지 물감 ${Math.max(0, r.threshold - priv.me.paint)}`}>
+        <CrownIcon size={18} color="#B45309" />
+        <div><i style={{ width: `${k * 100}%` }} /></div>
+        <span>{priv.me.paint}/{r.threshold} <b>부자 상점</b></span>
+      </div>
+    );
+  }
+  return (
+    <section className="st-rich" aria-label="물감 부자 상점">
+      <header>
+        <span className="st-rich-crown" aria-hidden><CrownIcon size={22} color="#78350F" /></span>
+        <div>
+          <b>물감 부자 상점</b>
+          <small>물감 {r.threshold} 이상만 열려요 · 라운드마다 1번씩</small>
+        </div>
+      </header>
+      <div className="st-rich-items">
+        <button
+          type="button"
+          disabled={!r.open || r.scoutUsed || pub.phase !== 'DEPLOY'}
+          aria-expanded={pickTeam}
+          onClick={() => setPickTeam((v) => !v)}
+        >
+          <TargetIcon size={22} />
+          <b>정찰 망원경</b>
+          <small>{r.scoutUsed ? '이번 라운드 사용함' : pub.phase !== 'DEPLOY' ? '비밀 출격 때 열려요' : `물감 ${r.scoutCost} · 다른 팀 출격 칸 엿보기`}</small>
+        </button>
+        <button
+          type="button"
+          disabled={!r.open || r.giftUsed || !r.giftTo}
+          onClick={() => send({ type: 'rich:gift' })}
+        >
+          <GiftIcon size={22} />
+          <b>물감 후원</b>
+          <small>{r.giftUsed ? '이번 라운드 후원함' : r.giftTo ? `물감 ${r.giftAmount} → ${r.giftTo}` : '후원할 팀원이 없어요'}</small>
+        </button>
+      </div>
+      {pickTeam && !r.scoutUsed && pub.phase === 'DEPLOY' && (
+        <div className="st-rich-teams" role="group" aria-label="엿볼 팀">
+          {others.map((t) => (
+            <button key={t.id} type="button" style={{ ['--team' as string]: t.main }} onClick={() => { setPickTeam(false); send({ type: 'rich:scout', teamId: t.id }); }}>
+              <img src={emblemAsset(t.id)} onError={svgFallback} alt="" />
+              {t.name.split(' ')[0]}
+            </button>
+          ))}
+        </div>
+      )}
+      {r.scout && (
+        <div className="st-rich-scout" role="status">
+          <b className="st-inline-ic"><TargetIcon size={16} /> {scoutTeam?.name.split(' ')[0]} 팀 출격 칸 (산 순간 기준)</b>
+          {r.scout.tiles.length ? (
+            <ul>{r.scout.tiles.map((t) => <li key={t.tileKey}><span>{t.label}</span><em>{t.count}명</em></li>)}</ul>
+          ) : <p>아직 아무 칸도 등록하지 않았어요.</p>}
+        </div>
+      )}
+    </section>
+  );
+};
 
 const QuestionCard: React.FC<{
   q: AskedQuestion;
@@ -68,10 +197,10 @@ const QuestionCard: React.FC<{
       <span className="st-tag">{tag}{q.gold ? ' · 황금 문제 ×2' : ''}</span>
       <p className="st-q">{q.question}</p>
       {q.choices.length > 0 ? (
-        <div className="st-choices">
+        <div className={`st-choices ${q.choices.length === 2 ? 'is-two' : ''}`}>
           {q.choices.map((c, i) => (
-            <button key={i} type="button" onClick={() => onAnswer(c)}>
-              <span>{i + 1}</span>
+            <button key={`${q.id}-${c}`} type="button" style={{ ['--tone' as string]: CHOICE_TONES[i % CHOICE_TONES.length], animationDelay: `${i * 60}ms` }} onClick={() => onAnswer(c)}>
+              <span>{String.fromCharCode(65 + i)}</span>
               {c}
             </button>
           ))}
@@ -300,13 +429,16 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
     if (priv.deployment) m.push({ tileKey: priv.deployment.tileKey, teamId: myTeam.id, kind: priv.deployment.action, label: '나' });
     return m;
   }, [priv, myTeam]);
-  const pings: BoardPing[] = useMemo(
-    () =>
-      (pub?.teams ?? [])
-        .filter((t) => t.diplomacy?.kind === 'TARGET')
-        .map((t) => ({ tileKey: (t.diplomacy as { tileKey: string }).tileKey, color: t.main, text: t.name.split(' ')[0] })),
-    [pub],
-  );
+  const pings: BoardPing[] = useMemo(() => {
+    const list: BoardPing[] = (pub?.teams ?? [])
+      .filter((t) => t.diplomacy?.kind === 'TARGET')
+      .map((t) => ({ tileKey: (t.diplomacy as { tileKey: string }).tileKey, color: t.main, text: t.name.split(' ')[0] }));
+    // 정찰 망원경으로 본 다른 팀 출격 칸 (내 폰에만)
+    const sc = priv?.rich?.scout;
+    const scTeam = sc ? pub?.teams.find((t) => t.id === sc.teamId) : null;
+    if (sc && scTeam) for (const t of sc.tiles) list.push({ tileKey: t.tileKey, color: scTeam.main, text: `정찰 ${t.count}` });
+    return list;
+  }, [pub, priv?.rich?.scout]);
 
   // ------------------------------------------------------------- 입장 화면
   if (!client) {
@@ -368,6 +500,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
     (accepted.card ?? null) === useCard &&
     (act !== 'CAPTURE' || accepted.paint === effectivePaint);
   const coolingDown = Date.now() < localCooldownUntil;
+  const richOn = Boolean(priv.rich?.open || priv.rich?.scout);
   const droneLeft = Math.max(0, Math.ceil((localDroneUntil - Date.now()) / 1000));
   const inGame = pub.phase !== 'LOBBY' && pub.phase !== 'RESULT';
   const phaseLabel = ({ CHARGE: '퀴즈 충전', DEPLOY: '비밀 출격', LIGHTNING: '번개 퀴즈', REVEAL: '리빌' } as Record<string, string>)[pub.phase];
@@ -511,7 +644,8 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
         </div>
       )}
 
-      {inGame && (
+      {inGame && tab === 'now' && !mapPicking && <PhaseHero pub={pub} />}
+      {inGame && (tab !== 'now' || mapPicking) && (
         <div className="st-status">
           <span className="st-phase-chip">{pub.round}/{pub.maxRounds}R · {phaseLabel}{pub.feverRound ? ' · 피버' : ''}</span>
           <Timer pub={pub} />
@@ -559,7 +693,8 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                 ) : (
                   <>
                     {priv.lastResult && (
-                      <div className={`st-result ${priv.lastResult.correct ? 'is-ok' : 'is-bad'}`} role="status">
+                      <div key={priv.lastResult.at} className={`st-result ${priv.lastResult.correct ? 'is-ok' : 'is-bad'}`} role="status">
+                        <span className="st-result-ic" aria-hidden>{priv.lastResult.correct ? <CheckCircleIcon size={30} /> : <XCircleIcon size={30} />}</span>
                         <b>
                           {priv.lastResult.correct
                             ? `${priv.lastResult.secret === 'BRUSH' ? '황금 붓 발견!' : priv.lastResult.answer === '보급 드론 도착' ? '드론 도착!' : '정답!'} +${priv.lastResult.gained}${priv.lastResult.secret === 'LUCKY' ? ' · 행운 문제' : ''}`
@@ -569,15 +704,17 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                         {priv.lastResult.explanation && <small>{priv.lastResult.explanation}</small>}
                       </div>
                     )}
-                    <h2 className="st-h">난이도를 고르세요</h2>
+                    <h2 className="st-h">{coolingDown ? '잠깐! 3초 뒤에 다시 골라요' : '다음 문제 난이도를 고르세요'}</h2>
                     <div className="st-diffs">
                       {DIFFS.map((d) => (
-                        <button key={d.id} type="button" disabled={coolingDown} onClick={() => send({ type: 'quiz:pick', difficulty: d.id })}>
+                        <button key={d.id} type="button" className={`is-${d.id}`} disabled={coolingDown} onClick={() => send({ type: 'quiz:pick', difficulty: d.id })}>
+                          <i aria-hidden>{'★'.repeat(d.stars)}<em>{'★'.repeat(3 - d.stars)}</em></i>
                           <b>{d.label}</b>
                           <span>+{d.reward}</span>
                         </button>
                       ))}
                     </div>
+                    <RichShop priv={priv} pub={pub} send={send} />
                     <div className="st-streak" aria-label={`연속 정답 ${priv.me.streak}개`}>
                       <i className={priv.me.streak % 2 === 1 ? 'is-on' : ''} />
                       <span>{priv.me.streak % 2 === 1 ? '한 번 더 맞히면 콤보 +10!' : '2연속 정답마다 +10'}</span>
@@ -647,9 +784,10 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                         <p className="st-hint">{useCard === 'EXPRESS' ? '급행 점프로 두 칸 떨어진 땅에도 출격해요.' : ACTIONS.find((a) => a.id === act)?.help}</p>
                       )}
 
-                      {(priv.teamCards > 0 || priv.diplomacy.open) && (
+                      {(priv.teamCards > 0 || priv.diplomacy.open || richOn) && (
                         <details className="st-extra" open={Boolean(card) || undefined}>
                           <summary>
+                            {richOn && <span className="st-inline-ic st-rich-chip"><CrownIcon size={16} color="#B45309" /> 부자 상점</span>}
                             {priv.teamCards > 0 && <span className="st-inline-ic"><GiftIcon size={16} /> 역전 카드 {priv.teamCards}</span>}
                             {priv.diplomacy.open && <span className="st-inline-ic"><TargetIcon size={16} /> 외교 배지</span>}
                           </summary>
@@ -679,6 +817,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                               )}
                             </div>
                           )}
+                          {richOn && <RichShop priv={priv} pub={pub} send={send} />}
                           {priv.diplomacy.open && (
                             <div className="st-diplo">
                               {priv.diplomacy.mine ? (
