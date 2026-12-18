@@ -434,6 +434,7 @@ export interface AtlasPrivateView {
     giftUsed: boolean;
     /** 후원받을 친구 (팀에서 물감이 가장 적은 사람) */
     giftTo: string | null;
+    giftToId: string | null;
     scout: ScoutReport | null;
   };
 }
@@ -452,7 +453,7 @@ export type AtlasAction =
   | { type: 'secret:brush' }
   | { type: 'secret:tap' }
   | { type: 'rich:scout'; teamId: TeamId }
-  | { type: 'rich:gift' };
+  | { type: 'rich:gift'; recipientId?: string };
 
 export type ActionResult = { ok: true; notice?: string } | { ok: false; error: string };
 
@@ -534,9 +535,16 @@ export function pickQuestion(s: AtlasState, p: AtlasPlayer, difficulty: Difficul
   if (s.questions.length === 0) return null;
   const pool = s.questions.filter((q) => (!difficulty || q.difficulty === difficulty));
   const base = pool.length ? pool : s.questions;
-  const recent = new Set(p.seenQuestionIds.slice(-3));
-  const notRecent = base.filter((q) => !recent.has(q.id));
-  const from = notRecent.length ? notRecent : base;
+  // 작은 CSV도 직전 문제는 피하도록 오래된 기록부터 하나씩 풀어 준다.
+  let from = base;
+  for (let n = Math.min(3, p.seenQuestionIds.length); n > 0; n--) {
+    const recent = new Set(p.seenQuestionIds.slice(-n));
+    const candidates = base.filter((q) => !recent.has(q.id));
+    if (candidates.length) {
+      from = candidates;
+      break;
+    }
+  }
   const mine = p.seenCounts ?? {};
   const cls = classSeen(s);
   const weights = from.map((q) => 1 / (1 + SEEN_PENALTY_SELF * (mine[q.id] ?? 0)) / (1 + SEEN_PENALTY_CLASS * (cls[q.id] ?? 0)));
@@ -902,6 +910,8 @@ export function applyAction(
       if (s.phase !== 'CHARGE') return { ok: false, error: '지금은 퀴즈 충전 시간이 아니에요.' };
       if (now < p.cooldownUntil) return { ok: false, error: '오답 대기 중이에요. 잠시 후 다시 골라 주세요.' };
       if (p.droneUntil !== null) return { ok: false, error: '보급 드론이 돌아오는 중이에요.' };
+      // 연속 터치로 이미 받은 문제와 보기 순서, 출제 기록이 바뀌지 않게 한다.
+      if (p.currentQuestionId !== null) return { ok: true };
       if (!['easy', 'medium', 'hard'].includes(action.difficulty)) return { ok: false, error: '난이도를 다시 골라 주세요.' };
       const q = pickQuestion(s, p, action.difficulty, rng);
       if (!q) return { ok: false, error: '문제가 없어요. 선생님께 알려 주세요.' };
@@ -1121,6 +1131,10 @@ export function applyAction(
       if (p.giftRound === s.round) return { ok: false, error: '후원은 라운드마다 1번만 할 수 있어요.' };
       const to = giftTarget(s, p);
       if (!to) return { ok: false, error: '후원할 팀원이 없어요.' };
+      // 버튼을 본 뒤 다른 팀원이 먼저 후원했으면 새 대상에게 임의로 보내지 않는다.
+      if (action.recipientId !== undefined && action.recipientId !== to.id) {
+        return { ok: false, error: '후원받을 친구가 바뀌었어요. 이름을 다시 확인해 주세요.' };
+      }
       p.paint -= GIFT_AMOUNT;
       to.paint += GIFT_AMOUNT;
       p.giftRound = s.round;
@@ -1370,12 +1384,16 @@ export function togglePause(s: AtlasState, now: number) {
  */
 export function addSeconds(s: AtlasState, sec: number, now: number) {
   const adjust = (left: number) => {
-    if (sec >= 0) return left + sec * 1000;
+    if (sec > 0) return Math.max(0, left) + sec * 1000;
     if (left <= MIN_LEFT_MS) return left;
     return Math.max(MIN_LEFT_MS, left + sec * 1000);
   };
-  if (s.phaseEndsAt !== null) s.phaseEndsAt = now + Math.max(1000, adjust(s.phaseEndsAt - now));
-  else if (s.pausedRemainingMs !== null) s.pausedRemainingMs = Math.max(1000, adjust(s.pausedRemainingMs));
+  const left = s.phaseEndsAt !== null ? s.phaseEndsAt - now : s.pausedRemainingMs;
+  if (left === null || !Number.isFinite(sec) || sec === 0) return;
+  const next = adjust(left);
+  if (next === left) return;
+  if (s.phaseEndsAt !== null) s.phaseEndsAt = now + next;
+  else s.pausedRemainingMs = next;
   s.seq += 1;
 }
 
@@ -1948,6 +1966,7 @@ export function projectPrivate(s: AtlasState, playerId: string): AtlasPrivateVie
   for (const k of express) minInvest[k] ??= minInvestFor(s.tiles[k].terrain);
   const reserved = p.teamId ? cardReservedBy(s, p.teamId, p.id) : null;
   const mp = missionProgress(p);
+  const recipient = giftTarget(s, p);
   return {
     me: { id: p.id, name: p.name, teamId: p.teamId, paint: p.paint, streak: p.streak, cooldownUntil: p.cooldownUntil, correct: p.correct, wrong: p.wrong },
     question: asked,
@@ -1985,7 +2004,8 @@ export function projectPrivate(s: AtlasState, playerId: string): AtlasPrivateVie
       giftAmount: GIFT_AMOUNT,
       scoutUsed: p.scout?.round === s.round,
       giftUsed: p.giftRound === s.round,
-      giftTo: giftTarget(s, p)?.name ?? null,
+      giftTo: recipient?.name ?? null,
+      giftToId: recipient?.id ?? null,
       scout: p.scout?.round === s.round ? p.scout : null,
     },
   };

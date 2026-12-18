@@ -71,7 +71,7 @@ const PHASE_GUIDE: Record<string, { label: string; todo: string; step: number }>
 const CHOICE_TONES = ['#2563EB', '#DB2777', '#D97706', '#059669', '#7C3AED', '#0891B2'];
 
 /** 상단 "지금 할 일" 카드: 단계 아이콘 · 할 일 한 줄 · 남은 시간 막대 · 라운드 4단계 점 */
-const PhaseHero: React.FC<{ pub: AtlasPublicView }> = ({ pub }) => {
+const PhaseHero: React.FC<{ pub: AtlasPublicView; priv: AtlasPrivateView }> = ({ pub, priv }) => {
   const [, setNow] = useState(0);
   useEffect(() => {
     const id = window.setInterval(() => setNow((n) => n + 1), 250);
@@ -79,8 +79,13 @@ const PhaseHero: React.FC<{ pub: AtlasPublicView }> = ({ pub }) => {
   }, []);
   const g = PHASE_GUIDE[pub.phase];
   if (!g) return null;
+  const todo = pub.phase === 'LIGHTNING' && !priv.lightningQuestion
+    ? (priv.lightningAnswered ? '답을 냈어요! 결과를 기다려요' : '충돌한 칸의 친구들이 풀고 있어요')
+    : pub.phase === 'DEPLOY' && priv.deployment?.gateQuestion
+      ? '관문 퀴즈를 풀어 출격을 확정해요'
+      : g.todo;
   const leftMs = pub.paused || pub.timerEndsAt === null ? (pub.pausedRemainingSec ?? 0) * 1000 : Math.max(0, pub.timerEndsAt - Date.now());
-  const total = Math.max(1, phaseSeconds(pub.phase as 'CHARGE', pub.pace) * 1000);
+  const total = Math.max(1, phaseSeconds(pub.phase, pub.pace) * 1000);
   const frac = Math.max(0, Math.min(1, leftMs / total));
   const sec = Math.ceil(leftMs / 1000);
   const urgent = sec <= 10 && !pub.paused;
@@ -90,7 +95,7 @@ const PhaseHero: React.FC<{ pub: AtlasPublicView }> = ({ pub }) => {
         <span className="st-hero-ic" aria-hidden>{renderPhaseGlyph(pub.phase)}</span>
         <div className="st-hero-text">
           <small>{pub.round}/{pub.maxRounds} 라운드{pub.feverRound ? ' · 피버 ×2' : ''} · {g.label}</small>
-          <b key={pub.phase}>{g.todo}</b>
+          <b key={pub.phase}>{todo}</b>
         </div>
         <strong className="st-hero-time" role="timer">{pub.paused ? '멈춤' : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`}</strong>
       </div>
@@ -156,7 +161,7 @@ const RichShop: React.FC<{
         <button
           type="button"
           disabled={!r.open || r.giftUsed || !r.giftTo}
-          onClick={() => send({ type: 'rich:gift' })}
+          onClick={() => send({ type: 'rich:gift', recipientId: r.giftToId ?? undefined })}
         >
           <GiftIcon size={22} />
           <b>물감 후원</b>
@@ -283,10 +288,13 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   // 드론 남은 시간은 학생 기기 시계로 센다 (교사 기기와 시계가 달라도 20초 그대로)
   const [localDroneUntil, setLocalDroneUntil] = useState(0);
   useEffect(() => {
-    if (localDroneUntil <= Date.now()) return undefined;
-    const id = window.setInterval(() => setTick((n) => n + 1), 500);
+    if (!priv?.drone.flying || localDroneUntil <= Date.now()) return undefined;
+    const id = window.setInterval(() => {
+      setTick((n) => n + 1);
+      if (Date.now() >= localDroneUntil) window.clearInterval(id);
+    }, 500);
     return () => window.clearInterval(id);
-  }, [localDroneUntil]);
+  }, [localDroneUntil, priv?.drone.flying]);
 
   useEffect(() => () => clientRef.current?.close(), []);
   useEffect(() => {
@@ -644,7 +652,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
         </div>
       )}
 
-      {inGame && tab === 'now' && !mapPicking && <PhaseHero pub={pub} />}
+      {inGame && tab === 'now' && !mapPicking && <PhaseHero pub={pub} priv={priv} />}
       {inGame && (tab !== 'now' || mapPicking) && (
         <div className="st-status">
           <span className="st-phase-chip">{pub.round}/{pub.maxRounds}R · {phaseLabel}{pub.feverRound ? ' · 피버' : ''}</span>

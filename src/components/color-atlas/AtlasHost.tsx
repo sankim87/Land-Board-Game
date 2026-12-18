@@ -94,10 +94,17 @@ export const Timer: React.FC<{ pub: AtlasPublicView; big?: boolean }> = ({ pub, 
 
 export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | null }> = ({ onExit, resumeRoom }) => {
   // 기본은 샘플 3팩을 섞은 90문항 (한 라운드에 같은 문제만 도는 것을 줄인다)
-  const [packId, setPackId] = useState(MIXED_SAMPLE_ID);
   const initial = useMemo(() => getMixedSampleQuestions(), []);
   const host = useAtlasHost(initial, resumeRoom);
   const { pub } = host;
+  // 새로고침으로 복구한 방도 실제 문제팩과 선택 표시를 일치시킨다.
+  const activeQuestions = host.state?.questions;
+  const packId = useMemo(() => {
+    if (!activeQuestions || activeQuestions === initial) return MIXED_SAMPLE_ID;
+    const saved = JSON.stringify(activeQuestions);
+    if (saved === JSON.stringify(initial)) return MIXED_SAMPLE_ID;
+    return SAMPLE_CSV_PACKS.find((pack) => JSON.stringify(getSamplePackQuestions(pack.id)) === saved)?.id ?? 'custom';
+  }, [activeQuestions, initial]);
   useAtlasHostAudio(pub);
   const joinUrl = host.roomCode ? atlasStudentUrl(host.roomCode) : null;
   const qr = useQr(joinUrl);
@@ -114,7 +121,10 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
   useCameraShot(camRef, `${pub?.round ?? 0}-${pub?.phase ?? ''}`);
   const crateRound = pub?.lastCrate && pub.lastCrate.round === pub.round && pub.phase === 'CHARGE' ? pub.lastCrate.round : null;
   useEffect(() => {
-    if (crateRound === null) return undefined;
+    if (crateRound === null) {
+      setCrateShownFor(null);
+      return undefined;
+    }
     const id = window.setTimeout(() => setCrateShownFor(crateRound), CRATE_BANNER_MS);
     return () => window.clearTimeout(id);
   }, [crateRound]);
@@ -165,7 +175,6 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
         return;
       }
       host.setQuestions(res.questions);
-      setPackId('custom');
       const excluded = res.issues.length ? ` · 오류 ${res.issues.length}건 제외 (첫 오류: ${res.issues[0].rowNumber}행)` : '';
       const over = res.questions.length > MAX_QUESTIONS ? ` · 최대 ${MAX_QUESTIONS}문항이라 앞 ${MAX_QUESTIONS}문항만 써요` : '';
       setCsvNote(`${file.name} · ${Math.min(MAX_QUESTIONS, res.questions.length)}문항 적용${over}${excluded}`);
@@ -245,7 +254,6 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
                     const id = e.target.value;
                     csvRequest.current += 1;
                     setCsvLoading(false);
-                    setPackId(id);
                     if (id !== 'custom') {
                       host.setQuestions(id === MIXED_SAMPLE_ID ? getMixedSampleQuestions() : getSamplePackQuestions(id));
                       setCsvNote(null);
@@ -630,7 +638,7 @@ function useCameraShot(ref: React.RefObject<HTMLDivElement | null>, shotKey: str
   }, [ref, shotKey]);
 }
 
-/** 단계가 바뀔 때 1.4초 동안 전광판을 가로지르는 장면 전환 배너 (이슈 #15 5장, 분기점과 같은 형식). */
+/** 단계가 바뀔 때 2.2초 동안 전광판을 가로지르는 장면 전환 배너 (이슈 #15 5장, 분기점과 같은 형식). */
 const PhaseStinger: React.FC<{ phase: AtlasPhase; round: number; fever: boolean }> = ({ phase, round, fever }) => {
   const [show, setShow] = useState<{ key: string; phase: AtlasPhase } | null>(null);
   useEffect(() => {

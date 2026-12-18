@@ -134,7 +134,7 @@ describe('물감 부자 상점', () => {
     const me = g.players.p1;
     me.paint = 80;
     const mates = Object.values(g.players).filter((p) => p.teamId === me.teamId && p.id !== me.id);
-    if (!mates.length) return; // 팀원이 없으면 확인할 것이 없다
+    expect(mates.length).toBeGreaterThan(0);
     mates.forEach((m, i) => (m.paint = 10 + i));
     const poorest = mates[0];
     const res = applyAction(g, 'p1', { type: 'rich:gift' }, 1, rng);
@@ -163,5 +163,79 @@ describe('물감 부자 상점', () => {
     expect(view.scout?.tiles).toEqual([{ tileKey: key, label: g.tiles[key].label, count: 1 }]);
     expect(applyAction(g, 'p1', { type: 'rich:scout', teamId: other.id }, 5, rng).ok).toBe(false);
     expect(applyAction(g, 'p1', { type: 'rich:scout', teamId: me.teamId }, 5, rng).ok).toBe(false);
+  });
+});
+
+describe('연속 조작과 작은 문제팩', () => {
+  it('난이도를 연달아 눌러도 첫 문제와 보기, 보상 난이도를 유지한다', () => {
+    const { g, rng } = game();
+    applyAction(g, 'p1', { type: 'quiz:pick', difficulty: 'easy' }, 1, rng);
+    const first = projectPrivate(g, 'p1')!.question!;
+    expect(first.id).toBe(g.players.p1.currentQuestionId);
+    applyAction(g, 'p1', { type: 'quiz:pick', difficulty: 'hard' }, 2, rng);
+    expect(projectPrivate(g, 'p1')!.question).toEqual(first);
+    expect(g.players.p1.currentDifficulty).toBe('easy');
+    expect(g.players.p1.seenQuestionIds).toEqual([first.id]);
+    expect(g.players.p1.seenCounts).toEqual({ [first.id]: 1 });
+  });
+
+  it('두세 문제만 있어도 직전 문제부터 제외하고 한 문제면 재사용한다', () => {
+    const { g } = game();
+    const [a, b, c] = g.questions;
+    const p = g.players.p1;
+    p.seenQuestionIds = [c.id, b.id, a.id];
+    for (const [i, expected] of [a, b, c].entries()) {
+      g.questions = [a, b, c].slice(0, i + 1);
+      expect(pickQuestion(g, p, null, () => 0)?.id).toBe(expected.id);
+    }
+  });
+
+  it('시간 줄이기로 종료 직전이나 일시정지 중 남은 시간이 늘지 않는다', () => {
+    const { g } = game();
+    g.phaseEndsAt = 10400;
+    addSeconds(g, -15, 10000);
+    expect(g.phaseEndsAt).toBe(10400);
+    addSeconds(g, -15, 10500);
+    expect(g.phaseEndsAt).toBe(10400);
+    g.phaseEndsAt = null;
+    g.pausedRemainingMs = 400;
+    addSeconds(g, -15, 10000);
+    expect(g.pausedRemainingMs).toBe(400);
+  });
+
+  it('후원 대상이 바뀌면 차감하지 않고 새 대상 확인 후 한 번만 전송한다', () => {
+    const { g, rng } = game();
+    const p = g.players.p1;
+    const [a, b] = Object.values(g.players).filter((m) => m.id !== p.id);
+    a.teamId = b.teamId = p.teamId;
+    for (const m of Object.values(g.players)) m.paint = 80;
+    a.paint = 0;
+    b.paint = 10;
+    const recipientId = projectPrivate(g, p.id)!.rich.giftToId!;
+    expect(recipientId).toBe(a.id);
+    a.paint += 30;
+    expect(applyAction(g, p.id, { type: 'rich:gift', recipientId }, 1, rng).ok).toBe(false);
+    expect([p.paint, a.paint, b.paint]).toEqual([80, 30, 10]);
+    expect(projectPrivate(g, p.id)!.rich.giftUsed).toBe(false);
+    expect(applyAction(g, p.id, { type: 'rich:gift', recipientId: b.id }, 2, rng).ok).toBe(true);
+    expect([p.paint, a.paint, b.paint]).toEqual([50, 30, 40]);
+  });
+
+  it('정찰은 구매 순간의 위치와 수만 구매자에게 남긴다', () => {
+    const { g, rng } = game();
+    advancePhase(g, 1, rng);
+    const me = g.players.p1;
+    const rival = Object.values(g.players).find((m) => m.teamId !== me.teamId)!;
+    const [key] = Object.keys(g.tiles);
+    rival.deployment = { tileKey: key, action: 'SHIELD', paint: 15, gateQuestionId: null, gateCorrect: null, updatedAt: 2 };
+    me.paint = 60;
+    me.deployment = { ...rival.deployment, action: 'CAPTURE', paint: 60 };
+    expect(applyAction(g, me.id, { type: 'rich:scout', teamId: rival.teamId }, 3, rng).ok).toBe(true);
+    rival.deployment = null;
+    expect(me.deployment.paint).toBe(30);
+    expect(projectPrivate(g, me.id)!.rich.scout?.tiles).toEqual([{ tileKey: key, label: g.tiles[key].label, count: 1 }]);
+    for (const other of Object.values(g.players).filter((m) => m.id !== me.id)) {
+      expect(projectPrivate(g, other.id)!.rich.scout).toBe(null);
+    }
   });
 });
