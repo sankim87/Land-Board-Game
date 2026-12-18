@@ -8,6 +8,7 @@ import {
   addPlayer,
   addSeconds,
   advancePhase,
+  capQuestions,
   applyAction,
   createAtlasGame,
   projectPrivate,
@@ -191,7 +192,7 @@ export function useAtlasHost(initialQuestions: CsvQuestion[], resumeRoom?: strin
     addBotPlayers: (n) => mutate((g) => addBots(g, n, Date.now())),
     kick: (id) => mutate((g) => removePlayer(g, id)),
     setQuestions: (qs) => mutate((g) => {
-      if (qs.length) g.questions = qs;
+      if (qs.length) g.questions = capQuestions(qs);
     }),
     setRounds: (n) => mutate((g) => setMaxRounds(g, n, Date.now())),
     setPace: (pace) => mutate((g) => setPace(g, pace)),

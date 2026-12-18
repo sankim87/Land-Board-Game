@@ -5,9 +5,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import { decodeCsvBytes, parseCsvText } from '../../../platform/csv/parser.js';
-import { SAMPLE_CSV_PACKS, getSamplePackQuestions } from '../../../platform/csv/samples.js';
+import { MIXED_SAMPLE_ID, SAMPLE_CSV_PACKS, getMixedSampleQuestions, getSamplePackQuestions } from '../../../platform/csv/samples.js';
 import { buildAppUrl } from '../../../platform/shell/joinUrl.js';
-import { PACE_LABEL, PHASE_SECONDS, phaseSeconds, teamCountFor, type AtlasPhase, type AtlasPublicView, type TimePace } from '../../../games/color-atlas/engine/atlasGame.js';
+import { MAX_QUESTIONS, MIN_LEFT_MS, PACE_LABEL, PHASE_SECONDS, phaseSeconds, teamCountFor, type AtlasPhase, type AtlasPublicView, type TimePace } from '../../../games/color-atlas/engine/atlasGame.js';
 import { submissionLabel } from './atlasReadout.js';
 import { AtlasBoardView } from './AtlasBoardView.js';
 import { SidePanel } from '../shell/SidePanel.js';
@@ -68,6 +68,10 @@ function useQr(text: string | null) {
 }
 
 /** 지금 단계의 남은 초 (멈춤이면 멈춘 시점 값) */
+/** −15초 버튼은 남은 시간이 이보다 적으면 막는다 (엔진도 이 아래로는 줄이지 않는다). */
+const MIN_LEFT_SEC = MIN_LEFT_MS / 1000;
+const CRATE_BANNER_MS = 6000;
+
 function remainingSec(pub: AtlasPublicView): number | null {
   if (pub.paused || pub.timerEndsAt === null) return pub.pausedRemainingSec ?? null;
   return Math.max(0, Math.ceil((pub.timerEndsAt - Date.now()) / 1000));
@@ -89,10 +93,18 @@ export const Timer: React.FC<{ pub: AtlasPublicView; big?: boolean }> = ({ pub, 
 };
 
 export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | null }> = ({ onExit, resumeRoom }) => {
-  const [packId, setPackId] = useState(SAMPLE_CSV_PACKS[0].id);
-  const initial = useMemo(() => getSamplePackQuestions(SAMPLE_CSV_PACKS[0].id), []);
+  // 기본은 샘플 3팩을 섞은 90문항 (한 라운드에 같은 문제만 도는 것을 줄인다)
+  const initial = useMemo(() => getMixedSampleQuestions(), []);
   const host = useAtlasHost(initial, resumeRoom);
   const { pub } = host;
+  // 새로고침으로 복구한 방도 실제 문제팩과 선택 표시를 일치시킨다.
+  const activeQuestions = host.state?.questions;
+  const packId = useMemo(() => {
+    if (!activeQuestions || activeQuestions === initial) return MIXED_SAMPLE_ID;
+    const saved = JSON.stringify(activeQuestions);
+    if (saved === JSON.stringify(initial)) return MIXED_SAMPLE_ID;
+    return SAMPLE_CSV_PACKS.find((pack) => JSON.stringify(getSamplePackQuestions(pack.id)) === saved)?.id ?? 'custom';
+  }, [activeQuestions, initial]);
   useAtlasHostAudio(pub);
   const joinUrl = host.roomCode ? atlasStudentUrl(host.roomCode) : null;
   const qr = useQr(joinUrl);
@@ -103,6 +115,19 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
   const [guideOpen, setGuideOpen] = useState(false);
   const closeGuide = useCallback(() => setGuideOpen(false), []);
   const [endAsk, setEndAsk] = useState(false);
+  // 언더독 상자 배너는 CRATE_BANNER_MS 동안만 보이고 사라진다 (단계가 끝날 때까지 남던 버그)
+  const [crateShownFor, setCrateShownFor] = useState<number | null>(null);
+  const camRef = React.useRef<HTMLDivElement | null>(null);
+  useCameraShot(camRef, `${pub?.round ?? 0}-${pub?.phase ?? ''}`);
+  const crateRound = pub?.lastCrate && pub.lastCrate.round === pub.round && pub.phase === 'CHARGE' ? pub.lastCrate.round : null;
+  useEffect(() => {
+    if (crateRound === null) {
+      setCrateShownFor(null);
+      return undefined;
+    }
+    const id = window.setTimeout(() => setCrateShownFor(crateRound), CRATE_BANNER_MS);
+    return () => window.clearTimeout(id);
+  }, [crateRound]);
   const closeEndAsk = useCallback(() => setEndAsk(false), []);
   useAnnounceHostStage(!pub ? null : pub.phase === 'LOBBY' ? 'lobby' : pub.phase === 'RESULT' ? 'result' : 'playing');
   const guideBtn = (
@@ -150,9 +175,9 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
         return;
       }
       host.setQuestions(res.questions);
-      setPackId('custom');
       const excluded = res.issues.length ? ` · 오류 ${res.issues.length}건 제외 (첫 오류: ${res.issues[0].rowNumber}행)` : '';
-      setCsvNote(`${file.name} · ${res.questions.length}문항 적용${excluded}`);
+      const over = res.questions.length > MAX_QUESTIONS ? ` · 최대 ${MAX_QUESTIONS}문항이라 앞 ${MAX_QUESTIONS}문항만 써요` : '';
+      setCsvNote(`${file.name} · ${Math.min(MAX_QUESTIONS, res.questions.length)}문항 적용${over}${excluded}`);
     } catch {
       if (request === csvRequest.current) setCsvNote('파일을 읽지 못했어요. CSV 파일을 다시 선택해 주세요.');
     } finally {
@@ -229,14 +254,14 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
                     const id = e.target.value;
                     csvRequest.current += 1;
                     setCsvLoading(false);
-                    setPackId(id);
                     if (id !== 'custom') {
-                      host.setQuestions(getSamplePackQuestions(id));
+                      host.setQuestions(id === MIXED_SAMPLE_ID ? getMixedSampleQuestions() : getSamplePackQuestions(id));
                       setCsvNote(null);
                     }
                   }}
                 >
-                  {SAMPLE_CSV_PACKS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  <option value={MIXED_SAMPLE_ID}>샘플 3팩 섞기 · 90문항</option>
+                  {SAMPLE_CSV_PACKS.map((p) => <option key={p.id} value={p.id}>{p.name} · 30문항</option>)}
                   {packId === 'custom' && <option value="custom">직접 올린 CSV</option>}
                 </select>
               </label>
@@ -251,7 +276,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               <a className="atlas-btn is-ghost" href={`${import.meta.env.BASE_URL}templates/junction-quiz-template.csv`} download>빈 양식</a>
               <button type="button" className="atlas-btn is-ghost" onClick={() => host.addBotPlayers(5)}>봇 +5</button>
             </div>
-            {csvNote && <p role="status" className="atlas-note">{csvNote}</p>}
+            <p role="status" className="atlas-note">{csvNote ?? `지금 문제팩 ${pub.questionCount}문항 (최대 ${MAX_QUESTIONS}) · 보기 순서는 학생마다 섞여요`}</p>
             <div className="atlas-setup2 atlas-game-settings" aria-label="게임 설정">
               <RoundStepper value={pub.maxRounds} min={pub.roundMin} max={pub.roundMax} onChange={host.setRounds} />
               <label className="atlas-setup2-field">
@@ -372,7 +397,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
     .filter((t) => t.diplomacy?.kind === 'TARGET')
     .map((t) => ({ tileKey: (t.diplomacy as { tileKey: string }).tileKey, color: t.main, text: t.name.split(' ')[0] }));
   const peace = pub.teams.filter((t) => t.diplomacy?.kind === 'PEACE');
-  const crateNow = pub.lastCrate && pub.lastCrate.round === pub.round && pub.phase === 'CHARGE' ? pub.lastCrate : null;
+  const crateNow = pub.lastCrate && pub.lastCrate.round === pub.round && pub.phase === 'CHARGE' && crateShownFor !== pub.round ? pub.lastCrate : null;
   const teamName = (id: string) => pub.teams.find((t) => t.id === id)?.name ?? '';
 
   return (
@@ -397,7 +422,10 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
           {guideBtn}
           <Timer pub={pub} big />
           <button type="button" className="atlas-btn is-ghost" onClick={host.pause}>{pub.paused ? '계속' : '멈춤'}</button>
-          <button type="button" className="atlas-btn is-ghost" onClick={() => host.addTime(15)}>+15초</button>
+          <div className="atlas-time-adjust" role="group" aria-label="남은 시간 조절">
+            <button type="button" className="atlas-btn is-ghost" aria-label="15초 줄이기" disabled={pub.paused ? (pub.pausedRemainingSec ?? 0) <= MIN_LEFT_SEC : (remainingSec(pub) ?? 0) <= MIN_LEFT_SEC} onClick={() => host.addTime(-15)}>−15초</button>
+            <button type="button" className="atlas-btn is-ghost" aria-label="15초 늘리기" onClick={() => host.addTime(15)}>+15초</button>
+          </div>
           <RoundStepper compact value={pub.maxRounds} min={pub.roundMin} max={pub.roundMax} onChange={host.setRounds} />
           <button type="button" className="atlas-btn is-primary" onClick={host.next}>
             {pub.phase === 'REVEAL' ? (pub.round >= pub.maxRounds ? '결산 ▶' : '다음 라운드 ▶') : '다음 단계 ▶'}
@@ -440,7 +468,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
       <main className="atlas-play-grid is-board-first">
         <section className="atlas-board-panel">
           <PhaseStinger phase={pub.phase} round={pub.round} fever={pub.feverRound} />
-          <aside className="atlas-phase-banner" aria-label="라운드 현황">
+          <aside key={`banner-${pub.round}-${pub.phase}`} className="atlas-phase-banner" aria-label="라운드 현황">
             <div className="atlas-phase-title">
               {renderPhaseIcon(pub.phase)}
               <b>{PHASE_STEPS[stepIdx]?.label}</b>
@@ -469,7 +497,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
             )}
           </aside>
           {crateNow && (
-            <div className="atlas-crate-banner" role="status">
+            <div className="atlas-crate-banner" role="status" key={`crate-${crateNow.round}`}>
               <span className="atlas-crate-ic" aria-hidden><GiftIcon size={24} color="#D97706" /></span>
               <div>
                 <b>언더독 상자 도착!</b>
@@ -477,15 +505,17 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               </div>
             </div>
           )}
-          <AtlasBoardView
-            tiles={pub.tiles}
-            lakeKeys={pub.lakes}
-            teams={teamsForBoard}
-            capturedKeys={reveal?.capturedKeys}
-            flippedKeys={reveal?.flippedKeys}
-            anchorKeys={pub.lastReveal?.anchorKeys}
-            pings={pings}
-          />
+          <div className="atlas-cam-shot" ref={camRef}>
+            <AtlasBoardView
+              tiles={pub.tiles}
+              lakeKeys={pub.lakes}
+              teams={teamsForBoard}
+              capturedKeys={reveal?.capturedKeys}
+              flippedKeys={reveal?.flippedKeys}
+              anchorKeys={pub.lastReveal?.anchorKeys}
+              pings={pings}
+            />
+          </div>
         </section>
 
         {/* 점수판·판정 기록: 평소엔 닫힌 오른쪽 패널. 리빌 한 줄 자막이 끝나면 잠깐 떴다가 들어간다. */}
@@ -502,8 +532,8 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
         >
         <div className="atlas-side">
           <ul className="atlas-scoreboard" aria-label="팀 점수">
-            {boardTeams.map((t) => (
-              <li key={t.id} className={pub.bountyTeamId === t.id ? 'is-bounty' : ''} style={{ ['--team' as string]: t.main, ['--team-head' as string]: t.header, ['--team-ink' as string]: t.headerText }}>
+            {boardTeams.map((t, i) => (
+              <li key={t.id} className={pub.bountyTeamId === t.id ? 'is-bounty' : ''} style={{ ['--i' as string]: i, ['--team' as string]: t.main, ['--team-head' as string]: t.header, ['--team-ink' as string]: t.headerText }}>
                 <div className="atlas-team-head">
                   <img onError={svgFallback} src={emblemAsset(t.id)} alt="" />
                   <b>{t.name}</b>
@@ -585,20 +615,45 @@ function renderPhaseIcon(phase: AtlasPhase) {
 }
 
 const PHASE_NO: Record<string, string> = { CHARGE: '01', DEPLOY: '02', LIGHTNING: '03', REVEAL: '04' };
+/** 단계 전환 장면 길이. 레터박스 → 제목 → 퇴장 (CSS atlas-st-* 키프레임과 같은 값) */
+const STINGER_MS = 2200;
 
-/** 단계가 바뀔 때 1.4초 동안 전광판을 가로지르는 장면 전환 배너 (이슈 #15 5장, 분기점과 같은 형식). */
+/**
+ * 단계가 바뀔 때 보드를 "카메라가 다가가듯" 천천히 밀어 넣는다.
+ * 3D 캔버스를 다시 만들지 않도록 key 대신 Web Animations API로 같은 요소에 재생한다.
+ */
+function useCameraShot(ref: React.RefObject<HTMLDivElement | null>, shotKey: string) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof el.animate !== 'function') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const a = el.animate(
+      [
+        { transform: 'scale(1.06)', filter: 'saturate(.7) brightness(.85)' },
+        { transform: 'scale(1)', filter: 'none' },
+      ],
+      { duration: 1600, easing: 'cubic-bezier(.2,.8,.2,1)' },
+    );
+    return () => a.cancel();
+  }, [ref, shotKey]);
+}
+
+/** 단계가 바뀔 때 2.2초 동안 전광판을 가로지르는 장면 전환 배너 (이슈 #15 5장, 분기점과 같은 형식). */
 const PhaseStinger: React.FC<{ phase: AtlasPhase; round: number; fever: boolean }> = ({ phase, round, fever }) => {
   const [show, setShow] = useState<{ key: string; phase: AtlasPhase } | null>(null);
   useEffect(() => {
     if (!PHASE_NO[phase]) return undefined;
     setShow({ key: `${round}-${phase}`, phase });
-    const id = window.setTimeout(() => setShow(null), 1400);
+    const id = window.setTimeout(() => setShow(null), STINGER_MS);
     return () => window.clearTimeout(id);
   }, [phase, round]);
   if (!show) return null;
   const step = PHASE_STEPS.find((s) => s.id === show.phase);
   return (
     <div key={show.key} className={`atlas-stinger is-${show.phase.toLowerCase()}`} aria-hidden>
+      {/* 시네마틱 레터박스: 위아래 검은 띠가 들어왔다가 빠진다 */}
+      <i className="atlas-letterbox is-top" />
+      <i className="atlas-letterbox is-bottom" />
       <div className="atlas-stinger-band">
         <span>PHASE {PHASE_NO[show.phase]}</span>
         <b style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>{renderPhaseIcon(show.phase)} {step?.label}</b>

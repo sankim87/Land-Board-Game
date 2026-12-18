@@ -64,6 +64,22 @@ export const SECRET_LUCKY_PAINT = 5;
 export const SECRET_LUCKY_CHANCE = 0.08;
 export const SECRET_LUCKY_MAX = 2;
 export const MIN_PLAYERS = 1;
+/** 교사가 시간을 줄여도 이만큼은 남긴다 (학생이 방금 고른 답을 보낼 시간). */
+export const MIN_LEFT_MS = 5000;
+
+/** 한 게임에서 쓰는 최대 문항 수. 문제팩이 더 크면 앞에서부터 이만큼만 쓴다. */
+export const MAX_QUESTIONS = 90;
+/** 출제 가중치: 내가 본 횟수 1번마다 확률을 이만큼 나눈다 (1 / (1 + k·본 횟수)). */
+export const SEEN_PENALTY_SELF = 3;
+/** 출제 가중치: 반 전체가 받은 횟수 1번마다 (다른 친구가 본 문제도 조금 덜 나온다). */
+export const SEEN_PENALTY_CLASS = 0.25;
+
+/** 물감 부자 상점: 물감이 이만큼 이상일 때만 열린다. */
+export const RICH_THRESHOLD = 60;
+/** 정찰 망원경 값 (비밀 출격 때 다른 팀 1곳의 등록 칸을 몰래 본다, 라운드 1번). */
+export const SCOUT_COST = 30;
+/** 물감 후원 값 (팀에서 물감이 가장 적은 친구에게 그대로 보낸다, 라운드 1번). */
+export const GIFT_AMOUNT = 30;
 
 // ---------------------------------------------------------------------------
 // 이슈 #1 시스템 보강 (2026-12-09): 보급 드론 · 팀 SOS · 비밀 미션 · 현상금 · 언더독 상자 · 공개 외교
@@ -213,10 +229,23 @@ export interface AtlasPlayer {
   dronesThisRound: number;
   sosRound: number;
   sosHidden: { questionId: string; hidden: string[] } | null;
+  /** 문제별로 내가 받은 횟수 (가중 랜덤 출제용) */
+  seenCounts?: Record<string, number>;
+  /** 물감 부자 상점: 이번 라운드 망원경 결과 / 후원한 라운드 */
+  scout?: ScoutReport | null;
+  giftRound?: number;
   mission: { id: MissionId; done: boolean; doneRound: number | null } | null;
   stats: PlayerStats;
   receipt: RoundReceipt | null;
   secret: PlayerSecret;
+}
+
+export interface ScoutReport {
+  round: number;
+  teamId: TeamId;
+  /** 그 팀이 산 순간까지 등록한 출격 칸 (행동 종류는 숨긴다) */
+  tiles: Array<{ tileKey: string; label: string; count: number }>;
+  at: number;
 }
 
 export interface TeamScore {
@@ -338,6 +367,8 @@ export interface AtlasPublicView {
   blindRanking: boolean;
   awards: AtlasAwards | null;
   playerCount: number;
+  /** 이번 게임 문제 수 (최대 MAX_QUESTIONS) */
+  questionCount: number;
   seq: number;
 }
 
@@ -393,6 +424,19 @@ export interface AtlasPrivateView {
   stats: PlayerStats;
   /** 학생 폰 비밀 기믹 (본인만 본다) */
   secret: { brushSpot: number | null; found: number; explorer: boolean };
+  /** 물감 부자 상점 (물감 RICH_THRESHOLD 이상일 때 열림) */
+  rich: {
+    open: boolean;
+    threshold: number;
+    scoutCost: number;
+    giftAmount: number;
+    scoutUsed: boolean;
+    giftUsed: boolean;
+    /** 후원받을 친구 (팀에서 물감이 가장 적은 사람) */
+    giftTo: string | null;
+    giftToId: string | null;
+    scout: ScoutReport | null;
+  };
 }
 
 export type AtlasAction =
@@ -407,7 +451,9 @@ export type AtlasAction =
   | { type: 'diplo:set'; kind: 'TARGET'; tileKey: string }
   | { type: 'diplo:set'; kind: 'PEACE'; teamId: TeamId }
   | { type: 'secret:brush' }
-  | { type: 'secret:tap' };
+  | { type: 'secret:tap' }
+  | { type: 'rich:scout'; teamId: TeamId }
+  | { type: 'rich:gift'; recipientId?: string };
 
 export type ActionResult = { ok: true; notice?: string } | { ok: false; error: string };
 
@@ -423,8 +469,45 @@ function pushLog(s: AtlasState, now: number, text: string) {
   if (s.log.length > 40) s.log.length = 40;
 }
 
-function ask(q: CsvQuestion): AskedQuestion {
-  const choices = q.choices?.length ? q.choices : [];
+/** 문자열 해시 (FNV-1a). 보기 섞기 순서를 같은 출제 동안 고정하는 데 쓴다. */
+function hashStr(str: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+/** OX 문제는 O·X 순서를 그대로 둔다. */
+function isOxChoices(choices: string[]) {
+  return choices.length === 2 && choices.every((c) => /^[OX○×]$/i.test(c.trim()));
+}
+
+/**
+ * 보기를 섞는다. 같은 시드면 항상 같은 순서라서 상태가 다시 전송돼도 보기가 흔들리지 않는다.
+ * 시드는 (학생 id, 문제 id, 그 학생이 이 문제를 받은 횟수)라서 다시 받으면 순서가 바뀐다.
+ */
+export function shuffleChoices(choices: string[], seed: string): string[] {
+  if (choices.length < 2 || isOxChoices(choices)) return choices.slice();
+  let x = hashStr(seed) || 1;
+  const next = () => {
+    x ^= x << 13; x >>>= 0;
+    x ^= x >>> 17;
+    x ^= x << 5; x >>>= 0;
+    return x / 4294967296;
+  };
+  const out = choices.slice();
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(next() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+function ask(q: CsvQuestion, seed?: string): AskedQuestion {
+  const raw = q.choices?.length ? q.choices : [];
+  const choices = seed ? shuffleChoices(raw, seed) : raw.slice();
   return {
     id: q.id,
     question: q.question,
@@ -435,13 +518,60 @@ function ask(q: CsvQuestion): AskedQuestion {
   };
 }
 
-function pickQuestion(s: AtlasState, p: AtlasPlayer, difficulty: DifficultyLevel | null, rng: () => number): CsvQuestion | null {
+/** 반 전체가 문제를 받은 횟수 */
+function classSeen(s: AtlasState): Record<string, number> {
+  const m: Record<string, number> = {};
+  for (const pl of Object.values(s.players)) for (const [id, n] of Object.entries(pl.seenCounts ?? {})) m[id] = (m[id] ?? 0) + n;
+  return m;
+}
+
+/**
+ * 가중 랜덤 출제.
+ * 1. 고른 난이도 문제에서 뽑는다 (없으면 전체).
+ * 2. 내가 본 횟수가 많을수록, 반 전체가 많이 받은 문제일수록 확률이 낮다.
+ * 3. 방금 받은 문제 3개는 다른 문제가 있으면 다시 나오지 않는다.
+ */
+export function pickQuestion(s: AtlasState, p: AtlasPlayer, difficulty: DifficultyLevel | null, rng: () => number): CsvQuestion | null {
   if (s.questions.length === 0) return null;
   const pool = s.questions.filter((q) => (!difficulty || q.difficulty === difficulty));
   const base = pool.length ? pool : s.questions;
-  const fresh = base.filter((q) => !p.seenQuestionIds.includes(q.id));
-  const from = fresh.length ? fresh : base;
-  return from[Math.floor(rng() * from.length)] ?? null;
+  // 작은 CSV도 직전 문제는 피하도록 오래된 기록부터 하나씩 풀어 준다.
+  let from = base;
+  for (let n = Math.min(3, p.seenQuestionIds.length); n > 0; n--) {
+    const recent = new Set(p.seenQuestionIds.slice(-n));
+    const candidates = base.filter((q) => !recent.has(q.id));
+    if (candidates.length) {
+      from = candidates;
+      break;
+    }
+  }
+  const mine = p.seenCounts ?? {};
+  const cls = classSeen(s);
+  const weights = from.map((q) => 1 / (1 + SEEN_PENALTY_SELF * (mine[q.id] ?? 0)) / (1 + SEEN_PENALTY_CLASS * (cls[q.id] ?? 0)));
+  const total = weights.reduce((a, b) => a + b, 0);
+  let x = rng() * total;
+  for (let i = 0; i < from.length; i++) {
+    x -= weights[i];
+    if (x < 0) return from[i];
+  }
+  return from[from.length - 1] ?? null;
+}
+
+/** 문제를 받은 기록을 남긴다 (가중 랜덤·보기 섞기 시드). */
+function markSeen(p: AtlasPlayer, qid: string) {
+  p.seenQuestionIds = [...p.seenQuestionIds.slice(-(MAX_QUESTIONS - 1)), qid];
+  p.seenCounts ??= {};
+  p.seenCounts[qid] = (p.seenCounts[qid] ?? 0) + 1;
+}
+
+/** 보기 섞기 시드: 같은 학생이 같은 문제를 다시 받으면 순서도 바뀐다. */
+function choiceSeed(p: AtlasPlayer, qid: string) {
+  return `${p.id}|${qid}|${p.seenCounts?.[qid] ?? 0}`;
+}
+
+/** 문제팩을 최대 문항 수(90)로 자른다. */
+export function capQuestions(qs: CsvQuestion[]): CsvQuestion[] {
+  return qs.length > MAX_QUESTIONS ? qs.slice(0, MAX_QUESTIONS) : qs;
 }
 
 function findQ(s: AtlasState, id: string | null) {
@@ -578,7 +708,7 @@ export function createAtlasGame(questions: CsvQuestion[], opts: { maxRounds?: nu
     encircleTotals: {},
     prevRanks: {},
     crystalOffsets: {},
-    questions,
+    questions: capQuestions(questions),
     mistakes: {},
     lastReveal: null,
     log: [],
@@ -780,12 +910,14 @@ export function applyAction(
       if (s.phase !== 'CHARGE') return { ok: false, error: '지금은 퀴즈 충전 시간이 아니에요.' };
       if (now < p.cooldownUntil) return { ok: false, error: '오답 대기 중이에요. 잠시 후 다시 골라 주세요.' };
       if (p.droneUntil !== null) return { ok: false, error: '보급 드론이 돌아오는 중이에요.' };
+      // 연속 터치로 이미 받은 문제와 보기 순서, 출제 기록이 바뀌지 않게 한다.
+      if (p.currentQuestionId !== null) return { ok: true };
       if (!['easy', 'medium', 'hard'].includes(action.difficulty)) return { ok: false, error: '난이도를 다시 골라 주세요.' };
       const q = pickQuestion(s, p, action.difficulty, rng);
       if (!q) return { ok: false, error: '문제가 없어요. 선생님께 알려 주세요.' };
       p.currentQuestionId = q.id;
       p.currentDifficulty = action.difficulty;
-      p.seenQuestionIds = [...p.seenQuestionIds.slice(-30), q.id];
+      markSeen(p, q.id);
       s.seq += 1;
       return { ok: true };
     }
@@ -862,7 +994,7 @@ export function applyAction(
         } else {
           const q = pickQuestion(s, p, 'hard', rng);
           gateQuestionId = q?.id ?? null;
-          if (q) p.seenQuestionIds = [...p.seenQuestionIds.slice(-30), q.id];
+          if (q) markSeen(p, q.id);
           p.gateResults[tile.key] = { questionId: gateQuestionId, correct: null };
         }
       }
@@ -969,6 +1101,48 @@ export function applyAction(
       s.seq += 1;
       return { ok: true, notice: `몰래 찾았다! 황금 붓 물감 +${SECRET_BRUSH_PAINT}` };
     }
+    case 'rich:scout': {
+      if (s.phase !== 'DEPLOY') return { ok: false, error: '정찰 망원경은 비밀 출격 시간에만 쓸 수 있어요.' };
+      if (p.paint < RICH_THRESHOLD) return { ok: false, error: `물감이 ${RICH_THRESHOLD} 이상일 때만 열려요.` };
+      if (p.paint - SCOUT_COST < fixedDeployCost(p)) return { ok: false, error: '방어·함정에 쓸 물감이 모자라게 돼요. 출격을 먼저 바꿔 주세요.' };
+      if (p.scout?.round === s.round) return { ok: false, error: '망원경은 라운드마다 1번만 쓸 수 있어요.' };
+      if (!s.teams.some((t) => t.id === action.teamId) || action.teamId === p.teamId) return { ok: false, error: '엿볼 팀을 다시 골라 주세요.' };
+      // 등록된 출격을 칸별로 센다. 행동 종류(점령·방어·함정)는 알려 주지 않는다.
+      const counts = new Map<string, number>();
+      for (const m of playersOf(s, action.teamId)) if (m.deployment) counts.set(m.deployment.tileKey, (counts.get(m.deployment.tileKey) ?? 0) + 1);
+      p.paint -= SCOUT_COST;
+      p.scout = {
+        round: s.round,
+        teamId: action.teamId,
+        at: now,
+        tiles: [...counts.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .map(([tileKey, count]) => ({ tileKey, label: s.tiles[tileKey]?.label ?? tileKey, count })),
+      };
+      // 출격 초안에 건 물감이 남은 물감보다 많으면 맞춘다
+      if (p.deployment?.action === 'CAPTURE' && p.deployment.paint > p.paint) p.deployment.paint = p.paint;
+      s.seq += 1;
+      return { ok: true, notice: p.scout.tiles.length ? `망원경으로 ${teamName(s, action.teamId)}의 출격 칸을 봤어요.` : `${teamName(s, action.teamId)}은 아직 아무 칸도 등록하지 않았어요.` };
+    }
+    case 'rich:gift': {
+      if (s.phase !== 'CHARGE' && s.phase !== 'DEPLOY') return { ok: false, error: '후원은 퀴즈 충전·비밀 출격 때만 할 수 있어요.' };
+      if (p.paint < RICH_THRESHOLD) return { ok: false, error: `물감이 ${RICH_THRESHOLD} 이상일 때만 열려요.` };
+      if (p.paint - GIFT_AMOUNT < fixedDeployCost(p)) return { ok: false, error: '방어·함정에 쓸 물감이 모자라게 돼요. 출격을 먼저 바꿔 주세요.' };
+      if (p.giftRound === s.round) return { ok: false, error: '후원은 라운드마다 1번만 할 수 있어요.' };
+      const to = giftTarget(s, p);
+      if (!to) return { ok: false, error: '후원할 팀원이 없어요.' };
+      // 버튼을 본 뒤 다른 팀원이 먼저 후원했으면 새 대상에게 임의로 보내지 않는다.
+      if (action.recipientId !== undefined && action.recipientId !== to.id) {
+        return { ok: false, error: '후원받을 친구가 바뀌었어요. 이름을 다시 확인해 주세요.' };
+      }
+      p.paint -= GIFT_AMOUNT;
+      to.paint += GIFT_AMOUNT;
+      p.giftRound = s.round;
+      if (p.deployment?.action === 'CAPTURE' && p.deployment.paint > p.paint) p.deployment.paint = p.paint;
+      pushLog(s, now, `${teamName(s, p.teamId)} 물감 후원! ${p.name} → ${to.name} +${GIFT_AMOUNT}`);
+      s.seq += 1;
+      return { ok: true, notice: `${to.name} 님에게 물감 ${GIFT_AMOUNT}을 보냈어요.` };
+    }
     case 'secret:tap': {
       // 로비·결산에서는 세지 않는다 (결산 어워드가 사후에 바뀌지 않게)
       if (s.phase === 'LOBBY' || s.phase === 'RESULT' || p.secret.tapFound) return { ok: true };
@@ -980,6 +1154,19 @@ export function applyAction(
     default:
       return { ok: false, error: '알 수 없는 행동이에요.' };
   }
+}
+
+/** 방어·함정 출격은 값이 정해져 있다. 상점에서 물감을 쓴 뒤에도 그 값은 남아야 한다. */
+function fixedDeployCost(p: AtlasPlayer) {
+  const a = p.deployment?.action;
+  return a === 'SHIELD' ? SHIELD_COST : a === 'INK_TRAP' ? INK_TRAP_COST : 0;
+}
+
+/** 후원받을 팀원: 나를 뺀 팀원 중 물감이 가장 적은 사람 (같으면 이름순). */
+function giftTarget(s: AtlasState, p: AtlasPlayer): AtlasPlayer | null {
+  const mates = playersOf(s, p.teamId).filter((m) => m.id !== p.id && (m.connected || m.isBot));
+  if (!mates.length) return null;
+  return mates.slice().sort((a, b) => a.paint - b.paint || a.name.localeCompare(b.name))[0];
 }
 
 /** 언더독 상자: 3·4라운드 시작 때 하위 2팀에 역전 카드 1장씩. */
@@ -1141,6 +1328,7 @@ export function advancePhase(s: AtlasState, now: number, rng: () => number = Mat
           if (!contested.has(p.deployment!.tileKey)) continue;
           const q = pickQuestion(s, p, 'easy', rng);
           p.lightningQuestionId = q?.id ?? null;
+          if (q) markSeen(p, q.id);
           p.lightningCorrect = null;
         }
         setPhase(s, 'LIGHTNING', now);
@@ -1190,9 +1378,22 @@ export function togglePause(s: AtlasState, now: number) {
   s.seq += 1;
 }
 
+/**
+ * 교사 시간 조절 (+/−). 줄일 때는 남은 시간이 MIN_LEFT_MS 아래로 내려가지 않는다.
+ * 이미 그보다 적게 남았으면 줄이지 않는다.
+ */
 export function addSeconds(s: AtlasState, sec: number, now: number) {
-  if (s.phaseEndsAt !== null) s.phaseEndsAt = Math.max(now + 1000, s.phaseEndsAt + sec * 1000);
-  else if (s.pausedRemainingMs !== null) s.pausedRemainingMs = Math.max(1000, s.pausedRemainingMs + sec * 1000);
+  const adjust = (left: number) => {
+    if (sec > 0) return Math.max(0, left) + sec * 1000;
+    if (left <= MIN_LEFT_MS) return left;
+    return Math.max(MIN_LEFT_MS, left + sec * 1000);
+  };
+  const left = s.phaseEndsAt !== null ? s.phaseEndsAt - now : s.pausedRemainingMs;
+  if (left === null || !Number.isFinite(sec) || sec === 0) return;
+  const next = adjust(left);
+  if (next === left) return;
+  if (s.phaseEndsAt !== null) s.phaseEndsAt = now + next;
+  else s.pausedRemainingMs = next;
   s.seq += 1;
 }
 
@@ -1743,6 +1944,7 @@ export function projectPublic(s: AtlasState, now: number): AtlasPublicView {
     blindRanking: blind,
     awards: s.phase === 'RESULT' ? computeAwards(s) : null,
     playerCount: Object.keys(s.players).length,
+    questionCount: s.questions.length,
     seq: s.seq,
     ...(s.phase === 'LOBBY' ? { lobby: lobbyMembers } : {}),
   } as AtlasPublicView;
@@ -1758,23 +1960,24 @@ export function projectPrivate(s: AtlasState, playerId: string): AtlasPrivateVie
   const legal = p.teamId ? legalTargets(s, p.teamId) : { CAPTURE: [], SHIELD: [], INK_TRAP: [] };
   const minInvest: Record<string, number> = {};
   for (const k of legal.CAPTURE) minInvest[k] = minInvestFor(s.tiles[k].terrain);
-  const asked = q ? ask(q) : null;
+  const asked = q ? ask(q, choiceSeed(p, q.id)) : null;
   if (asked && p.sosHidden?.questionId === asked.id) asked.choices = asked.choices.filter((c) => !p.sosHidden!.hidden.includes(c));
   const express = p.teamId ? ([...getLegalCaptureTargets(tileMap(s), p.teamId, true)] as string[]) : [];
   for (const k of express) minInvest[k] ??= minInvestFor(s.tiles[k].terrain);
   const reserved = p.teamId ? cardReservedBy(s, p.teamId, p.id) : null;
   const mp = missionProgress(p);
+  const recipient = giftTarget(s, p);
   return {
     me: { id: p.id, name: p.name, teamId: p.teamId, paint: p.paint, streak: p.streak, cooldownUntil: p.cooldownUntil, correct: p.correct, wrong: p.wrong },
     question: asked,
     lastResult: p.lastResult,
-    deployment: p.deployment ? { ...p.deployment, gateQuestion: gq && p.deployment.gateCorrect === null ? ask(gq) : null } : null,
+    deployment: p.deployment ? { ...p.deployment, gateQuestion: gq && p.deployment.gateCorrect === null ? ask(gq, choiceSeed(p, gq.id)) : null } : null,
     teammates: playersOf(s, p.teamId)
       .filter((m) => m.id !== p.id)
       .map((m) => ({ id: m.id, name: m.name, deployment: m.deployment ? { tileKey: m.deployment.tileKey, action: m.deployment.action, paint: m.deployment.paint } : null })),
     teamTrapKeys: Object.values(s.tiles).filter((t) => t.inkTrap?.teamId === p.teamId).map((t) => t.key),
     legal,
-    lightningQuestion: lq && p.lightningCorrect === null ? ask(lq) : null,
+    lightningQuestion: lq && p.lightningCorrect === null ? ask(lq, choiceSeed(p, lq.id)) : null,
     lightningAnswered: p.lightningCorrect !== null,
     minInvest,
     expressTargets: express,
@@ -1793,6 +1996,17 @@ export function projectPrivate(s: AtlasState, playerId: string): AtlasPrivateVie
         s.phase === 'CHARGE' && p.secret.brushRound === s.round && !p.secret.brushFound && s.pausedRemainingMs === null ? p.secret.brushSpot : null,
       found: p.stats.secrets,
       explorer: p.secret.tapFound,
+    },
+    rich: {
+      open: p.paint >= RICH_THRESHOLD && (s.phase === 'CHARGE' || s.phase === 'DEPLOY'),
+      threshold: RICH_THRESHOLD,
+      scoutCost: SCOUT_COST,
+      giftAmount: GIFT_AMOUNT,
+      scoutUsed: p.scout?.round === s.round,
+      giftUsed: p.giftRound === s.round,
+      giftTo: recipient?.name ?? null,
+      giftToId: recipient?.id ?? null,
+      scout: p.scout?.round === s.round ? p.scout : null,
     },
   };
 }

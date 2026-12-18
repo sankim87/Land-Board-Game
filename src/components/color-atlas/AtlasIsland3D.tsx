@@ -65,6 +65,20 @@ const TERRAIN_TOP: Record<string, string> = {
   CAPITAL: '#F4E3A6',
 };
 
+/**
+ * 3D 섬에서 팀이 칠한 칸 색 (2026-12-18, San: "3D에서 그린·선샤인이 잘 안 보인다").
+ * 원인: 칸 위 테두리(collar) 원기둥이 뚜껑째 윗면을 덮어, 팀 칸이 진한 border 색으로만 보였다.
+ *   골드 border #92400E는 흙색, 에메랄드 border #065F46은 숲색과 거의 같았다.
+ * 1. 팀 칸 테두리는 뚜껑 없는 띠(bevelRimGeo)로 바꿔 팀 색·무늬 윗면이 보이게 한다.
+ * 2. 에메랄드는 풀·숲과 색상이 가까워 청록 쪽으로, 골드는 흙과 멀어지게 밝은 노랑으로 조금 옮긴다.
+ * 3. 2D 보드·점수판 색은 바꾸지 않는다.
+ */
+export const TEAM_3D_COLOR: Record<string, { top: string; rim: string }> = {
+  emerald: { top: '#14D9A8', rim: '#0F766E' },
+  gold: { top: '#FFC21A', rim: '#B45309' },
+};
+const team3d = (o: { id: string; main: string; border: string }) => TEAM_3D_COLOR[o.id] ?? { top: o.main, rim: o.border };
+
 const PATTERN_BY_TEAM: Record<string, string> = {
   coral: 'diag',
   cobalt: 'wave',
@@ -1393,6 +1407,9 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
 
     const prismGeo = new THREE.CylinderGeometry(TILE_R, TILE_R, 1, 6, 1);
     const bevelCollarGeo = new THREE.CylinderGeometry(TILE_R * 0.94, TILE_R * 0.985, 0.042, 6, 1);
+    // 팀 칸용 테두리: 뚜껑 없는 띠. 뚜껑이 있으면 칠한 윗면(팀 색·무늬)을 덮어서
+    // 팀 칸이 테두리 색(진한 border)으로만 보였다. 그래서 골드는 갈색, 에메랄드는 짙은 숲색이 됐다.
+    const bevelRimGeo = new THREE.CylinderGeometry(TILE_R * 0.94, TILE_R * 0.985, 0.042, 6, 1, true);
     const ringSel = hexRingGeometry(TILE_R * 1.02, TILE_R * 0.8);
     const ringSelInner = hexRingGeometry(TILE_R * 0.98, TILE_R * 0.86);
     const ringLegal = hexRingGeometry(TILE_R * 0.92, TILE_R * 0.78);
@@ -1492,13 +1509,14 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       g.position.set(x, isSelected ? 0.12 : 0, z);
 
       // 윗면·옆면 재질 캐싱 (팀/지형별 한 번만 생성)
-      const topKey = owner ? `team-${owner.id}-${owner.main}` : bio ? `biome-${bio.biome}` : `terrain-${t.terrain}`;
+      const look = owner ? team3d(owner) : null;
+      const topKey = owner ? `team-${owner.id}-${look!.top}` : bio ? `biome-${bio.biome}` : `terrain-${t.terrain}`;
       const top = owner
-        ? genSurf(topKey, () => paintedTopTexture(owner.main, owner.border, PATTERN_BY_TEAM[owner.id]))
+        ? genSurf(topKey, () => paintedTopTexture(look!.top, owner.border, PATTERN_BY_TEAM[owner.id]))
         : bio
           ? genSurf(topKey, () => biomeTopTexture(bio.biome))
           : genSurf(topKey, () => terrainTopTexture(t.terrain, TERRAIN_TOP[t.terrain] ?? '#A7DB7A'));
-      const lipColor = owner ? owner.main : bio ? BIOME_LIP[bio.biome] : t.terrain === 'MEADOW' ? '#6FAE4A' : t.terrain === 'CRYSTAL' ? '#9DB8E8' : '#B49A74';
+      const lipColor = owner ? look!.top : bio ? BIOME_LIP[bio.biome] : t.terrain === 'MEADOW' ? '#6FAE4A' : t.terrain === 'CRYSTAL' ? '#9DB8E8' : '#B49A74';
       const sideKey = `side-${lipColor}-${owner ? 1 : 0}`;
       const side = genSurf(sideKey, () => tileSideTexture(lipColor, Boolean(owner)));
 
@@ -1523,11 +1541,11 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       R.pickables.push(body);
 
       // 입체 보드피스 느낌을 살리는 상단 베벨 칼라 (테두리 림)
-      const collarColor = owner ? owner.border : t.terrain === 'CAPITAL' ? '#D97706' : t.terrain === 'CRYSTAL' ? '#60A5FA' : bio?.biome === 'HIGHLAND' ? '#A89A6A' : bio?.biome === 'FOREST' ? '#4F7F3A' : '#7C9B5A';
+      const collarColor = owner ? look!.rim : t.terrain === 'CAPITAL' ? '#D97706' : t.terrain === 'CRYSTAL' ? '#60A5FA' : bio?.biome === 'HIGHLAND' ? '#A89A6A' : bio?.biome === 'FOREST' ? '#4F7F3A' : '#7C9B5A';
       const collarMat = getMat(`mat-collar-${collarColor}-${t.terrain === 'CAPITAL' ? 1 : 0}`, () =>
         new THREE.MeshStandardMaterial({ color: collarColor, roughness: 0.55, metalness: t.terrain === 'CAPITAL' ? 0.35 : 0.08 }),
       );
-      const collar = new THREE.Mesh(bevelCollarGeo, collarMat);
+      const collar = new THREE.Mesh(owner ? bevelRimGeo : bevelCollarGeo, collarMat);
       collar.position.y = height - 0.015;
       collar.receiveShadow = true;
       g.add(collar);
@@ -1608,7 +1626,8 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         if (bio.river.length) {
           // 강 칸은 물길이 잘 보이게 소품을 두지 않는다
         } else if (bio.biome === 'FOREST') {
-          const n = owner ? 3 : 5;
+          // 팀 칸에는 나무를 1그루만 두어 칠한 색이 넓게 보이게 한다
+          const n = owner ? 1 : 5;
           for (let k = 0; k < n; k++) {
             const ang = side + (k - (n - 1) / 2) * 0.62;
             const dist = 0.5 + hash01(t.q + k, t.r, 61) * 0.2;
