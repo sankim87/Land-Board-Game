@@ -5,9 +5,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import { decodeCsvBytes, parseCsvText } from '../../../platform/csv/parser.js';
-import { SAMPLE_CSV_PACKS, getSamplePackQuestions } from '../../../platform/csv/samples.js';
+import { MIXED_SAMPLE_ID, SAMPLE_CSV_PACKS, getMixedSampleQuestions, getSamplePackQuestions } from '../../../platform/csv/samples.js';
 import { buildAppUrl } from '../../../platform/shell/joinUrl.js';
-import { PACE_LABEL, PHASE_SECONDS, phaseSeconds, teamCountFor, type AtlasPhase, type AtlasPublicView, type TimePace } from '../../../games/color-atlas/engine/atlasGame.js';
+import { MAX_QUESTIONS, MIN_LEFT_MS, PACE_LABEL, PHASE_SECONDS, phaseSeconds, teamCountFor, type AtlasPhase, type AtlasPublicView, type TimePace } from '../../../games/color-atlas/engine/atlasGame.js';
 import { submissionLabel } from './atlasReadout.js';
 import { AtlasBoardView } from './AtlasBoardView.js';
 import { SidePanel } from '../shell/SidePanel.js';
@@ -68,6 +68,10 @@ function useQr(text: string | null) {
 }
 
 /** 지금 단계의 남은 초 (멈춤이면 멈춘 시점 값) */
+/** −15초 버튼은 남은 시간이 이보다 적으면 막는다 (엔진도 이 아래로는 줄이지 않는다). */
+const MIN_LEFT_SEC = MIN_LEFT_MS / 1000;
+const CRATE_BANNER_MS = 6000;
+
 function remainingSec(pub: AtlasPublicView): number | null {
   if (pub.paused || pub.timerEndsAt === null) return pub.pausedRemainingSec ?? null;
   return Math.max(0, Math.ceil((pub.timerEndsAt - Date.now()) / 1000));
@@ -89,8 +93,9 @@ export const Timer: React.FC<{ pub: AtlasPublicView; big?: boolean }> = ({ pub, 
 };
 
 export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | null }> = ({ onExit, resumeRoom }) => {
-  const [packId, setPackId] = useState(SAMPLE_CSV_PACKS[0].id);
-  const initial = useMemo(() => getSamplePackQuestions(SAMPLE_CSV_PACKS[0].id), []);
+  // 기본은 샘플 3팩을 섞은 90문항 (한 라운드에 같은 문제만 도는 것을 줄인다)
+  const [packId, setPackId] = useState(MIXED_SAMPLE_ID);
+  const initial = useMemo(() => getMixedSampleQuestions(), []);
   const host = useAtlasHost(initial, resumeRoom);
   const { pub } = host;
   useAtlasHostAudio(pub);
@@ -103,6 +108,14 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
   const [guideOpen, setGuideOpen] = useState(false);
   const closeGuide = useCallback(() => setGuideOpen(false), []);
   const [endAsk, setEndAsk] = useState(false);
+  // 언더독 상자 배너는 CRATE_BANNER_MS 동안만 보이고 사라진다 (단계가 끝날 때까지 남던 버그)
+  const [crateShownFor, setCrateShownFor] = useState<number | null>(null);
+  const crateRound = pub?.lastCrate && pub.lastCrate.round === pub.round && pub.phase === 'CHARGE' ? pub.lastCrate.round : null;
+  useEffect(() => {
+    if (crateRound === null) return undefined;
+    const id = window.setTimeout(() => setCrateShownFor(crateRound), CRATE_BANNER_MS);
+    return () => window.clearTimeout(id);
+  }, [crateRound]);
   const closeEndAsk = useCallback(() => setEndAsk(false), []);
   useAnnounceHostStage(!pub ? null : pub.phase === 'LOBBY' ? 'lobby' : pub.phase === 'RESULT' ? 'result' : 'playing');
   const guideBtn = (
@@ -152,7 +165,8 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
       host.setQuestions(res.questions);
       setPackId('custom');
       const excluded = res.issues.length ? ` · 오류 ${res.issues.length}건 제외 (첫 오류: ${res.issues[0].rowNumber}행)` : '';
-      setCsvNote(`${file.name} · ${res.questions.length}문항 적용${excluded}`);
+      const over = res.questions.length > MAX_QUESTIONS ? ` · 최대 ${MAX_QUESTIONS}문항이라 앞 ${MAX_QUESTIONS}문항만 써요` : '';
+      setCsvNote(`${file.name} · ${Math.min(MAX_QUESTIONS, res.questions.length)}문항 적용${over}${excluded}`);
     } catch {
       if (request === csvRequest.current) setCsvNote('파일을 읽지 못했어요. CSV 파일을 다시 선택해 주세요.');
     } finally {
@@ -231,12 +245,13 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
                     setCsvLoading(false);
                     setPackId(id);
                     if (id !== 'custom') {
-                      host.setQuestions(getSamplePackQuestions(id));
+                      host.setQuestions(id === MIXED_SAMPLE_ID ? getMixedSampleQuestions() : getSamplePackQuestions(id));
                       setCsvNote(null);
                     }
                   }}
                 >
-                  {SAMPLE_CSV_PACKS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  <option value={MIXED_SAMPLE_ID}>샘플 3팩 섞기 · 90문항</option>
+                  {SAMPLE_CSV_PACKS.map((p) => <option key={p.id} value={p.id}>{p.name} · 30문항</option>)}
                   {packId === 'custom' && <option value="custom">직접 올린 CSV</option>}
                 </select>
               </label>
@@ -251,7 +266,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               <a className="atlas-btn is-ghost" href={`${import.meta.env.BASE_URL}templates/junction-quiz-template.csv`} download>빈 양식</a>
               <button type="button" className="atlas-btn is-ghost" onClick={() => host.addBotPlayers(5)}>봇 +5</button>
             </div>
-            {csvNote && <p role="status" className="atlas-note">{csvNote}</p>}
+            <p role="status" className="atlas-note">{csvNote ?? `지금 문제팩 ${pub.questionCount}문항 (최대 ${MAX_QUESTIONS}) · 보기 순서는 학생마다 섞여요`}</p>
             <div className="atlas-setup2 atlas-game-settings" aria-label="게임 설정">
               <RoundStepper value={pub.maxRounds} min={pub.roundMin} max={pub.roundMax} onChange={host.setRounds} />
               <label className="atlas-setup2-field">
@@ -372,7 +387,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
     .filter((t) => t.diplomacy?.kind === 'TARGET')
     .map((t) => ({ tileKey: (t.diplomacy as { tileKey: string }).tileKey, color: t.main, text: t.name.split(' ')[0] }));
   const peace = pub.teams.filter((t) => t.diplomacy?.kind === 'PEACE');
-  const crateNow = pub.lastCrate && pub.lastCrate.round === pub.round && pub.phase === 'CHARGE' ? pub.lastCrate : null;
+  const crateNow = pub.lastCrate && pub.lastCrate.round === pub.round && pub.phase === 'CHARGE' && crateShownFor !== pub.round ? pub.lastCrate : null;
   const teamName = (id: string) => pub.teams.find((t) => t.id === id)?.name ?? '';
 
   return (
@@ -397,7 +412,10 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
           {guideBtn}
           <Timer pub={pub} big />
           <button type="button" className="atlas-btn is-ghost" onClick={host.pause}>{pub.paused ? '계속' : '멈춤'}</button>
-          <button type="button" className="atlas-btn is-ghost" onClick={() => host.addTime(15)}>+15초</button>
+          <div className="atlas-time-adjust" role="group" aria-label="남은 시간 조절">
+            <button type="button" className="atlas-btn is-ghost" aria-label="15초 줄이기" disabled={pub.paused ? (pub.pausedRemainingSec ?? 0) <= MIN_LEFT_SEC : (remainingSec(pub) ?? 0) <= MIN_LEFT_SEC} onClick={() => host.addTime(-15)}>−15초</button>
+            <button type="button" className="atlas-btn is-ghost" aria-label="15초 늘리기" onClick={() => host.addTime(15)}>+15초</button>
+          </div>
           <RoundStepper compact value={pub.maxRounds} min={pub.roundMin} max={pub.roundMax} onChange={host.setRounds} />
           <button type="button" className="atlas-btn is-primary" onClick={host.next}>
             {pub.phase === 'REVEAL' ? (pub.round >= pub.maxRounds ? '결산 ▶' : '다음 라운드 ▶') : '다음 단계 ▶'}
@@ -469,7 +487,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
             )}
           </aside>
           {crateNow && (
-            <div className="atlas-crate-banner" role="status">
+            <div className="atlas-crate-banner" role="status" key={`crate-${crateNow.round}`}>
               <span className="atlas-crate-ic" aria-hidden><GiftIcon size={24} color="#D97706" /></span>
               <div>
                 <b>언더독 상자 도착!</b>

@@ -136,3 +136,11 @@ export function getSamplePackQuestions(packId: string): CsvQuestion[] {
   const pack = SAMPLE_CSV_PACKS.find((p) => p.id === packId) ?? SAMPLE_CSV_PACKS[0];
   return parseCsvText(pack.csvText, 'UTF-8').questions;
 }
+
+/** 모든 샘플 팩을 합친 문제 (팩마다 30문항 → 90문항). 문항 id는 팩 id를 붙여 겹치지 않게 한다. */
+export const MIXED_SAMPLE_ID = 'all-mix';
+export function getMixedSampleQuestions(): CsvQuestion[] {
+  return SAMPLE_CSV_PACKS.flatMap((pack) =>
+    parseCsvText(pack.csvText, 'UTF-8').questions.map((q) => ({ ...q, id: `${pack.id}:${q.id}` })),
+  );
+}

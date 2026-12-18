@@ -92,6 +92,9 @@ const QuestionCard: React.FC<{
   );
 };
 
+/** "쉿!" 비밀 팝업이 떠 있는 시간 */
+const SECRET_FLASH_MS = 2600;
+
 /** 엠블럼을 2.5초 안에 7번 누르면 이스터에그 */
 const EMBLEM_TAPS = 7;
 const EMBLEM_LINES = [
@@ -248,14 +251,19 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
     };
   }, [brushOn]);
   const [secretFlash, setSecretFlash] = useState<{ id: number; text: string } | null>(null);
+  // 띄우기와 닫기를 따로 둔다. 예전에는 닫기 타이머가 "다음 답"이 오면 지워져서
+  // 2.6초 안에 다음 문제를 풀면 "쉿!" 팝업이 영영 남았다.
   useEffect(() => {
     const r = priv?.lastResult;
-    if (!r?.secret) return undefined;
+    if (!r?.secret) return;
     setSecretFlash({ id: r.at, text: r.secret === 'BRUSH' ? `황금 붓을 몰래 찾았어요 · 물감 +${r.gained}` : `방금 문제는 행운 문제였어요 · 물감 +${SECRET_LUCKY_PAINT} 더` });
-    const id = window.setTimeout(() => setSecretFlash(null), 2600);
-    return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastResultAt]);
+  useEffect(() => {
+    if (!secretFlash) return undefined;
+    const id = window.setTimeout(() => setSecretFlash(null), SECRET_FLASH_MS);
+    return () => window.clearTimeout(id);
+  }, [secretFlash]);
 
   // 단계가 바뀌면 초안 초기화 + "지금" 탭으로
   useEffect(() => {
