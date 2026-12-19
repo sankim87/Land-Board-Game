@@ -1,4 +1,7 @@
-import React, { useState } from 'react';
+import {RelayLaunch, RelayHost} from '../relay/Relay.js';
+import {teamCount} from '@junction/shared/relay.js';
+import { beatDuration } from '../rules-theater/RulesTheater.js';
+import React, { useState, useEffect } from 'react';
 import type { PairingMode, TeacherControlView } from '../../../games/junction/shared/types.js';
 import { soundEngine } from '../../../platform/audio/soundEngine.js';
 import { useRoomJoinQr } from '../../../platform/shell/joinUrl.js';
@@ -6,6 +9,7 @@ import {
   resetTransportModeCache,
 } from '../../../platform/transport/backendMode.js';
 import { useRoomConnection } from '../../hooks/useRoomConnection.js';
+import { LazyTransitBoard3D } from '../board/LazyTransitBoard3D.js';
 import { TransitBoardCanvas } from '../board/TransitBoardCanvas.js';
 import { SidePanel } from '../shell/SidePanel.js';
 import { ConfirmDialog } from '../shell/ConfirmDialog.js';
@@ -25,7 +29,8 @@ import {
   TrainIcon,
   UsersIcon,
 } from '../icons/GameIcons.js';
-import { TUTORIAL_STEP_BEATS, TUTORIAL_STEP_COUNT } from '../tutorial/GuidedTutorial.js';
+import { RELAY_SCENE_BEATS } from '@junction/shared/briefing.js';
+import { TUTORIAL_STEP_BEATS as CLASSIC_BEATS } from '../tutorial/GuidedTutorial.js';
 import { CsvUploadModal } from './CsvUploadModal.js';
 import { AudioControls } from '../../audio/AudioControls.js';
 import { useJunctionAudio } from '../../audio/useJunctionAudio.js';
@@ -35,7 +40,7 @@ interface TeacherConsoleProps {
   roomCode: string;
   hostToken: string;
   onOpenDisplayWindow: (roomCode: string) => void;
-  onOpenTutorial: () => void;
+  onOpenTutorial: (relay?: boolean) => void;
   onExit: () => void;
 }
 
@@ -73,6 +78,21 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
   useJunctionAudio(view?.publicBoard ?? null, 1);
   const stagePhase = view?.publicBoard.phase;
   useAnnounceHostStage(!stagePhase ? null : stagePhase === 'LOBBY' ? 'lobby' : stagePhase === 'DEBRIEF' ? 'result' : 'playing');
+  const [classic3D, setClassic3D] = useState(false);
+  const live = view?.publicBoard.phase === 'LOBBY' && view.publicBoard.relayLobby !== false;
+  const setLive = (live: boolean) => send('teacher:setRelayLobby', { live });
+  const TUTORIAL_STEP_BEATS = live ? RELAY_SCENE_BEATS : CLASSIC_BEATS;
+  const TUTORIAL_STEP_COUNT = TUTORIAL_STEP_BEATS.length;
+  const [autoGuide, setAutoGuide] = useState(false);
+  const sync = view?.publicBoard.tutorialSync;
+  useEffect(() => {
+    if (!live || !autoGuide || !sync?.active || sync.stepIdx >= RELAY_SCENE_BEATS.length - 1) return;
+    const last = sync.beatIdx + 1 >= RELAY_SCENE_BEATS[sync.stepIdx];
+    const timer = window.setTimeout(() => send('teacher:setTutorialSync', {
+      active: true, stepIdx: sync.stepIdx + Number(last), beatIdx: last ? 0 : sync.beatIdx + 1,
+    }), beatDuration(last));
+    return () => window.clearTimeout(timer);
+  }, [live, autoGuide, sync?.active, sync?.stepIdx, sync?.beatIdx, send]);
   const [csvOpen, setCsvOpen] = useState(false);
   const { joinUrl: studentUrl, dataUrl: qrDataUrl } = useRoomJoinQr(roomCode, 220);
   const [adjustReason, setAdjustReason] = useState('');
@@ -126,6 +146,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
   }
 
   const pub = view.publicBoard;
+  if (pub.relay) return <RelayHost b={pub} send={send} error={error||toast} open={() => onOpenDisplayWindow(roomCode)}/>;
 
   const settings = pub.settings ?? defaultJunctionSettings();
   const usageMb = usageBytes !== null ? (usageBytes / (1024 * 1024)).toFixed(2) : null;
@@ -138,6 +159,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
     (TUTORIAL_STEP_BEATS[Math.min(TUTORIAL_STEP_COUNT - 1, tutSync.stepIdx)] ?? 1) - 1,
   );
   const startDisplayBriefing = () => {
+    setAutoGuide(live && !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     soundEngine.playClick();
     send('teacher:setTutorialSync', { active: true, stepIdx: 0, beatIdx: 0 });
   };
@@ -146,6 +168,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
     send('teacher:setTutorialSync', { active: false });
   };
   const stepBriefingNext = () => {
+    setAutoGuide(false);
     soundEngine.playClick();
     if (tutSync.beatIdx < currentMaxBeat) {
       send('teacher:setTutorialSync', {
@@ -164,6 +187,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
     }
   };
   const stepBriefingPrev = () => {
+    setAutoGuide(false);
     soundEngine.playClick();
     if (tutSync.beatIdx > 0) {
       send('teacher:setTutorialSync', {
@@ -250,7 +274,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
           <button className="btn btn-sm btn-outline" onClick={() => window.open(studentUrl, '_blank')}>
             학생 폰
           </button>
-          <button className="btn btn-sm btn-ghost" onClick={onOpenTutorial}>
+          <button className="btn btn-sm btn-ghost" onClick={() => onOpenTutorial(live)}>
             <BookIcon size={15} /> 규칙·Q&amp;A
           </button>
           <AudioControls buttonStyle={{ padding: '6px 10px', minHeight: 38 }} />
@@ -271,6 +295,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
               </strong>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              {live && tutSync.stepIdx < TUTORIAL_STEP_COUNT - 1 && <button type="button" className="btn btn-sm btn-ghost-dark" onClick={() => setAutoGuide(!autoGuide)}>{autoGuide ? '자동 재생 멈춤' : '자동 재생'}</button>}
               <button
                 type="button"
                 className="btn btn-sm btn-ghost-dark"
@@ -280,7 +305,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                 이전
               </button>
               <button type="button" className="btn btn-sm btn-agree" onClick={stepBriefingNext}>
-                {tutSync.beatIdx < currentMaxBeat ? '다음 문장' : '다음 장면'}
+                {tutSync.beatIdx < currentMaxBeat ? '다음 문장' : tutSync.stepIdx === TUTORIAL_STEP_COUNT - 1 ? '설명 끝내기' : '다음 장면'}
                 <ArrowRightIcon size={15} />
               </button>
               <button
@@ -319,6 +344,8 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                 </div>
               </div>
 
+              <div className="rl-mode"><button aria-pressed={live} onClick={()=>setLive(true)}>릴레이 배송</button><button aria-pressed={!live} onClick={()=>setLive(false)}>기존 분기점</button></div>
+              {live ? <RelayLaunch count={view.participants.length} send={send} pack={view.csvStats.packName}/> : <>
               {/* PAIRING MODE PILLS */}
               <div className="jx-mode-strip" role="radiogroup" aria-label="열차 편성 모드">
                 {(
@@ -371,6 +398,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
               {view.participants.length < 2 && (
                 <div className="jx-launch-hint">최소 2명 이상 탑승하면 시작할 수 있어요</div>
               )}
+              </>}
             </section>
 
             {/* RIGHT: BOARDING ROSTER + QUIZ PACK STRIP */}
@@ -417,7 +445,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
               </div>
               {view.participants.length > 0 && (
                 <div className="jx-roster-hint">
-                  {isPairPreview
+                  {live ? '지금 보이는 모둠으로 출발해요 · 맨 처음 역할은 무작위' : isPairPreview
                     ? '↑/↓ 버튼으로 2인 1조 짝 순서를 바꿀 수 있어요 · PIN은 길게 눌러 확인'
                     : 'PIN은 길게 눌러 확인해요'}
                 </div>
@@ -443,7 +471,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                     return (
                       <div key={p.id} className={`jx-student-row ${p.isBot ? 'is-bot' : ''}`}>
                         <span className="jx-student-id">
-                          {isPairPreview && <span className="jx-pair-tag mono">{pairIdx}조</span>}
+                          {live ? <span className="jx-pair-tag mono">{idx % teamCount(view.participants.length)+1}호</span> : isPairPreview && <span className="jx-pair-tag mono">{pairIdx}조</span>}
                           <strong>{p.name}</strong>
                           <button
                             type="button"
@@ -702,15 +730,17 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                     <TrainIcon size={18} color="#066E50" />
                     {PHASE_NAMES_KR[pub.phase] ?? pub.phase} · 열차 {pub.trains.length}대
                   </span>
+                  <button className="btn btn-sm btn-outline" onClick={() => setClassic3D(v => !v)}>
+                    {classic3D ? '평면 보기' : '3D 보기'}
+                  </button>
                   <span className="jx-board-stage-sub">
                     맵 {pub.map.preset}
                     {pub.map.variation && pub.map.variation !== 'classic' ? ' · 이번 판 새 지도' : ''}
                     {(pub.map.mysteryBoxes?.length ?? 0) > 0 ? ` · 물음표 상자 ${pub.map.mysteryBoxes!.length}개` : ''}
                   </span>
                 </div>
-                <div className="jx-board-stage-canvas jx-board-stage-2d">
-                  {/* 교사 콘솔은 조작용이라 한눈에 읽히는 2D 지도로 보여 준다(3D는 전광판·학생 폰). */}
-                  <TransitBoardCanvas board={pub} />
+                <div className={classic3D ? "jx-board-stage-canvas" : "jx-board-stage-canvas jx-board-stage-2d"}>
+                  {classic3D ? <LazyTransitBoard3D board={pub} /> : <TransitBoardCanvas board={pub} />}
                 </div>
               </section>
 

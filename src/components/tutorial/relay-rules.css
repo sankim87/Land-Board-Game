@@ -1,0 +1,91 @@
+.rr-person,
+.rr-meter,
+.rr-action {
+  background: #153a4a;
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 30px;
+  font-size: 82px;
+  font-weight: 900;
+  border-radius: 54px;
+  box-shadow: 0 15px 0 #0f2935;
+}
+.rr-person {
+  background: #ffc854;
+  color: #3c2918;
+  box-shadow: 0 15px 0 #be7520;
+}
+.rr-driver {
+  background: #1a655f;
+  color: white;
+  box-shadow: 0 15px 0 #11433f;
+}
+.rr-meter {
+  overflow: hidden;
+}
+.rr-meter i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: #007c67;
+  transition: width 0.8s ease;
+}
+.rr-meter strong {
+  position: relative;
+}
+.rr-action {
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  border: 6px solid #ffca68;
+}
+.rr-faq {
+  max-width: 820px;
+  margin: auto;
+  text-align: left;
+  padding: 20px;
+}
+.rr-faq details {
+  padding: 18px;
+  background: #fffaf0;
+  margin-bottom: 10px;
+  border-radius: 14px;
+  line-height: 1.6;
+}
+.rr-faq summary {
+  font-size: 18px;
+  cursor: pointer;
+  font-weight: 800;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rr-meter i {
+    transition: none;
+  }
+}
+.rt-theme-junction .rt-brand > div {
+  min-width: 0;
+}
+.rt-theme-junction .rt-brand h2 {
+  white-space: normal;
+  word-break: keep-all;
+}
+@media (max-width: 380px) {
+  .rt-theme-junction .rt-brand h2 {
+    font-size: 16px;
+  }
+  .rt-theme-junction .rt-top {
+    gap: 5px;
+  }
+  .rt-theme-junction .rt-chips {
+    gap: 4px;
+  }
+  .rt-theme-junction .rt-caption {
+    font-size: 15px;
+  }
+}
+
+.rt-theme-junction .rt-stage-box { overflow: clip; }
+.rt-theme-junction .rt-close:focus-visible { outline-offset: -4px; }

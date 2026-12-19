@@ -39,7 +39,7 @@ type Pt = readonly [number, number];
 // 무대 부품
 // ---------------------------------------------------------------------------
 type RailKind = 'public' | 'private' | 'candidate' | 'blocked';
-const Rail: React.FC<{ a: Pt; b: Pt; kind: RailKind; color?: string; glow?: boolean; draw?: boolean }> = ({ a, b, kind, color = '#475569', glow, draw }) => {
+export const Rail: React.FC<{ a: Pt; b: Pt; kind: RailKind; color?: string; glow?: boolean; draw?: boolean }> = ({ a, b, kind, color = '#475569', glow, draw }) => {
   const d = `M ${a[0]} ${a[1]} L ${b[0]} ${b[1]}`;
   if (kind === 'candidate' || kind === 'blocked') {
     return (
@@ -60,7 +60,7 @@ const Rail: React.FC<{ a: Pt; b: Pt; kind: RailKind; color?: string; glow?: bool
   );
 };
 
-const Station: React.FC<{ p: Pt; label?: string; big?: boolean; tone?: 'dest' | 'block' }> = ({ p, label, big, tone }) => (
+export const Station: React.FC<{ p: Pt; label?: string; big?: boolean; tone?: 'dest' | 'block' }> = ({ p, label, big, tone }) => (
   <g transform={`translate(${p[0]} ${p[1]})`}>
     <circle r={big ? 34 : 24} fill={tone === 'dest' ? '#F59E0B' : tone === 'block' ? '#FEE2E2' : '#FFFDF8'} stroke={tone === 'block' ? '#DC2626' : '#1F2937'} strokeWidth={7} />
     {label && (
@@ -72,7 +72,7 @@ const Station: React.FC<{ p: Pt; label?: string; big?: boolean; tone?: 'dest' | 
 );
 
 /** 경로(꺾은선)를 따라 달리는 열차. at = 지나간 구간 수(소수 가능) */
-const Train: React.FC<{ path: Pt[]; at: number; no: number; dy?: number; dim?: boolean; z?: number; className?: string }> = ({ path, at, no, dy = 0, dim, z = 50, className = '' }) => {
+export const Train: React.FC<{ path: Pt[]; at: number; no: number; dy?: number; dim?: boolean; z?: number; className?: string }> = ({ path, at, no, dy = 0, dim, z = 50, className = '' }) => {
   const segs = path.slice(1).map((p, i) => Math.hypot(p[0] - path[i][0], p[1] - path[i][1]));
   const total = segs.reduce((s, v) => s + v, 0) || 1;
   const whole = Math.floor(at);

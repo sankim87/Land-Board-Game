@@ -1,3 +1,4 @@
+import {RelayHost} from '../relay/Relay.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { PublicBoardView } from '../../../games/junction/shared/types.js';
 import { soundEngine } from '../../../platform/audio/soundEngine.js';
@@ -279,6 +280,8 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
       </div>
     );
   }
+
+  if (view.relay) return <RelayHost b={view} error={error}/>;
 
   const stepIdx = PHASE_INDEX[view.phase];
   const isUrgent = view.timerRemainingSec <= 15 && view.phase !== 'LOBBY' && view.phase !== 'DEBRIEF';
@@ -762,6 +765,7 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
 
       {/* FULL-SCREEN SYNCED CLASSROOM DISPLAY MOTION BRIEFING (Skippable Anytime) */}
       <GuidedTutorial
+        relay={view.phase === 'LOBBY' && view.relayLobby !== false}
         open={showProjectorBriefing}
         context="display"
         projectorMode={true}
