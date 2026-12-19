@@ -1,3 +1,4 @@
+import { relayPublic, relayPrivate, relayTrains, syncRelay, type RelayState } from './relay.js';
 import { gradeAnswer } from '../../../platform/csv/parser.js';
 import { getSamplePackQuestions } from '../../../platform/csv/samples.js';
 import type {
@@ -153,6 +154,7 @@ export interface EngineActionResult {
 }
 
 export interface JunctionEngineSnapshot {
+  relay?: RelayState;
   roomCode: string;
   hostToken: string;
   phase: JunctionPhase;
@@ -187,6 +189,7 @@ export interface JunctionEngineSnapshot {
 }
 
 export class JunctionEngine {
+  public relay?: RelayState;
   public readonly roomCode: string;
   public readonly hostToken: string;
 
@@ -823,6 +826,7 @@ export class JunctionEngine {
   }
 
   public returnToLobby(): void {
+    this.relay = undefined;
     this.phase = 'LOBBY';
     this.round = 0;
     this.isPractice = false;
@@ -1011,6 +1015,7 @@ export class JunctionEngine {
   }
 
   public tickSecond(): { phaseChanged: boolean; newPhase: JunctionPhase } {
+    if (this.relay) return syncRelay(this);
     if (this.paused || this.phase === 'LOBBY' || this.phase === 'DEBRIEF') {
       return { phaseChanged: false, newPhase: this.phase };
     }
@@ -1033,6 +1038,7 @@ export class JunctionEngine {
     newPhase: JunctionPhase;
     changed: boolean;
   } {
+    if (this.relay) return syncRelay(this, nowMs);
     if (this.paused || this.phase === 'LOBBY' || this.phase === 'DEBRIEF' || !this.timerEndsAt) {
       return { phaseChanged: false, newPhase: this.phase, changed: false };
     }
@@ -2976,12 +2982,13 @@ export class JunctionEngine {
       hotspotActive: hotspots.active,
       hotspotEdgeIds: hotspots.edgeIds,
       pairingMode: this.pairingMode,
-      csvPackName: this.csvPackName,
-      csvQuestionCount: this.questions.length,
+      csvPackName: this.relay?.packName ?? this.csvPackName,
+      csvQuestionCount: this.relay?.questions.length ?? this.questions.length,
       tutorialSync: { ...this.tutorialSync },
       settings: { ...this.settings },
       map: { ...structuredClone(this.map), mysteryBoxes: [...(this.map.mysteryBoxes ?? [])] },
-      trains,
+      trains: this.relay ? relayTrains(this) : trains,
+      relay: this.relay ? relayPublic(this) : undefined,
       publicPostings: Array.from(this.publicPostings.values()).map((p) => ({ ...p })),
       lastResolution: this.lastResolution ? structuredClone(this.lastResolution) : null,
       lobbyRoster:
@@ -3148,6 +3155,7 @@ export class JunctionEngine {
 
     return {
       viewKind: 'student',
+      relay: this.relay ? relayPrivate(this, playerId) : undefined,
       publicBoard,
       me: {
         playerId: participant.id,
@@ -3267,6 +3275,7 @@ export class JunctionEngine {
     return {
       roomCode: this.roomCode,
       hostToken: this.hostToken,
+      relay: this.relay ? structuredClone(this.relay) : undefined,
       phase: this.phase,
       isPractice: this.isPractice,
       round: this.round,
@@ -3301,6 +3310,7 @@ export class JunctionEngine {
 
   public static fromSnapshot(snap: JunctionEngineSnapshot): JunctionEngine {
     const engine = new JunctionEngine(snap.roomCode, snap.hostToken);
+    engine.relay = snap.relay;
     engine.phase = snap.phase;
     engine.isPractice = snap.isPractice;
     engine.round = snap.round;

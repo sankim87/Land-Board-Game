@@ -1,3 +1,4 @@
+import {RelayPhone} from '../relay/Relay.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   getAdjacentEdges,
@@ -256,6 +257,8 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
       </div>
     );
   }
+
+  if (pub.relay) return <RelayPhone view={view} send={send} error={error||toast}/>;
 
   const { me, myQuiz, myOffers, myReceipt } = view;
   const roleLabel = me.isSpectator

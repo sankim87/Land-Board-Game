@@ -1,3 +1,4 @@
+import { relayAction } from '../games/junction/engine/relay.js';
 import { runBotActionsForPhase, spawnBots } from '../games/junction/engine/bots.js';
 import {
   JunctionEngine,
@@ -271,6 +272,7 @@ export class RoomManager {
   }
 
   private triggerBotsIfNeeded(room: RoomRecord): boolean {
+    if (room.engine.relay) return false;
     const phaseKey = `${room.engine.isPractice ? 'P' : 'M'}_${room.engine.round}_${room.engine.phase}`;
     if (room.botActedPhaseKey === phaseKey) return false;
     if (
@@ -301,7 +303,7 @@ export class RoomManager {
           room.botActedPhaseKey = null;
         }
         const botsActed = this.triggerBotsIfNeeded(room);
-        if (res.phaseChanged || botsActed) {
+        if (res.phaseChanged || botsActed || (room.engine.relay && res.changed)) {
           this.broadcastRoomState(room);
         } else if (res.changed) {
           this.broadcastTimerTick(room);
@@ -343,7 +345,7 @@ export class RoomManager {
           }
         }
 
-        if (tick.phaseChanged || botsActed || hotspotTurnedOn || takeoverCrossed) {
+        if (tick.phaseChanged || botsActed || hotspotTurnedOn || takeoverCrossed || (room.engine.relay && !room.engine.paused)) {
           this.broadcastRoomState(room);
         } else {
           this.broadcastTimerTick(room);
@@ -387,8 +389,9 @@ export class RoomManager {
     };
 
     try {
-      // -------------------- TEACHER COMMANDS --------------------
-      if (action.startsWith('teacher:')) {
+      if (engine.relay || action === 'teacher:startRelay') {
+        result = relayAction(engine, session.role, session.playerId, action, msg);
+      } else if (action.startsWith('teacher:')) {
         if (session.role !== 'teacher') {
           this.sendJson(session.ws, { type: 'error', message: '교사 권한이 필요해요.' });
           return;

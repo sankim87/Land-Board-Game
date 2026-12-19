@@ -1,0 +1,187 @@
+import { describe, it, expect } from 'vitest';
+import { JunctionEngine } from '../engine/junctionEngine';
+import { relayAction, syncRelay } from '../engine/relay';
+import { bestPath, targets, hasBypasses, relayMap } from '../shared/relayMap';
+import { getAdjacentEdges, getOtherStation, shortestDistance } from '../shared/maps';
+import { RoomManager } from '../../../server/roomManager';
+function game(n = 30, signals = true) {
+  const e = new JunctionEngine('123456', 'teacher');
+  for (let i = 0; i < n; i++) e.joinParticipant('학생' + i);
+  expect(
+    relayAction(e, 'teacher', undefined, 'teacher:startRelay', { size: '10x10', signals, mixed: true })
+      .ok,
+  ).toBe(true);
+  return e;
+}
+const advance = (e: JunctionEngine) => relayAction(e, 'teacher', undefined, 'teacher:advancePhase', {});
+const tick = (e: JunctionEngine, s: number) => syncRelay(e, e.relay!.last + s * 1000);
+const send = (e: JunctionEngine, pid: string, action: string, more: Record<string, unknown>) =>
+  relayAction(e, 'student', pid, 'student:relay' + action, { round: e.round, ...more });
+describe('릴레이 배송', () => {
+  it.each(['6x6', '8x8', '10x10'] as const)(
+    '%s starts have equal distances to all four central choices',
+    (size) => {
+      const { map, starts, inner } = relayMap(size);
+      expect(new Set(starts).size).toBe(8);
+      expect(
+        new Set(
+          starts.map((s) =>
+            inner
+              .map((id) => shortestDistance(map, s, id, () => true))
+              .sort()
+              .join(','),
+          ),
+        ).size,
+      ).toBe(1);
+    },
+  );
+  it('forms at most eight balanced teams and switches every role after a frozen discussion', () => {
+    for (let n = 2; n <= 30; n++) {
+      const e = game(n, false),
+        r = e.relay!;
+      expect(r.teams.length).toBeLessThanOrEqual(8);
+      const groups = r.teams.map((t) => [...t.miners, ...t.drivers]);
+      expect(new Set(groups.flat()).size).toBe(n);
+      expect(groups.every((g) => g.length >= 2 && g.length <= 4)).toBe(true);
+      const before = [...r.teams[0].miners];
+      tick(e, 60);
+      expect(r.stage).toBe('plan');
+      const energy = r.teams[0].energy;
+      tick(e, 30);
+      expect(r.teams[0].energy).toBe(energy);
+      expect(r.teams[0].drivers.sort()).toEqual(before.sort());
+      expect(r.stage).toBe('drive');
+    }
+  });
+  it('keeps answers private, caps idle charge and rejects repeat and stale actions', () => {
+    const e = game(),
+      r = e.relay!,
+      t = r.teams[0],
+      pid = t.miners[0],
+      ticket = r.tickets[pid];
+    expect(e.projectPublicBoard().csvQuestionCount).toBe(90);
+    expect(e.projectStudentPrivate(t.drivers[0])!.relay!.question).toBeUndefined();
+    expect(JSON.stringify(e.projectPublicBoard())).not.toContain('acceptedAnswers');
+    expect(e.projectStudentPrivate(pid)!.relay!.question!.correctAnswer).toBeUndefined();
+    tick(e, 18);
+    expect(t.energy).toBe(176);
+    const payload = { serial: ticket.serial, answer: r.questions[ticket.index].acceptedAnswers[0] };
+    expect(send(e, pid, 'Answer', payload).ok).toBe(true);
+    expect(t.energy).toBe(201);
+    expect(send(e, pid, 'Answer', payload).ok).toBe(false);
+    tick(e, 1);
+    expect(send(e, pid, 'Answer', payload).ok).toBe(false);
+    expect(r.tickets[pid].index).not.toBe(ticket.index);
+  });
+  it('rotates drivers only after the queued hop and refuses invalid rails', () => {
+    const e = game(),
+      r = e.relay!,
+      t = r.teams[0],
+      pid = t.drivers[0],
+      edge = getAdjacentEdges(e.map, t.at)[0];
+    const target = getOtherStation(edge, t.at),
+      payload = { steps: 0, edge: edge.id };
+    expect(send(e, t.drivers[1], 'Drive', payload).ok).toBe(false);
+    expect(send(e, pid, 'Drive', { ...payload, edge: 'x' }).ok).toBe(false);
+    expect(send(e, pid, 'Drive', payload).ok).toBe(true);
+    tick(e, 9);
+    expect(t.steps).toBe(0);
+    tick(e, 1);
+    expect(t.at).toBe(target);
+    expect(t.energy).toBe(10);
+    expect(t.turn).toBe(1);
+    expect(send(e, pid, 'Drive', payload).ok).toBe(false);
+  });
+  it('keeps both jobs available even when one phone disconnects', () => {
+    const e = game(2),
+      t = e.relay!.teams[0];
+    e.markDisconnected(t.miners[0]);
+    expect(e.projectStudentPrivate(t.drivers[0])!.relay!.question).toBeDefined();
+    e.participants.get(t.miners[0])!.connected = true;
+    e.markDisconnected(t.drivers[0]);
+    expect(e.projectStudentPrivate(t.miners[0])!.relay!.myTurn).toBe(true);
+  });
+  it('permits one ballot per team and only one three-second stop, even crossing again', () => {
+    const e = game(),
+      r = e.relay!;
+    for (let i = 0; i < 4; i++) advance(e);
+    expect(r.stage).toBe('vote');
+    const t = r.teams[0];
+    expect(r.options[0].length).toBe(3);
+    expect(hasBypasses(e.map, r.options[0])).toBe(true);
+    expect(send(e, t.miners[0], 'Vote', { vote: 1 }).ok).toBe(false);
+    expect(send(e, t.drivers[0], 'Vote', { vote: 1 }).ok).toBe(true);
+    expect(send(e, t.drivers[0], 'Vote', { vote: 0 }).ok).toBe(true);
+    expect(e.projectPublicBoard().relay!.votes).toEqual([]);
+    advance(e);
+    expect(r.votes).toEqual([1, 0]);
+    advance(e);
+    const edge = e.map.edges[r.red[0]];
+    t.at = edge.from;
+    t.energy = 200;
+    expect(send(e, t.drivers[0], 'Drive', { steps: 0, edge: edge.id }).ok).toBe(true);
+    tick(e, 2);
+    expect(t.stopUntil).toBe(5);
+    tick(e, 2);
+    expect(t.steps).toBe(0);
+    tick(e, 1);
+    expect(t.steps).toBe(1);
+    send(e, t.drivers[1], 'Drive', { steps: 1, edge: edge.id });
+    tick(e, 2);
+    expect(t.steps).toBe(2);
+    expect(t.at).toBe(edge.from);
+    expect(t.energy).toBe(77);
+  });
+  it('awards joint first, ordinary follow-ups and switches destination zones', () => {
+    const e = game(),
+      r = e.relay!,
+      id = r.inner[0];
+    const edge = getAdjacentEdges(e.map, id)[0];
+    for (const [i, t] of r.teams.slice(0, 3).entries()) {
+      t.at = getOtherStation(edge, id);
+      t.energy = 100;
+      t.queued = edge.id;
+      t.ready = i === 2 ? 4 : 2;
+    }
+    tick(e, 4);
+    expect(r.teams.slice(0, 3).map((t) => t.score)).toEqual([5, 5, 3]);
+    expect(targets(r.teams[0], r)).toEqual(r.outer);
+    expect(bestPath(e.map, id, targets(r.teams[0], r)).length).toBeGreaterThan(0);
+  });
+  it('persists a paused game, skips a tied vote and finishes after four rounds', () => {
+    const e = game();
+    relayAction(e, 'teacher', undefined, 'teacher:togglePause', {});
+    tick(e, 100);
+    expect(e.timerRemainingSec).toBe(60);
+    const restored = JunctionEngine.fromSnapshot(structuredClone(e.exportSnapshot()));
+    relayAction(restored, 'teacher', undefined, 'teacher:togglePause', {});
+    tick(restored, 205);
+    expect(restored.round).toBe(3);
+    expect(restored.relay!.red).toEqual([]);
+    tick(restored, 150);
+    expect(restored.phase).toBe('DEBRIEF');
+    restored.returnToLobby();
+    expect(restored.relay).toBeUndefined();
+    expect(restored.startGame().ok).toBe(true);
+  });
+  it('guards the actual room dispatch against student starts and classic commands', () => {
+    const manager = new RoomManager(false),
+      { roomCode } = manager.createRoom(),
+      room = manager.getRoom(roomCode)!;
+    const pid = room.engine.joinParticipant('테스트').participant!.id;
+    room.engine.joinParticipant('두번째');
+    const ws = { readyState: 1, send: () => {} };
+    const action = (role: 'student' | 'teacher', action: string) =>
+      manager.handleMessage(
+        { roomCode, ws, role, playerId: pid },
+        JSON.stringify({ action, size: '8x8' }),
+      );
+    action('student', 'teacher:startRelay');
+    expect(room.engine.relay).toBeUndefined();
+    action('teacher', 'teacher:startRelay');
+    expect(room.engine.relay).toBeDefined();
+    action('student', 'teacher:returnToLobby');
+    action('teacher', 'teacher:startGame');
+    expect(room.engine.relay!.stage).toBe('drive');
+  });
+});

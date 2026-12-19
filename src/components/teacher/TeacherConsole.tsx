@@ -1,3 +1,5 @@
+import {RelayLaunch, RelayHost} from '../relay/Relay.js';
+import {teamCount} from '@junction/shared/relay.js';
 import React, { useState } from 'react';
 import type { PairingMode, TeacherControlView } from '../../../games/junction/shared/types.js';
 import { soundEngine } from '../../../platform/audio/soundEngine.js';
@@ -73,6 +75,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
   useJunctionAudio(view?.publicBoard ?? null, 1);
   const stagePhase = view?.publicBoard.phase;
   useAnnounceHostStage(!stagePhase ? null : stagePhase === 'LOBBY' ? 'lobby' : stagePhase === 'DEBRIEF' ? 'result' : 'playing');
+  const [live, setLive] = useState(true);
   const [csvOpen, setCsvOpen] = useState(false);
   const { joinUrl: studentUrl, dataUrl: qrDataUrl } = useRoomJoinQr(roomCode, 220);
   const [adjustReason, setAdjustReason] = useState('');
@@ -126,6 +129,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
   }
 
   const pub = view.publicBoard;
+  if (pub.relay) return <RelayHost b={pub} send={send} error={error||toast} open={() => onOpenDisplayWindow(roomCode)}/>;
 
   const settings = pub.settings ?? defaultJunctionSettings();
   const usageMb = usageBytes !== null ? (usageBytes / (1024 * 1024)).toFixed(2) : null;
@@ -237,16 +241,16 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <button className="btn btn-sm btn-agree" onClick={() => onOpenDisplayWindow(roomCode)}>
-            <MonitorIcon size={16} /> 3D 전광판 열기
+            <MonitorIcon size={16} /> {live && pub.phase === 'LOBBY' ? '전광판 열기' : '3D 전광판 열기'}
           </button>
-          <button
+          {(!live || pub.phase !== 'LOBBY' || tutSync.active) && <button
             type="button"
             className={`btn btn-sm ${tutSync.active ? 'btn-amber' : 'btn-outline'}`}
             onClick={tutSync.active ? stopDisplayBriefing : startDisplayBriefing}
             title="전광판에 학생과 함께 보는 모션 규칙 브리핑을 켜거나 스킵합니다"
           >
             <MonitorIcon size={15} /> {tutSync.active ? '브리핑 닫기' : '전광판 브리핑'}
-          </button>
+          </button>}
           <button className="btn btn-sm btn-outline" onClick={() => window.open(studentUrl, '_blank')}>
             학생 폰
           </button>
@@ -319,6 +323,8 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                 </div>
               </div>
 
+              <div className="rl-mode"><button aria-pressed={live} onClick={()=>setLive(true)}>릴레이 배송</button><button aria-pressed={!live} onClick={()=>setLive(false)}>기존 분기점</button></div>
+              {live ? <RelayLaunch count={view.participants.length} send={send} pack={view.csvStats.packName}/> : <>
               {/* PAIRING MODE PILLS */}
               <div className="jx-mode-strip" role="radiogroup" aria-label="열차 편성 모드">
                 {(
@@ -371,6 +377,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
               {view.participants.length < 2 && (
                 <div className="jx-launch-hint">최소 2명 이상 탑승하면 시작할 수 있어요</div>
               )}
+              </>}
             </section>
 
             {/* RIGHT: BOARDING ROSTER + QUIZ PACK STRIP */}
@@ -417,7 +424,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
               </div>
               {view.participants.length > 0 && (
                 <div className="jx-roster-hint">
-                  {isPairPreview
+                  {live ? '지금 보이는 모둠으로 출발해요 · 맨 처음 역할은 무작위' : isPairPreview
                     ? '↑/↓ 버튼으로 2인 1조 짝 순서를 바꿀 수 있어요 · PIN은 길게 눌러 확인'
                     : 'PIN은 길게 눌러 확인해요'}
                 </div>
@@ -443,7 +450,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                     return (
                       <div key={p.id} className={`jx-student-row ${p.isBot ? 'is-bot' : ''}`}>
                         <span className="jx-student-id">
-                          {isPairPreview && <span className="jx-pair-tag mono">{pairIdx}조</span>}
+                          {live ? <span className="jx-pair-tag mono">{idx % teamCount(view.participants.length)+1}호</span> : isPairPreview && <span className="jx-pair-tag mono">{pairIdx}조</span>}
                           <strong>{p.name}</strong>
                           <button
                             type="button"
