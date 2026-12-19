@@ -101,7 +101,7 @@ describe('릴레이 배송', () => {
     e.markDisconnected(t.drivers[0]);
     expect(e.projectStudentPrivate(t.miners[0])!.relay!.myTurn).toBe(true);
   });
-  it('permits one ballot per team and only one three-second stop, even crossing again', () => {
+  it('permits one ballot per team and leaves the first train free both ways', () => {
     const e = game(),
       r = e.relay!;
     for (let i = 0; i < 4; i++) advance(e);
@@ -121,16 +121,126 @@ describe('릴레이 배송', () => {
     t.energy = 200;
     expect(send(e, t.drivers[0], 'Drive', { steps: 0, edge: edge.id }).ok).toBe(true);
     tick(e, 2);
-    expect(t.stopUntil).toBe(5);
-    tick(e, 2);
-    expect(t.steps).toBe(0);
-    tick(e, 1);
     expect(t.steps).toBe(1);
+    expect(t.pending).toBe(false);
+    expect(r.crossings[edge.id].owners).toEqual([t.id]);
     send(e, t.drivers[1], 'Drive', { steps: 1, edge: edge.id });
     tick(e, 2);
     expect(t.steps).toBe(2);
     expect(t.at).toBe(edge.from);
-    expect(t.energy).toBe(77);
+    expect(t.pending).toBe(false);
+    expect(t.energy).toBe(44);
+  });
+  it('shares a first crossing and cancels a newly costly reservation without moving or billing', () => {
+    const e = game(),
+      r = e.relay!,
+      [a, b, c] = r.teams;
+    const edge = getAdjacentEdges(e.map, a.at)[0];
+    r.red = [edge.id];
+    for (const t of [a, b, c]) {
+      t.at = edge.from;
+      t.queued = edge.id;
+      t.energy = t === c ? 0 : 100;
+    }
+    tick(e, 2);
+    expect(r.crossings[edge.id].owners).toEqual([a.id, b.id]);
+    tick(e, 1);
+    expect(c.queued).toBeNull();
+    expect(c.reroute).toBe(true);
+    expect(c.energy).toBe(33);
+    expect(c.at).toBe(edge.from);
+    expect(c.steps).toBe(0);
+    expect(send(e, c.drivers[0], 'Drive', { steps: 0, edge: edge.id, acceptRed: true }).ok).toBe(true);
+    tick(e, 7);
+    expect(c.pending).toBe(true);
+    expect(c.energy).toBe(10);
+  });
+  it('charges a rival rail on arrival, then waives every other rail that round', () => {
+    const e = game(),
+      r = e.relay!,
+      t = r.teams[0];
+    e.round = 3;
+    t.energy = 200;
+    for (const [i, dest] of [r.inner[0], r.outer[0]].entries()) {
+      const edge = getAdjacentEdges(e.map, dest)[0];
+      t.at = getOtherStation(edge, dest);
+      r.red.push(edge.id);
+      r.crossings[edge.id] = { second: 0, owners: [r.teams[1].id] };
+      send(e, t.drivers[t.turn], 'Drive', { steps: t.steps, edge: edge.id, acceptRed: true });
+      tick(e, 2);
+      expect(t.score).toBe(i === 0 ? 4 : 9);
+      expect(t.pending).toBe(false);
+    }
+  });
+  it('carries a pending point across the last break and settles it once', () => {
+    const e = game(),
+      r = e.relay!,
+      t = r.teams[0];
+    e.round = 3;
+    const dest = r.inner[0],
+      end = getAdjacentEdges(e.map, dest)[0];
+    const prev = getOtherStation(end, dest),
+      edge = getAdjacentEdges(e.map, prev).find((x) => x.id !== end.id)!;
+    t.at = getOtherStation(edge, prev);
+    t.energy = 400;
+    r.red = [edge.id, end.id];
+    for (const id of r.red) r.crossings[id] = { second: 0, owners: [r.teams[1].id] };
+    t.queued = edge.id;
+    t.acceptedRed = true;
+    tick(e, 2);
+    expect(t.pending).toBe(true);
+    advance(e);
+    advance(e);
+    expect(e.round).toBe(4);
+    expect(t.pending).toBe(true);
+    t.queued = end.id;
+    tick(e, 2);
+    expect(t.score).toBe(4);
+    expect(t.pending).toBe(false);
+    const outer = r.outer[0],
+      last = getAdjacentEdges(e.map, outer)[0];
+    t.at = getOtherStation(last, outer);
+    t.queued = last.id;
+    tick(e, 2);
+    expect(t.score).toBe(9);
+  });
+  it('supports pack order and preserves choice order when shuffling is disabled', () => {
+    const e = new JunctionEngine('123456', 'teacher');
+    e.joinParticipant('A');
+    e.joinParticipant('B');
+    relayAction(e, 'teacher', undefined, 'teacher:startRelay', {
+      size: '6x6',
+      quizOrder: 'sequence',
+      shuffleChoices: false,
+      mixed: true,
+    });
+    const r = e.relay!,
+      id = r.teams[0].miners[0];
+    for (let i = 0; i < 6; i++) {
+      const q = r.tickets[id];
+      expect(q.index).toBe(i);
+      expect(q.choices).toEqual(r.questions[i].choices);
+      send(e, id, 'Answer', { serial: q.serial, answer: r.questions[i].answer });
+      tick(e, 8);
+    }
+    expect(e.projectPublicBoard().relay?.shuffleChoices).toBe(false);
+  });
+  it('draws from every difficulty in random mode, avoiding the last three and keeping OX intact', () => {
+    const e = game(2),
+      r = e.relay!,
+      id = r.teams[0].miners[0];
+    r.quizOrder = 'random';
+    r.questions = r.questions
+      .slice(0, 4)
+      .map((x, i) => ({ ...x, difficulty: i ? 'hard' : 'easy', type: 'ox', choices: ['O', 'X'] }));
+    r.seen[id] = [0];
+    r.tickets[id].index = 0;
+    for (let i = 1; i <= 5; i++) {
+      send(e, id, 'Answer', { serial: r.tickets[id].serial, answer: 'X' });
+      tick(e, 8);
+      expect(r.tickets[id].choices).toEqual(['O', 'X']);
+      expect(new Set(r.seen[id].slice(-4)).size).toBe(Math.min(i + 1, 4));
+    }
   });
   it('awards joint first, ordinary follow-ups and switches destination zones', () => {
     const e = game(),

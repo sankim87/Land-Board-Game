@@ -1,4 +1,5 @@
 import type { QuizQuestionPublicForStudent } from './types.js';
+export type QuizOrder = 'tiered' | 'random' | 'sequence';
 export type RelayStage = 'drive' | 'plan' | 'vote' | 'reveal' | 'finish';
 export interface RelayPublic {
   stage: RelayStage;
@@ -8,13 +9,16 @@ export interface RelayPublic {
   claimed: string[];
   options: string[][];
   red: string[];
+  owners: Record<string, string[]>;
+  quizOrder: QuizOrder;
+  shuffleChoices: boolean;
   votes: number[];
   teams: {
     id: string;
     energy: number;
     goals: string[];
     earned: number;
-    stop: number;
+    pending: boolean;
     passed: boolean;
     driver: string;
     miners: string[];
@@ -28,6 +32,7 @@ export interface RelayPrivate {
   myTurn: boolean;
   representative: boolean;
   queued: string | null;
+  reroute: boolean;
   vote: number | null;
   question?: QuizQuestionPublicForStudent & {
     serial: number;

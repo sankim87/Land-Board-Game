@@ -4,9 +4,9 @@ import {
   targets,
   bestPath,
   signalOptions,
-  RED_MS,
   hasBypasses,
 } from '../games/junction/shared/relayMap';
+import { raceStats } from './relay-race';
 import { getOtherStation } from '../games/junction/shared/maps';
 let seed = 873021;
 const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -24,6 +24,7 @@ const policies = [
 ] as const;
 type Policy = (typeof policies)[number];
 for (const size of ['6x6', '8x8', '10x10'] as const) {
+  const race = raceStats();
   const board = relayMap(size),
     map = board.map;
   const safe = Object.keys(map.edges).filter((id) => hasBypasses(map, [id]));
@@ -116,7 +117,7 @@ for (const size of ['6x6', '8x8', '10x10'] as const) {
             const alt = bestPath(map, t.at, goal[i], red);
             if (policy === 'steer' && alt.length === path[i].length) path[i] = alt;
             else {
-              ready[i] = s + RED_MS / 1000;
+              ready[i] = s + 3; /* previous 3-second stop */
               t.redUntil = ready[i];
               return;
             }
@@ -147,6 +148,10 @@ for (const size of ['6x6', '8x8', '10x10'] as const) {
     sites += red.length;
     if (red.length) available++;
     const random = [safe[Math.floor(rand() * safe.length)]];
+    if (process.argv.includes('--race')) {
+      race.compare(board, initial, gains, red);
+      continue;
+    }
     const runs = policies.map((policy) => {
       const teams = structuredClone(initial),
         flags = {};
@@ -208,6 +213,11 @@ for (const size of ['6x6', '8x8', '10x10'] as const) {
         }
       }),
     );
+  }
+  if (process.argv.includes('--race')) {
+    console.log(size);
+    race.report();
+    continue;
   }
   const pct = (v: number, n = N * 8) => +((100 * v) / n).toFixed(2);
   const range = (vs: number[]) => [pct(Math.min(...vs), N), pct(Math.max(...vs), N)].join('-');

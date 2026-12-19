@@ -6,7 +6,7 @@ const layouts = {
   '8x8': ['B1 A2 F1 G2 G6 F7 B7 A6', 'D3 C4 E4 D5', 'B2 F2 F6 B6'],
   '10x10': ['B1 A2 I2 H1 I8 H9 B9 A8', 'E4 D5 F5 E6', 'B2 H2 H8 B8'],
 };
-export const RED_MS = 3000;
+
 export function relayMap(size: MapPresetId) {
   const map = createJunctionMap(size, { variation: 'classic' });
   for (const e of Object.values(map.edges)) e.kind = 'public';

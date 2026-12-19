@@ -47,6 +47,7 @@ interface LabelAnchor {
   kind:
     | 'train'
     | 'landmark'
+    | 'relayMarker'
     | 'stationCode'
     | 'bridge'
     | 'ownerBridge'
@@ -121,7 +122,7 @@ const CELL = 2.15;
 function detectWebGLSupport(): boolean {
   try {
     const c = document.createElement('canvas');
-    return Boolean(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl')));
+    return Boolean(window.WebGL2RenderingContext && c.getContext('webgl2'));
   } catch {
     return false;
   }
@@ -137,7 +138,10 @@ export const TransitBoard3D: React.FC<TransitBoard3DProps> = (props) => {
   const [contextLost, setContextLost] = useState(false);
 
   if (!webglSupported || contextLost) {
-    return <TransitBoardCanvas {...props} />;
+    return <>
+      <TransitBoardCanvas {...props} phone={!!props.board.relay} fill={!!props.board.relay} />
+      <span className="b3d-unavailable" role="status">3D를 사용할 수 없어 평면 지도로 표시합니다</span>
+    </>;
   }
   return <TransitBoard3DInner {...props} onContextLost={() => setContextLost(true)} />;
 };
@@ -280,12 +284,17 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
     return `${map.cols}x${map.rows}:r${map.riverAfterCol}:b[${bridges}]:l[${landmarks}]:p[${plazas}]`;
   }, [map]);
 
+  const relay = board.relay;
+  const relayFleet = useRef(new Map<string, THREE.Group>());
+  const fleetKey = relay ? trains.map(t => t.stationId).join('|') : '';
+  const routeKey = relay ? JSON.stringify([relay.red, relay.owners, relay.options]) : '';
+  const scoreKey = relay?.claimed.join('|');
   const dynamicSceneKey = useMemo(() => {
     const edgeSig = Object.values(map.edges)
       .map((e) => `${e.id}:${e.kind}:${e.ownerTrainId ?? ''}`)
       .join('|');
     const trainSig = trains
-      .map((t) => `${t.id}:${t.stationId}:${t.currentDestinationId}:${t.color}`)
+      .map((t) => `${t.id}:${relay ? 'live' : t.stationId}:${t.currentDestinationId}:${t.color}`)
       .join('|');
     const plazaSig = map.plazas
       .map((p) => `${p.id}:${p.surroundedRound ?? ''}:${p.freeActiveRound ?? ''}`)
@@ -308,6 +317,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
       draftRouteEdgeIds.join(','),
       buildSig,
       edgeSig,
+      routeKey,
       trainSig,
       plazaSig,
       boxSig,
@@ -317,6 +327,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
     map,
     trains,
     phase,
+    routeKey,
     board.round,
     highlightTrainId,
     selectedEdgeId,
@@ -393,10 +404,33 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
     } = latestStateRef.current;
     const list: LabelAnchor[] = [];
 
+    if (relay) {
+      for (const id of [...relay.inner, ...relay.outer]) {
+        const claimed = relay.claimed.includes(id);
+        list.push({
+          id: 'goal-' + id, kind: 'relayMarker', worldPos: curStationWorld(id, 0.38),
+          text: curMap.stations[id].code + ' · ' + (claimed ? 3 : 5),
+          color: claimed ? '#e6edeb' : '#ffcf61', textColor: '#143849',
+        });
+      }
+      const bundles = relay.red.length ? [relay.red] : relay.options;
+      bundles.forEach((ids, i) => ids.forEach(id => {
+        const edge = curMap.edges[id];
+        const owners = relay.owners[id];
+        list.push({
+          id: 'signal-' + id, kind: 'relayMarker',
+          worldPos: curStationWorld(edge.from, 0.35).lerp(curStationWorld(edge.to, 0.35), 0.5),
+          text: relay.red.length ? (owners ? '−1' : '선착') : i ? 'B' : 'A',
+          color: relay.red.length ? (owners ? '#c52f22' : '#007560') : i ? '#663dc2' : '#c73922',
+          textColor: '#fff', accent: true,
+        });
+      }));
+    }
+
     // 1. Named Landmarks & Optional Station Coordinates
     for (const st of Object.values(curMap.stations)) {
       const base = curWorldOf(st.col, st.row, 0);
-      if (st.name) {
+      if (st.name && !relay) {
         const isDest = curHighlight && curTrainById.get(curHighlight)?.currentDestinationId === st.id;
         list.push({
           id: `lm_${st.id}`,
@@ -466,7 +500,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
       const hasPosting = Boolean(edgePostings && edgePostings.length > 0);
       const hasResolveStep = edgesWithResolveStep.has(pairKey);
 
-      if (edge.isBridge && edge.bridgeName) {
+      if (!relay && edge.isBridge && edge.bridgeName) {
         list.push({
           id: `br_${edge.id}`,
           worldPos: new THREE.Vector3(mid.x, 0.58, mid.z - 0.44),
@@ -572,7 +606,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
     }
 
     return list;
-  }, [staticLayoutKey, dynamicSceneKey, postingsSig, showCoords, showOwnerTags, compact]);
+  }, [staticLayoutKey, dynamicSceneKey, postingsSig, showCoords, showOwnerTags, compact, fleetKey, scoreKey]);
 
   const labelAnchorsRef = useRef<LabelAnchor[]>(labelAnchors);
   labelAnchorsRef.current = labelAnchors;
@@ -582,6 +616,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
   }, [labelAnchors]);
 
   // Compute preset camera poses cleanly scaled to map size (6x6 or 8x8)
+  const liveBoard = Boolean(relay);
   const computePresetCamera = useCallback(
     (preset: CameraPreset): { pos: THREE.Vector3; target: THREE.Vector3 } => {
       const span = Math.max(boardW, boardD);
@@ -599,6 +634,15 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
           target: new THREE.Vector3(riverX, 0.15, -0.2),
         };
       }
+      if (liveBoard) {
+        const host = canvasHostRef.current;
+        const aspect = host?.clientWidth && host.clientHeight ? host.clientWidth / host.clientHeight : 1;
+        const scale = (span + 2.6) * Math.max(1, 1.03 / aspect);
+        return {
+          pos: new THREE.Vector3(-scale * 0.17, scale * 1.52, scale * 1.12),
+          target: new THREE.Vector3(0, 0, 0.65),
+        };
+      }
       // Hero 3/4 Diorama Angle — sculpted depth, walnut tabletop framing & rich board detail
       if (compact) {
         return {
@@ -611,7 +655,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
         target: new THREE.Vector3(0, -0.08, 0.10),
       };
     },
-    [boardW, boardD, map.riverAfterCol, compact],
+    [boardW, boardD, map.riverAfterCol, compact, liveBoard],
   );
 
   const selectCameraPreset = useCallback(
@@ -680,7 +724,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
     controls.enableZoom = true;
     controls.enablePan = !compact;
     controls.minDistance = 4.6;
-    controls.maxDistance = 32;
+    controls.maxDistance = liveBoard ? 74 : Math.max(32, boardW * 2.1);
     controls.minPolarAngle = 0.14;
     controls.maxPolarAngle = Math.PI / 2.22;
     controls.update();
@@ -755,6 +799,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
     const projVec = new THREE.Vector3();
 
     const LABEL_PRIORITY: Record<LabelAnchor['kind'], number> = {
+      relayMarker: 9,
       resolveDelivery: 10,
       resolveStep: 9,
       train: 8,
@@ -1308,6 +1353,11 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
     const ro = new ResizeObserver(() => {
       const w = Math.max(host.clientWidth, 300);
       const h = Math.max(host.clientHeight, 240);
+      if (liveBoard && Math.abs(camera.aspect - w / h) > 0.02 && camera.position.distanceTo(controls.target) > boardW) {
+        const pose = computePresetCamera('diorama');
+        camera.position.setLength(pose.pos.length());
+        controls.update();
+      }
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
@@ -1937,6 +1987,15 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
       const railGroup = new THREE.Group();
       railGroup.position.set(mid.x, edge.isBridge ? 0.05 : 0.01, mid.z);
       railGroup.rotation.y = angleY;
+      const option = relay?.options.findIndex(ids => ids.includes(edge.id)) ?? -1;
+      if (relay && (option >= 0 || relay.red.includes(edge.id))) {
+        const color = option >= 0 ? (option ? '#663dc2' : '#cf361d') :
+          relay.owners[edge.id] ? '#cf361d' : '#008667';
+        const stripe = new THREE.Mesh(unitBox, getEnamelMat(color, true));
+        stripe.position.y = 0.16;
+        stripe.scale.set(len * 0.74, 0.06, 0.38);
+        railGroup.add(stripe);
+      }
 
       const isSelected = selectedEdgeId === edge.id;
       const isDraft = draftRouteSet.has(edge.id);
@@ -2123,6 +2182,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
       }
     >();
 
+    relayFleet.current.clear();
     let tIndex = 0;
     for (const [stId, stationTrains] of byStation.entries()) {
       const base = stationWorld(stId, 0);
@@ -2159,6 +2219,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
         }
 
         group.add(loco.group);
+        if (relay) relayFleet.current.set(train.id, loco.group);
         locoRecords.set(train.id, {
           train,
           locoGroup: loco.group,
@@ -2280,6 +2341,26 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
     requestRenderRef.current();
   }, [dynamicSceneKey, staticLayoutKey, compact, animateResolve, resolveReplayNonce]);
 
+  // Live moves should not rebuild the rails, scenery, or locomotive meshes.
+  useEffect(() => {
+    if (!fleetKey) return;
+    for (const t of trains) {
+      const model = relayFleet.current.get(t.id);
+      if (!model) continue;
+      const here = trains.filter(x => x.stationId === t.stationId);
+      const angle = 2 * Math.PI * here.indexOf(t) / here.length;
+      const spread = here.length > 1 ? 0.42 : 0;
+      const to = stationWorld(t.stationId, model.position.y);
+      to.x += Math.cos(angle) * spread;
+      to.z += Math.sin(angle) * spread;
+      if (to.distanceTo(model.position) > 0.8)
+        model.rotation.y = Math.atan2(to.x - model.position.x, to.z - model.position.z);
+      model.position.copy(to);
+    }
+    if (rendererRef.current) rendererRef.current.shadowMap.needsUpdate = true;
+    requestRenderRef.current();
+  }, [fleetKey, dynamicSceneKey]);
+
   const accessibleSummary = useMemo(() => {
     const trainSummary = trains
       .slice(0, 12)
@@ -2330,6 +2411,10 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
             );
           }
 
+          if (a.kind === 'relayMarker') {
+            return <div key={a.id} ref={bindRef} className="b3d-tag rl-marker"
+              style={{ background: a.color, color: a.textColor }}>{a.text}</div>;
+          }
           if (a.kind === 'train') {
             return (
               <div

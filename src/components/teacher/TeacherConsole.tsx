@@ -8,6 +8,7 @@ import {
   resetTransportModeCache,
 } from '../../../platform/transport/backendMode.js';
 import { useRoomConnection } from '../../hooks/useRoomConnection.js';
+import { LazyTransitBoard3D } from '../board/LazyTransitBoard3D.js';
 import { TransitBoardCanvas } from '../board/TransitBoardCanvas.js';
 import { SidePanel } from '../shell/SidePanel.js';
 import { ConfirmDialog } from '../shell/ConfirmDialog.js';
@@ -75,6 +76,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
   useJunctionAudio(view?.publicBoard ?? null, 1);
   const stagePhase = view?.publicBoard.phase;
   useAnnounceHostStage(!stagePhase ? null : stagePhase === 'LOBBY' ? 'lobby' : stagePhase === 'DEBRIEF' ? 'result' : 'playing');
+  const [classic3D, setClassic3D] = useState(false);
   const [live, setLive] = useState(true);
   const [csvOpen, setCsvOpen] = useState(false);
   const { joinUrl: studentUrl, dataUrl: qrDataUrl } = useRoomJoinQr(roomCode, 220);
@@ -241,7 +243,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <button className="btn btn-sm btn-agree" onClick={() => onOpenDisplayWindow(roomCode)}>
-            <MonitorIcon size={16} /> {live && pub.phase === 'LOBBY' ? '전광판 열기' : '3D 전광판 열기'}
+            <MonitorIcon size={16} /> 3D 전광판 열기
           </button>
           {(!live || pub.phase !== 'LOBBY' || tutSync.active) && <button
             type="button"
@@ -709,15 +711,17 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                     <TrainIcon size={18} color="#066E50" />
                     {PHASE_NAMES_KR[pub.phase] ?? pub.phase} · 열차 {pub.trains.length}대
                   </span>
+                  <button className="btn btn-sm btn-outline" onClick={() => setClassic3D(v => !v)}>
+                    {classic3D ? '평면 보기' : '3D 보기'}
+                  </button>
                   <span className="jx-board-stage-sub">
                     맵 {pub.map.preset}
                     {pub.map.variation && pub.map.variation !== 'classic' ? ' · 이번 판 새 지도' : ''}
                     {(pub.map.mysteryBoxes?.length ?? 0) > 0 ? ` · 물음표 상자 ${pub.map.mysteryBoxes!.length}개` : ''}
                   </span>
                 </div>
-                <div className="jx-board-stage-canvas jx-board-stage-2d">
-                  {/* 교사 콘솔은 조작용이라 한눈에 읽히는 2D 지도로 보여 준다(3D는 전광판·학생 폰). */}
-                  <TransitBoardCanvas board={pub} />
+                <div className={classic3D ? "jx-board-stage-canvas" : "jx-board-stage-canvas jx-board-stage-2d"}>
+                  {classic3D ? <LazyTransitBoard3D board={pub} /> : <TransitBoardCanvas board={pub} />}
                 </div>
               </section>
 

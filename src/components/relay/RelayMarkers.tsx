@@ -1,3 +1,4 @@
+import { routeChoices } from './routeChoices.js';
 import type { PublicBoardView } from '@junction/shared/types';
 export function RelayMarkers({
   board,
@@ -10,15 +11,47 @@ export function RelayMarkers({
 }) {
   const r = board.relay!;
   const team = r.teams.find((t) => t.id === mine);
+  const { direct, detour } = routeChoices(board, mine);
   const groups = r.red.length ? [r.red] : r.options;
   return (
     <g pointerEvents="none" fontWeight="900" textAnchor="middle">
+      {detour.length > 0 &&
+        [direct, detour].map((path, i) =>
+          path.map((id) => {
+            const edge = board.map.edges[id],
+              a = posOf(edge.from),
+              b = posOf(edge.to);
+            const shared = direct.includes(id) && detour.includes(id);
+            if (shared && i) return null;
+            return (
+              <line
+                key={i + id}
+                x1={a.x}
+                y1={a.y}
+                x2={b.x}
+                y2={b.y}
+                stroke={shared ? '#28649a' : i ? '#008669' : '#de4d2e'}
+                strokeWidth={10}
+                strokeDasharray={i ? '13 5' : undefined}
+                strokeLinecap="round"
+              />
+            );
+          }),
+        )}
       {groups.map((ids, i) =>
         ids.map((id) => {
           const edge = board.map.edges[id],
             a = posOf(edge.from),
             b = posOf(edge.to),
-            fill = i ? '#663dc2' : '#cf361d';
+            occupied = !!r.owners[id],
+            free = team && (team.passed || r.owners[id]?.includes(team.id)),
+            fill = r.red.length
+              ? !occupied || free
+                ? '#007560'
+                : '#c52f22'
+              : i
+                ? '#663dc2'
+                : '#cf361d';
           return (
             <g key={id}>
               <line
@@ -33,7 +66,7 @@ export function RelayMarkers({
               <g transform={'translate(' + (a.x + b.x) / 2 + ' ' + (a.y + b.y) / 2 + ')'}>
                 <circle r={19} fill={fill} stroke="white" strokeWidth={4} />
                 <text y={8} fill="white" fontSize={24}>
-                  {r.red.length ? '−' : i ? 'B' : 'A'}
+                  {r.red.length ? (!occupied ? '★' : free ? '✓' : '−1') : i ? 'B' : 'A'}
                 </text>
               </g>
             </g>
@@ -57,7 +90,7 @@ export function RelayMarkers({
               strokeWidth={3}
             />
             <text fontSize={24} y={8} fill="#112f40">
-              {board.map.stations[id].code}·{claimed ? 3 : 5}
+              {board.map.stations[id].code}·{(claimed ? 3 : 5) - Number(!!team?.pending)}
             </text>
           </g>
         );

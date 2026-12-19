@@ -5,8 +5,15 @@ import { gradeAnswer } from '../../../platform/csv/parser.js';
 import { getTrainTheme } from '../shared/themes.js';
 import type { PublicTrainSummary } from '../shared/types.js';
 import { getAdjacentEdges, getOtherStation } from '../shared/maps.js';
-import { bestPath, targets, relayMap, signalOptions, RED_MS, type Journey } from '../shared/relayMap.js';
-import { teamCount, type RelayStage, type RelayPublic, type RelayPrivate } from '../shared/relay.js';
+import { bestPath, targets, relayMap, signalOptions, type Journey } from '../shared/relayMap.js';
+import { crossSignal, type Crossings } from '../shared/signalRace.js';
+import {
+  teamCount,
+  type QuizOrder,
+  type RelayStage,
+  type RelayPublic,
+  type RelayPrivate,
+} from '../shared/relay.js';
 
 interface Ticket {
   index: number;
@@ -29,7 +36,9 @@ interface Team extends Journey {
   ready: number;
   queued: string | null;
   passed: boolean;
-  stopUntil: number;
+  pending: boolean;
+  reroute: boolean;
+  acceptedRed: boolean;
   vote: number | null;
 }
 export interface RelayState {
@@ -44,6 +53,9 @@ export interface RelayState {
   options: string[][];
   votes: number[];
   red: string[];
+  crossings: Crossings;
+  quizOrder: QuizOrder;
+  shuffleChoices: boolean;
   signals: boolean;
   packName: string;
   questions: CsvQuestion[];
@@ -69,19 +81,22 @@ function draw(r: RelayState, pid: string, round: number) {
     fresh = all.filter((x) => !last.includes(x.i));
   const choices = fresh.length ? fresh : all.filter((x) => x.i !== seen.at(-1));
   const tier = choices.filter((x) => x.q.difficulty === level);
-  const pool = tier.length ? tier : choices.length ? choices : all;
+  const pool = r.quizOrder !== 'random' && tier.length ? tier : choices.length ? choices : all;
   const weights = pool.map(
     ({ i }) => 1 / (1 + 3 * seen.filter((n) => n === i).length) / (1 + 0.25 * r.draws[i]),
   );
   let pick = Math.random() * weights.reduce((a, b) => a + b, 0);
-  const { q, i } = pool.find((_, k) => (pick -= weights[k]) <= 0) ?? pool[0];
+  const { q, i } =
+    r.quizOrder === 'sequence'
+      ? all[seen.length % all.length]
+      : (pool.find((_, k) => (pick -= weights[k]) <= 0) ?? pool[0]);
   seen.push(i);
   r.draws[i]++;
   r.tickets[pid] = {
     index: i,
     serial: ++r.serial,
     issued: r.clock,
-    choices: q.type === 'choice' ? shuffled(q.choices) : q.choices,
+    choices: r.shuffleChoices !== false && q.type === 'choice' ? shuffled(q.choices) : q.choices,
   };
 }
 function start(e: JunctionEngine, m: Record<string, unknown>) {
@@ -111,7 +126,9 @@ function start(e: JunctionEngine, m: Record<string, unknown>) {
       ready: 2,
       queued: null,
       passed: false,
-      stopUntil: 0,
+      pending: false,
+      reroute: false,
+      acceptedRed: false,
       vote: null,
     };
   });
@@ -141,6 +158,9 @@ function start(e: JunctionEngine, m: Record<string, unknown>) {
     options: [],
     votes: [],
     red: [],
+    crossings: {},
+    quizOrder: m.quizOrder === 'sequence' || m.quizOrder === 'random' ? m.quizOrder : 'tiered',
+    shuffleChoices: m.shuffleChoices !== false,
     signals: m.signals === true && n >= 2,
     packName: m.mixed === true ? '통합 샘플 90문항' : e.csvPackName,
     questions,
@@ -169,7 +189,8 @@ function setStage(e: JunctionEngine, stage: RelayStage, duration: number) {
       t.ready = 2;
       t.earned = 0;
       t.passed = false;
-      t.stopUntil = 0;
+      t.reroute = false;
+      t.acceptedRed = false;
       t.queued = null;
       for (const p of t.miners) draw(r, p, e.round);
     }
@@ -181,10 +202,12 @@ function advance(e: JunctionEngine) {
     case 'drive':
       r.tickets = {};
       r.red = [];
+      r.crossings = {};
       r.options = [];
       for (const t of r.teams) {
         t.queued = null;
-        t.stopUntil = 0;
+        t.reroute = false;
+        t.acceptedRed = false;
       }
       if (e.round === 4) return setStage(e, 'finish', 0);
       if (e.round === 2 && r.signals) {
@@ -242,12 +265,30 @@ function ticketOwner(e: JunctionEngine, t: Team, pid: string) {
 }
 function move(e: JunctionEngine, t: Team) {
   const r = e.relay!;
-  if (t.energy < 100 || r.clock < t.ready || !t.queued) return;
-  if (!t.passed && r.red.includes(t.queued)) {
-    t.passed = true;
-    t.stopUntil = t.ready = r.clock + RED_MS / 1000;
+  if (!t.queued) return;
+  const signal = r.red.includes(t.queued);
+  const first = r.crossings?.[t.queued];
+  // A reservation on a free line never silently spends a point after a rival takes it.
+  if (
+    signal &&
+    !t.passed &&
+    first &&
+    first.second < r.clock &&
+    !first.owners.includes(t.id) &&
+    !t.acceptedRed &&
+    !e.participants.get(driver(e, t))?.isBot
+  ) {
+    t.queued = null;
+    t.reroute = true;
     return;
   }
+  if (t.energy < 100 || r.clock < t.ready) return;
+  if (signal && crossSignal((r.crossings ??= {}), t.queued, t.id, r.clock) && !t.passed) {
+    t.passed = true;
+    t.pending = true;
+  }
+  t.acceptedRed = false;
+  t.reroute = false;
   t.at = getOtherStation(e.map.edges[t.queued], t.at);
   t.queued = null;
   t.steps++;
@@ -256,7 +297,8 @@ function move(e: JunctionEngine, t: Team) {
   t.turn = (t.drivers.indexOf(driver(e, t)) + 1) % t.drivers.length;
   if (targets(t, r).includes(t.at)) {
     r.claimed[t.at] ??= e.round * 10000 + r.clock;
-    const value = r.claimed[t.at] === e.round * 10000 + r.clock ? 5 : 3;
+    const value = (r.claimed[t.at] === e.round * 10000 + r.clock ? 5 : 3) - Number(!!t.pending);
+    t.pending = false;
     t.score += value;
     t.earned += value;
     t.deliveries++;
@@ -349,15 +391,12 @@ export function relayAction(
     )
       return fail('문제를 다시 확인해 주세요.');
     submit(r, t, owner, gradeAnswer(r.questions[q.index], m.answer));
-  } else if (
-    action === 'student:relayDrive' &&
-    driver(e, t) === pid &&
-    m.steps === t.steps &&
-    r.clock >= t.stopUntil
-  ) {
+  } else if (action === 'student:relayDrive' && driver(e, t) === pid && m.steps === t.steps) {
     if (m.edge !== null && !getAdjacentEdges(e.map, t.at).some((x) => x.id === m.edge))
       return fail('이웃한 역만 고를 수 있어요.');
     t.queued = m.edge as string | null;
+    t.acceptedRed = m.acceptRed === true;
+    t.reroute = false;
   } else return fail('담당과 차례를 확인해 주세요.');
   move(e, t);
   return ok;
@@ -373,13 +412,16 @@ export function relayPublic(e: JunctionEngine): RelayPublic {
     claimed: Object.keys(r.claimed),
     options: r.stage === 'vote' || r.stage === 'plan' ? r.options : [],
     red: r.red,
+    owners: Object.fromEntries(Object.entries(r.crossings ?? {}).map(([id, c]) => [id, c.owners])),
+    quizOrder: r.quizOrder ?? 'tiered',
+    shuffleChoices: r.shuffleChoices !== false,
     votes: r.votes,
     teams: r.teams.map((t) => ({
       id: t.id,
       energy: Math.floor(t.energy),
       goals: targets(t, r),
       earned: t.earned,
-      stop: Math.max(0, t.stopUntil - r.clock),
+      pending: !!t.pending,
       passed: t.passed,
       driver: name(r.stage === 'vote' ? representative(e, t) : driver(e, t)),
       miners: t.miners.map(name),
@@ -425,6 +467,7 @@ export function relayPrivate(e: JunctionEngine, pid: string): RelayPrivate | und
     myTurn: turn,
     representative: representative(e, t) === pid,
     queued: t.queued,
+    reroute: !!t.reroute,
     vote: t.vote,
     question:
       q && ticket
