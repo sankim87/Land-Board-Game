@@ -281,7 +281,7 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
     );
   }
 
-  if (view.relay) return <RelayHost b={view} error={error}/>;
+  if (view.relay) return <RelayHost b={view} error={error} connected={connected} />;
 
   const stepIdx = PHASE_INDEX[view.phase];
   const isUrgent = view.timerRemainingSec <= 15 && view.phase !== 'LOBBY' && view.phase !== 'DEBRIEF';

@@ -1941,10 +1941,37 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                   const a = posOf(from);
                   const b = posOf(to);
                   const deg = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+                  const relayTeam = board.relay?.teams.find((t) => t.id === highlightTrainId);
+                  const relayBlocked = Boolean(
+                    board.relay &&
+                      relayTeam &&
+                      !relayTeam.passed &&
+                      board.relay.red.includes(eid) &&
+                      board.relay.owners[eid] &&
+                      !board.relay.owners[eid].includes(relayTeam.id),
+                  );
+                  const relayStar = Boolean(
+                    board.relay && !relayRoute?.star && relayRoute?.marks?.includes(eid),
+                  );
+                  const relayGoal = Boolean(
+                    board.relay &&
+                      (relayRoute?.destination
+                        ? relayRoute.destination === to
+                        : relayTeam?.goals.includes(to)),
+                  );
                   const tag = board.relay
-                    ? { text: map.stations[to].code + ((relayRoute?.destination ? relayRoute.destination === to : board.relay.teams.find(t => t.id === highlightTrainId)?.goals.includes(to)) ? '⚑' : ''), fill: '#00695c', ink: '#fff' }
+                    ? {
+                        text:
+                          map.stations[to].code +
+                          (relayGoal ? '⚑' : '') +
+                          (relayStar ? '★' : '') +
+                          (relayBlocked ? ' −1' : ''),
+                        fill: relayBlocked ? '#c52f22' : '#00695c',
+                        ink: '#fff',
+                      }
                     : routeOptionTag(board, e, highlightTrainId, selectedBuildEdgeId);
                   const r = board.relay ? 32 : 24 * Math.min(1.2, Math.max(0.75, ui * 1.4));
+                  const tagW = board.relay ? Math.max(54, tag.text.length * 10 + 16) : 54;
                   return (
                     <g
                       key={`arr_${eid}`}
@@ -1965,13 +1992,13 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                       role="button"
                       aria-label={`${map.stations[to]?.code ?? to} 쪽으로 · ${tag.text}`}
                     >
-                      <line x1={a.x - b.x} y1={a.y - b.y} x2={0} y2={0} stroke="#38BDF8" strokeWidth={16} strokeLinecap="round" opacity={0.3} />
-                      <circle r={r} fill="#FFFFFF" stroke="#2563EB" strokeWidth={3.2} filter={`url(#${idTokenShadow})`} />
+                      <line x1={a.x - b.x} y1={a.y - b.y} x2={0} y2={0} stroke={relayBlocked ? '#F87171' : '#38BDF8'} strokeWidth={16} strokeLinecap="round" opacity={0.35} />
+                      <circle r={r} fill="#FFFFFF" stroke={relayBlocked ? '#C52F22' : '#2563EB'} strokeWidth={3.2} filter={`url(#${idTokenShadow})`} />
                       <g transform={`rotate(${deg}) scale(${r / 24})`}>
-                        <path d="M -9 0 L 8 0 M 1 -7 L 8 0 L 1 7" fill="none" stroke="#1D4ED8" strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" />
+                        <path d="M -9 0 L 8 0 M 1 -7 L 8 0 L 1 7" fill="none" stroke={relayBlocked ? '#C52F22' : '#1D4ED8'} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" />
                       </g>
                       <g transform={`translate(0, ${r + 12 * (r / 24)}) scale(${r / 24})`}>
-                        <rect x={-27} y={-10} width={54} height={20} rx={10} fill={tag.fill} stroke="#FFFFFF" strokeWidth={1.5} />
+                        <rect x={-tagW / 2} y={-10} width={tagW} height={20} rx={10} fill={tag.fill} stroke="#FFFFFF" strokeWidth={1.5} />
                         <text y={4.5} textAnchor="middle" fontSize={12} fontWeight={900} fill={tag.ink}>
                           {tag.text}
                         </text>

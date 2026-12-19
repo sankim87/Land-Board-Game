@@ -3317,7 +3317,7 @@ export class JunctionEngine {
   public static fromSnapshot(snap: JunctionEngineSnapshot): JunctionEngine {
     const engine = new JunctionEngine(snap.roomCode, snap.hostToken);
     engine.relayLobby = snap.relayLobby ?? true;
-    engine.relay = snap.relay;
+    engine.relay = snap.relay ? structuredClone(snap.relay) : undefined;
     engine.phase = snap.phase;
     engine.isPractice = snap.isPractice;
     engine.round = snap.round;

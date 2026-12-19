@@ -535,3 +535,135 @@ describe('두 역 선택과 별길', () => {
     expect(e.relay!.teams.every((t) => t.deliveries >= 1 && !t.marks && !t.star)).toBe(true);
   });
 });
+
+describe('릴레이 방 연동 및 경계 조건 회귀 검증', () => {
+  it('blocks classic student actions from falling through during an active relay game', () => {
+    const manager = new RoomManager(false);
+    try {
+      const { roomCode } = manager.createRoom();
+      const room = manager.getRoom(roomCode)!;
+      const pid = room.engine.joinParticipant('학생A').participant!.id;
+      room.engine.joinParticipant('학생B');
+      const teacherMsgs: Record<string, unknown>[] = [];
+      const studentMsgs: Record<string, unknown>[] = [];
+      const teacherWs = { readyState: 1, send: (d: string) => teacherMsgs.push(JSON.parse(d)) };
+      const studentWs = { readyState: 1, send: (d: string) => studentMsgs.push(JSON.parse(d)) };
+      manager.attachClient({ roomCode, ws: teacherWs, role: 'teacher' });
+      manager.attachClient({ roomCode, ws: studentWs, role: 'student', playerId: pid });
+
+      // Toggling lobby mode without an active briefing should not emit a spurious briefing-closed notice
+      teacherMsgs.length = 0;
+      manager.handleMessage(
+        { roomCode, ws: teacherWs, role: 'teacher' },
+        JSON.stringify({ action: 'teacher:setRelayLobby', live: false }),
+      );
+      const toggleResult = teacherMsgs.find((m) => m.type === 'action_result');
+      expect(toggleResult).toMatchObject({ ok: true });
+      expect(toggleResult?.notice).toBeUndefined();
+
+      manager.handleMessage(
+        { roomCode, ws: teacherWs, role: 'teacher' },
+        JSON.stringify({ action: 'teacher:startRelay', size: '6x6', mixed: true }),
+      );
+      expect(room.engine.relay).toBeDefined();
+
+      // Classic student commands must be rejected by relayAction without falling through to JunctionEngine
+      studentMsgs.length = 0;
+      manager.handleMessage(
+        { roomCode, ws: studentWs, role: 'student', playerId: pid },
+        JSON.stringify({ action: 'student:submitQuiz', questionId: 'q1', answer: 'O', round: 1 }),
+      );
+      const classicResult = studentMsgs.find((m) => m.type === 'action_result');
+      expect(classicResult).toMatchObject({ ok: false, error: '담당과 차례를 확인해 주세요.' });
+
+      // Teacher sending a student:* action during relay must still get action_result (not early student-session error)
+      teacherMsgs.length = 0;
+      manager.handleMessage(
+        { roomCode, ws: teacherWs, role: 'teacher' },
+        JSON.stringify({ action: 'student:secretTap' }),
+      );
+      expect(teacherMsgs.some((m) => m.type === 'action_result' && m.ok === false)).toBe(true);
+      expect(teacherMsgs.some((m) => m.type === 'error')).toBe(false);
+    } finally {
+      manager.destroy();
+    }
+  });
+
+  it('broadcasts finish/DEBRIEF state even when a stale student action triggers the final tick via syncRelay', () => {
+    const manager = new RoomManager(false);
+    try {
+      const { roomCode } = manager.createRoom();
+      const room = manager.getRoom(roomCode)!;
+      const pid = room.engine.joinParticipant('학생A').participant!.id;
+      room.engine.joinParticipant('학생B');
+      const teacherMsgs: Record<string, unknown>[] = [];
+      const studentMsgs: Record<string, unknown>[] = [];
+      const teacherWs = { readyState: 1, send: (d: string) => teacherMsgs.push(JSON.parse(d)) };
+      const studentWs = { readyState: 1, send: (d: string) => studentMsgs.push(JSON.parse(d)) };
+      manager.attachClient({ roomCode, ws: teacherWs, role: 'teacher' });
+      manager.attachClient({ roomCode, ws: studentWs, role: 'student', playerId: pid });
+
+      manager.handleMessage(
+        { roomCode, ws: teacherWs, role: 'teacher' },
+        JSON.stringify({ action: 'teacher:startRelay', size: '6x6', mixed: true }),
+      );
+      // Fast-forward to the final second of Round 4
+      room.engine.round = 4;
+      room.engine.timerRemainingSec = 1;
+      room.engine.relay!.clock = 59;
+      room.engine.relay!.last = Date.now() - 1200;
+
+      teacherMsgs.length = 0;
+      studentMsgs.length = 0;
+      manager.handleMessage(
+        { roomCode, ws: studentWs, role: 'student', playerId: pid },
+        JSON.stringify({ action: 'student:relayDrive', edge: null, round: 4, steps: 0 }),
+      );
+      expect(room.engine.phase).toBe('DEBRIEF');
+      expect(room.engine.relay!.stage).toBe('finish');
+      expect(
+        teacherMsgs.some(
+          (m) =>
+            m.type === 'state' &&
+            (m.view as { publicBoard: { phase: string; relay?: { stage: string } } }).publicBoard
+              .phase === 'DEBRIEF' &&
+            (m.view as { publicBoard: { relay?: { stage: string } } }).publicBoard.relay?.stage ===
+              'finish',
+        ),
+      ).toBe(true);
+      expect(
+        studentMsgs.some(
+          (m) =>
+            m.type === 'state' &&
+            (m.view as { publicBoard: { phase: string } }).publicBoard.phase === 'DEBRIEF',
+        ),
+      ).toBe(true);
+    } finally {
+      manager.destroy();
+    }
+  });
+
+  it('does not double-skip a stage when teacher:advancePhase races with timer expiration', () => {
+    const e = game(4, false);
+    e.timerRemainingSec = 1;
+    e.relay!.clock = 59;
+    e.relay!.last = Date.now() - 1200;
+    const res = relayAction(e, 'teacher', undefined, 'teacher:advancePhase', {});
+    expect(res.ok).toBe(true);
+    expect(e.round).toBe(1);
+    expect(e.relay!.stage).toBe('plan');
+  });
+
+  it('clones relay state on fromSnapshot and guards missing tickets cleanly', () => {
+    const e = game(4, false);
+    const snap = e.exportSnapshot();
+    const copy = JunctionEngine.fromSnapshot(snap);
+    copy.relay!.teams[0].score = 99;
+    expect(snap.relay!.teams[0].score).toBe(0);
+
+    const miner = copy.relay!.teams[0].miners[0];
+    delete copy.relay!.tickets[miner];
+    expect(send(copy, miner, 'Answer', { serial: 1, answer: 'O' }).ok).toBe(false);
+  });
+});
+

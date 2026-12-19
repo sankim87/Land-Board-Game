@@ -16,6 +16,7 @@ import { bestPath } from '@junction/shared/relayMap.js';
 import { TransitBoardCanvas } from '../board/TransitBoardCanvas.js';
 import { FlameIcon, DriverCapIcon, BoltIcon, FlagIcon, ClockIcon } from '../icons/GameIcons.js';
 import { useRankFlip, useScoreDeltas } from '../display/DisplayEffects.js';
+import { AudioControls } from '../../audio/AudioControls.js';
 import { createPortal } from 'react-dom';
 import { GuidedTutorial } from '../tutorial/GuidedTutorial.js';
 import './relay.css';
@@ -125,11 +126,12 @@ export function RelayLaunch({ send, count, pack }: { send: Send; count: number; 
   );
 }
 function Clock({ b }: { b: Board }) {
+  const sec = Math.max(0, Math.floor(b.timerRemainingSec));
   return (
     <strong
       className={
         'rl-clock' +
-        (!b.paused && b.timerRemainingSec > 0 && b.timerRemainingSec <= 10 ? ' rl-last' : '')
+        (!b.paused && sec > 0 && sec <= 10 ? ' rl-last' : '')
       }
     >
       <ClockIcon />
@@ -137,9 +139,9 @@ function Clock({ b }: { b: Board }) {
         ? '일시 정지'
         : b.relay!.stage === 'finish'
           ? '완료'
-          : Math.floor(b.timerRemainingSec / 60) +
+          : Math.floor(sec / 60) +
             ':' +
-            String(b.timerRemainingSec % 60).padStart(2, '0')}
+            String(sec % 60).padStart(2, '0')}
     </strong>
   );
 }
@@ -187,6 +189,7 @@ function Notice({ b }: { b: Board }) {
           <> 앞선 모둠의 마지막 선로가 ★길이에요. 지나면 배송 +{STAR_POINTS}점.</>
         )}
         {b.round === 2 ? ' 다음 운행부터 역마다 선착 5점을 다시 노려요.' : ''}
+        {r.options[0]?.length ? ' 곧 투표할 빨간불 후보 A·B를 미리 살펴보세요.' : ''}
       </>
     );
   if (r.red.length)
@@ -262,11 +265,13 @@ export function RelayHost({
   send,
   open,
   error,
+  connected = true,
 }: {
   b: Board;
   send?: Send;
   open?: () => void;
   error?: string | null;
+  connected?: boolean;
 }) {
   const [three, setThree] = useState(true),
     [guide, setGuide] = useState(false);
@@ -280,7 +285,7 @@ export function RelayHost({
       <header>
         {img(done ? 'trophy-train' : 'locomotive-icon')}
         <div>
-          <small>분기점　/　릴레이 배송</small>
+          <small>분기점　/　릴레이 배송　·　방 {b.roomCode}</small>
           <h1 key={b.round + r.stage}>{headings[r.stage]}</h1>
         </div>
         <span className="rl-fill" />
@@ -292,9 +297,15 @@ export function RelayHost({
             평면
           </button>
         </div>
+        <AudioControls buttonClassName="rl-audio-btn" iconSize={18} />
         <b>{b.round} / 4 라운드</b>
         <Clock b={b} />
       </header>
+      {!connected && (
+        <div role="alert" className="rl-offline">
+          연결이 잠시 끊겼어요. 자동으로 다시 연결하고 있어요…
+        </div>
+      )}
       {error && <div role="alert">{error}</div>}
       <div className="rl-layout">
         <section className="rl-sheet rl-map">
@@ -382,10 +393,12 @@ export function RelayPhone({
   view,
   send,
   error,
+  connected = true,
 }: {
   view: StudentPrivateView;
   send: Send;
   error?: string | null;
+  connected?: boolean;
 }) {
   const b = view.publicBoard,
     r = b.relay!,
@@ -393,11 +406,29 @@ export function RelayPhone({
     t = b.trains.find((t) => t.id === me?.id),
     team = r.teams.find((x) => x.id === me?.id);
   const [guide, setGuide] = useState(false);
+  const [pendingSerial, setPendingSerial] = useState<number | null>(null);
+  const [pendingDestSteps, setPendingDestSteps] = useState<number | null>(null);
   const page = useRef<HTMLElement>(null);
   useEffect(() => {
     page.current?.scrollTo(0, 0);
     setGuide(false);
   }, [r.stage, b.round, b.paused]);
+  useEffect(() => {
+    setPendingSerial(null);
+  }, [me?.question?.serial, me?.question?.feedback, error]);
+  useEffect(() => {
+    if (pendingSerial === null) return undefined;
+    const timer = window.setTimeout(() => setPendingSerial(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [pendingSerial]);
+  useEffect(() => {
+    setPendingDestSteps(null);
+  }, [me?.destination, team?.steps, b.round, error]);
+  useEffect(() => {
+    if (pendingDestSteps === null) return undefined;
+    const timer = window.setTimeout(() => setPendingDestSteps(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [pendingDestSteps]);
   const delta = useScoreDeltas(t ? [{ trainId: t.id, score: t.score }] : []);
   const prev = useRef({ steps: team?.steps, score: t?.score });
   useEffect(() => {
@@ -407,7 +438,7 @@ export function RelayPhone({
       soundEngine.playRailClack();
     prev.current = { steps: team?.steps, score: t?.score };
   }, [team?.steps, t?.score]);
-  if (!me || !t || !team) return <RelayHost b={b} />;
+  if (!me || !t || !team) return <RelayHost b={b} error={error} connected={connected} />;
   const at = b.map.stations[t.stationId],
     q = me.question;
   const edges = getAdjacentEdges(b.map, t.stationId);
@@ -433,8 +464,22 @@ export function RelayPhone({
       steps: team.steps,
       acceptRed: !!edge && blocked.includes(edge),
     });
-  const answer = (a: string) =>
-    send('student:relayAnswer', { answer: a, serial: q?.serial, round: b.round });
+  const answer = (a: string) => {
+    if (!q || b.paused || pendingSerial === q.serial) return;
+    const trimmed = a.trim();
+    if (!trimmed) return;
+    setPendingSerial(q.serial);
+    send('student:relayAnswer', { answer: trimmed, serial: q.serial, round: b.round });
+  };
+  const chooseDestination = (station: string) => {
+    if (!canAct || pendingDestSteps === team.steps) return;
+    setPendingDestSteps(team.steps);
+    send('student:relayDestination', {
+      round: b.round,
+      steps: team.steps,
+      station,
+    });
+  };
   const queued = me.queued && b.map.edges[me.queued];
   const goals = (me.destination ? [me.destination] : team.goals)
     .map((id) => ({ id, dist: bestPath(b.map, at.id, [id]).length }))
@@ -446,6 +491,7 @@ export function RelayPhone({
       .reduce((pos, id) => getOtherStation(b.map.edges[id], pos), at.id);
     const next = b.map.stations[first];
     const end = path.reduce((pos, id) => getOtherStation(b.map.edges[id], pos), at.id);
+    const hasStar = !!me.star || path.some((id) => marks.includes(id));
     return (
       <>
         <b>
@@ -453,7 +499,7 @@ export function RelayPhone({
         </b>
         <span>
           {b.map.stations[end].code} 도착 · {!r.claimed.includes(end) && '선착 '}
-          {points(end, cost, !!me.star || path.some((id) => marks.includes(id)))}점
+          {points(end, cost, hasStar)}점{hasStar && ' ★'}
         </span>
       </>
     );
@@ -484,6 +530,11 @@ export function RelayPhone({
           <span>{b.round}/4</span>
           <Clock b={b} />
         </header>
+        {!connected && (
+          <div role="alert" className="rl-offline">
+            연결이 잠시 끊겼어요. 자동으로 다시 연결하고 있어요…
+          </div>
+        )}
         {error && <div role="alert">{error}</div>}
         <div className="rl-body">
           {(b.paused || r.stage === 'finish') && (
@@ -535,6 +586,9 @@ export function RelayPhone({
                   {r.stage === 'plan' && assist > 0 && (
                     <p>선두와 1점 차마다 20 E씩, 최대 한 칸을 다음 출발 때 받아요.</p>
                   )}
+                  {r.stage === 'plan' && r.options[0]?.length > 0 && (
+                    <b>곧 투표할 빨간불 후보</b>
+                  )}
                   {r.stage === 'vote' && (
                     <b>
                       {me.representative
@@ -558,7 +612,7 @@ export function RelayPhone({
                 </section>
               )}
               <Scores b={b} mine={me.id} />
-              {r.stage === 'plan' && r.paired && (
+              {r.stage !== 'finish' && r.paired && (
                 <div className="rl-sheet rl-track">
                   <div className="rl-location">우리 모둠 작전 지도</div>
                   <TransitBoardCanvas
@@ -602,7 +656,7 @@ export function RelayPhone({
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
-                        answer(String(new FormData(e.currentTarget).get('answer')));
+                        answer(String(new FormData(e.currentTarget).get('answer') ?? ''));
                       }}
                     >
                       <input
@@ -611,12 +665,17 @@ export function RelayPhone({
                         placeholder="답 입력"
                         required
                         maxLength={512}
+                        disabled={b.paused || pendingSerial === q.serial}
                       />
-                      <button disabled={b.paused}>보내기</button>
+                      <button disabled={b.paused || pendingSerial === q.serial}>보내기</button>
                     </form>
                   ) : (
                     q.choices.map((c, i) => (
-                      <button key={i} disabled={b.paused} onClick={() => answer(c)}>
+                      <button
+                        key={i}
+                        disabled={b.paused || pendingSerial === q.serial}
+                        onClick={() => answer(c)}
+                      >
                         <span>{i + 1}</span>
                         {c}
                       </button>
@@ -703,7 +762,8 @@ export function RelayPhone({
                       onEdgeClick={
                         driving
                           ? (e) => {
-                              if (edges.some((x) => x.id === e.id)) pick(e.id);
+                              if (edges.some((x) => x.id === e.id))
+                                pick(me.queued === e.id ? null : e.id);
                             }
                           : undefined
                       }
@@ -729,25 +789,20 @@ export function RelayPhone({
                   <div className="rl-dirs">
                     {choosing
                       ? goals.map((g) => {
-                          const rivals = closer(g.id, g.dist);
+                          const claimed = r.claimed.includes(g.id);
+                          const rivals = claimed ? 0 : closer(g.id, g.dist);
                           return (
                             <button
                               key={g.id}
                               className="rl-destination"
-                              disabled={!canAct}
-                              onClick={() =>
-                                send('student:relayDestination', {
-                                  round: b.round,
-                                  steps: team.steps,
-                                  station: g.id,
-                                })
-                              }
+                              disabled={!canAct || pendingDestSteps === team.steps}
+                              onClick={() => chooseDestination(g.id)}
                             >
                               <b>
                                 {b.map.stations[g.id].code} · {g.dist}칸
                               </b>
                               <small>
-                                {!r.claimed.includes(g.id) && '선착 '}
+                                {!claimed && '선착 '}
                                 {points(g.id)}점{rivals > 0 && ' · 더 가까운 ' + rivals + '팀'}
                               </small>
                             </button>

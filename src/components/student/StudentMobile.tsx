@@ -262,7 +262,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
     );
   }
 
-  if (pub.relay) return <RelayPhone view={view} send={send} error={error||toast}/>;
+  if (pub.relay) return <RelayPhone view={view} send={send} error={error || toast} connected={connected} />;
 
   const { me, myQuiz, myOffers, myReceipt } = view;
   const roleLabel = me.isSpectator

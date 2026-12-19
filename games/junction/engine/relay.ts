@@ -402,10 +402,18 @@ export function relayAction(
   if (action === 'teacher:startRelay')
     return role === 'teacher' ? start(e, m) : fail('교사만 시작할 수 있어요.');
   const r = e.relay!;
-  syncRelay(e);
+  const synced = syncRelay(e);
   if (role === 'teacher') {
     if (action === 'teacher:returnToLobby') {
       e.returnToLobby();
+      return { ok: true, notice: '로비로 돌아왔어요.' };
+    }
+    if (action === 'teacher:advancePhase') {
+      if (synced.phaseChanged) return ok;
+      if (r.stage === 'finish') return fail('경기가 끝났어요.');
+      r.last = Date.now();
+      advance(e);
+      e.timerEndsAt = e.paused || !e.timerRemainingSec ? null : r.last + e.timerRemainingSec * 1000;
       return ok;
     }
     if (r.stage === 'finish') return fail('경기가 끝났어요.');
@@ -416,9 +424,6 @@ export function relayAction(
     if (action === 'teacher:togglePause') {
       e.paused = !e.paused;
       r.last = Date.now();
-    } else if (action === 'teacher:advancePhase') {
-      r.last = Date.now();
-      advance(e);
     } else if (action === 'teacher:adjustTimer' && r.stage === 'plan') {
       e.phaseDurationSec += 15;
       e.timerRemainingSec += 15;
@@ -444,6 +449,7 @@ export function relayAction(
   if (action === 'student:relayAnswer' && owner) {
     const q = r.tickets[owner];
     if (
+      !q ||
       q.serial !== m.serial ||
       q.feedback !== undefined ||
       typeof m.answer !== 'string' ||
@@ -508,7 +514,7 @@ export function relayTrains(e: JunctionEngine): PublicTrainSummary[] {
       id: t.id,
       displayName: theme.numberLabel + '호',
       isPair: true,
-      memberNames: members.map((p) => e.participants.get(p)!.name),
+      memberNames: members.map((p) => e.participants.get(p)?.name ?? '–'),
       stationId: t.at,
       currentDestinationId: '',
       currentDestinationLabel: t.goals ? '두 역 중 하나' : '자유 배송',

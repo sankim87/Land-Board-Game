@@ -80,7 +80,10 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
   useAnnounceHostStage(!stagePhase ? null : stagePhase === 'LOBBY' ? 'lobby' : stagePhase === 'DEBRIEF' ? 'result' : 'playing');
   const [classic3D, setClassic3D] = useState(false);
   const live = view?.publicBoard.phase === 'LOBBY' && view.publicBoard.relayLobby !== false;
-  const setLive = (live: boolean) => send('teacher:setRelayLobby', { live });
+  const setLive = (live: boolean) => {
+    setAutoGuide(false);
+    send('teacher:setRelayLobby', { live });
+  };
   const TUTORIAL_STEP_BEATS = live ? RELAY_SCENE_BEATS : CLASSIC_BEATS;
   const TUTORIAL_STEP_COUNT = TUTORIAL_STEP_BEATS.length;
   const [autoGuide, setAutoGuide] = useState(false);
@@ -146,7 +149,17 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
   }
 
   const pub = view.publicBoard;
-  if (pub.relay) return <RelayHost b={pub} send={send} error={error||toast} open={() => onOpenDisplayWindow(roomCode)}/>;
+  if (pub.relay) {
+    return (
+      <RelayHost
+        b={pub}
+        send={send}
+        error={error || toast}
+        connected={connected}
+        open={() => onOpenDisplayWindow(roomCode)}
+      />
+    );
+  }
 
   const settings = pub.settings ?? defaultJunctionSettings();
   const usageMb = usageBytes !== null ? (usageBytes / (1024 * 1024)).toFixed(2) : null;
@@ -164,6 +177,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
     send('teacher:setTutorialSync', { active: true, stepIdx: 0, beatIdx: 0 });
   };
   const stopDisplayBriefing = () => {
+    setAutoGuide(false);
     soundEngine.playClick();
     send('teacher:setTutorialSync', { active: false });
   };

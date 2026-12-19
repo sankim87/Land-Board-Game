@@ -139,7 +139,13 @@ export const TransitBoard3D: React.FC<TransitBoard3DProps> = (props) => {
 
   if (!webglSupported || contextLost) {
     return <>
-      <TransitBoardCanvas {...props} phone={!!props.board.relay} fill={!!props.board.relay} />
+      <TransitBoardCanvas
+        {...props}
+        phone={!!props.board.relay}
+        fill={!!props.board.relay}
+        rulers={props.board.relay ? false : undefined}
+        defaultTilted={props.board.relay ? false : undefined}
+      />
       <span className="b3d-unavailable" role="status">3D를 사용할 수 없어 평면 지도로 표시합니다</span>
     </>;
   }
@@ -286,6 +292,8 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
 
   const relay = board.relay;
   const relayFleet = useRef(new Map<string, THREE.Group>());
+  const relayHeadingRef = useRef(new Map<string, number>());
+  const relayPosRef = useRef(new Map<string, THREE.Vector3>());
   const fleetKey = relay ? trains.map(t => t.stationId).join('|') : '';
   const routeKey = relay ? JSON.stringify([relay.red, relay.owners, relay.options]) : '';
   const scoreKey = relay?.claimed.join('|');
@@ -2195,11 +2203,22 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
         const tx = base.x + Math.cos(angle) * spread;
         const tz = base.z + Math.sin(angle) * spread;
 
-        loco.group.position.set(tx, loco.baseY, tz);
+        const savedPos = relay ? relayPosRef.current.get(train.id) : undefined;
+        if (savedPos) {
+          loco.group.position.set(savedPos.x, loco.baseY, savedPos.z);
+        } else {
+          loco.group.position.set(tx, loco.baseY, tz);
+        }
 
-        // Aim locomotive nose toward its current destination station!
-        const dest = stationWorld(train.currentDestinationId, 0);
-        const aimAngle = Math.atan2(dest.x - tx, dest.z - tz);
+        // Aim locomotive nose toward its current destination station (or board center in relay mode)
+        let aimAngle: number;
+        if (relay) {
+          const savedHeading = relayHeadingRef.current.get(train.id);
+          aimAngle = savedHeading !== undefined ? savedHeading : Math.atan2(-tx, -tz);
+        } else {
+          const dest = stationWorld(train.currentDestinationId, 0);
+          aimAngle = Math.atan2(dest.x - tx, dest.z - tz);
+        }
         loco.group.rotation.y = aimAngle;
 
         // Subtle golden owner aura ring under highlighted player's locomotive
@@ -2219,7 +2238,11 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
         }
 
         group.add(loco.group);
-        if (relay) relayFleet.current.set(train.id, loco.group);
+        if (relay) {
+          relayFleet.current.set(train.id, loco.group);
+          if (!savedPos) relayPosRef.current.set(train.id, loco.group.position.clone());
+          relayHeadingRef.current.set(train.id, aimAngle);
+        }
         locoRecords.set(train.id, {
           train,
           locoGroup: loco.group,
@@ -2343,7 +2366,11 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
 
   // Live moves should not rebuild the rails, scenery, or locomotive meshes.
   useEffect(() => {
-    if (!fleetKey) return;
+    if (!fleetKey) {
+      relayHeadingRef.current.clear();
+      relayPosRef.current.clear();
+      return;
+    }
     const moves: Array<(progress: number) => void> = [];
     for (const t of trains) {
       const model = relayFleet.current.get(t.id);
@@ -2354,13 +2381,19 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
       const to = stationWorld(t.stationId, model.position.y);
       to.x += Math.cos(angle) * spread;
       to.z += Math.sin(angle) * spread;
-      if (to.distanceTo(model.position) > 0.8)
+      if (to.distanceTo(model.position) > 0.8) {
         model.rotation.y = Math.atan2(to.x - model.position.x, to.z - model.position.z);
+        relayHeadingRef.current.set(t.id, model.rotation.y);
+      }
       const from = model.position.clone();
-      if (from.distanceTo(to) < 0.001) continue;
+      if (from.distanceTo(to) < 0.001) {
+        relayPosRef.current.set(t.id, to.clone());
+        continue;
+      }
       const anchor = new THREE.Vector3();
       moves.push(progress => {
         model.position.lerpVectors(from, to, progress);
+        relayPosRef.current.set(t.id, model.position.clone());
         anchor.set(model.position.x, 1.08, model.position.z);
         liveTrainPosRef.current.set('tr_' + t.id, anchor);
       });

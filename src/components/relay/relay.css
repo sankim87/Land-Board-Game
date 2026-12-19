@@ -28,7 +28,7 @@
 .rl button,
 .rl-launch button,
 .rl-launch select,
-.rl input,
+.rl-quiz input,
 .rl-mode button {
   border: 1px solid #cfcfc3;
   font: inherit;
@@ -386,7 +386,7 @@
   display: flex;
   gap: 6px;
 }
-.rl input {
+.rl-quiz input {
   min-width: 0;
   flex: 1;
 }
@@ -405,6 +405,11 @@
   background: #ffe4d7;
   color: #a62e11;
 }
+.rl-offline {
+  text-align: center;
+  border-radius: 0 !important;
+  font-size: 15px;
+}
 .rl-ticket {
   padding: 15px;
   font-size: 14px;
@@ -416,14 +421,14 @@
 }
 .rl-goals {
   display: flex;
-  gap: 4px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 .rl-goals span {
-  padding: 5px 8px;
+  padding: 5px 9px;
   background: #fffdf4;
   border-radius: 7px;
-  font-size: 13px;
+  font-size: 14px;
 }
 .rl-track {
   width: 100%;
@@ -434,7 +439,7 @@
   font-size: 16px;
 }
 .rl-mobile .rl-scores {
-  font-size: 13px;
+  font-size: 14px;
 }
 .rl-mobile .rl-row > strong {
   padding: 3px 5px;
@@ -470,7 +475,7 @@
     font-size: 18px;
   }
   .rl-host .rl-row {
-    font-size: 13px;
+    font-size: 14px;
   }
 }
 @media (max-width: 360px) {
@@ -485,7 +490,7 @@
     padding: 10px;
   }
   .rl-mobile .rl-scores {
-    font-size: 12px;
+    font-size: 14px;
   }
 }
 .rl-launch {
@@ -514,7 +519,8 @@
   position: absolute;
   top: 0;
   left: 0;
-  height: 50px;
+  right: 112px;
+  height: 56px;
   display: flex;
   gap: 6px;
   align-items: center;
@@ -523,7 +529,7 @@
   font-weight: 850;
 }
 .rl .rl-track > .board-25d-wrapper {
-  padding-top: 50px;
+  padding-top: 56px;
 }
 .rl-track .board-25d-slab {
   border-top: 1px solid var(--line);
@@ -551,6 +557,21 @@
   background: #fff8e6;
   color: #123849;
 }
+.rl header .rl-audio-btn {
+  min-height: 42px;
+  min-width: 42px;
+  padding: 6px 10px;
+  background: #092636;
+  border: 0;
+  color: #cbdedc;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.rl header .rl-audio-btn:hover {
+  background: #1a475e;
+  color: #ffffff;
+}
 .rl .rl-map > .board-3d-stage {
   position: absolute;
   inset: 0;
@@ -564,11 +585,11 @@
   color: white;
   border-radius: 6px;
   padding: 5px 10px;
-  font-size: 13px;
+  font-size: 14px;
   z-index: 10;
 }
 .rl .b3d-tag.rl-marker {
-  font-size: clamp(12px, 1vw, 18px);
+  font-size: clamp(14px, 1.05vw, 18px);
   border: 2px solid white;
   padding: 2px 6px;
   border-radius: 9px;
@@ -606,9 +627,9 @@
 }
 .rl-debt {
   display: block;
-  font-size: 12px;
+  font-size: 14px;
   border-radius: 6px;
-  padding: 1px 3px;
+  padding: 1px 4px;
 }
 .rl-choice small,
 .rl-signals span {
@@ -620,10 +641,10 @@
 }
 .rl-signals span {
   white-space: nowrap;
-  font-size: 0.85em;
+  font-size: 0.88em;
 }
 .rl-choice span {
-  font-size: 13px;
+  font-size: 14px;
 }
 .rl-tip {
   text-align: center;
@@ -638,7 +659,7 @@
     padding: 4px 8px;
   }
   .rl-host header > b {
-    font-size: 12px;
+    font-size: 14px;
   }
 }
 .rl-quiz-mode {
@@ -820,15 +841,15 @@
 }
 
 .rl-track .rl-location {
-  padding: 0 7px;
-  gap: 4px;
-  font-size: 14px;
+  padding: 0 10px;
+  gap: 5px;
+  font-size: 15px;
 }
 .rl-location small {
   display: block;
   font-weight: 700;
   color: #315267;
-  font-size: 12px;
+  font-size: 14px;
 }
 .rl-turn {
   color: #465961;
@@ -844,7 +865,7 @@
     display: none;
   }
   .rl-track .rl-location {
-    font-size: 13px;
+    font-size: 14px;
   }
   .rl-mobile .rl-track .jx-zoom-cluster button {
     min-width: 32px;
@@ -856,11 +877,11 @@
   color: #183c49;
   border: 2px solid #dfac45;
   border-radius: 14px;
-  min-height: 58px;
+  min-height: 62px;
 }
 .rl-destination small {
   display: block;
-  font-size: 12px;
+  font-size: 14px;
   margin-top: 3px;
 }
 .rl-dirs button span[aria-label="별길"] {
