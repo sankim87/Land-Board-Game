@@ -1,3 +1,4 @@
+import { STAR_POINTS } from '@junction/shared/relayRoutes';
 import { routeChoices } from './routeChoices.js';
 import React, { useState, useEffect, useRef } from 'react';
 import { soundEngine } from '@platform/audio/soundEngine.js';
@@ -52,7 +53,7 @@ export function RelayLaunch({ send, count, pack }: { send: Send; count: number; 
   return (
     <div className="rl-launch">
       <strong>동력은 퀴즈로, 운전은 한 칸씩 교대로</strong>
-      <div>100 E마다 한 칸 · 중앙과 외곽을 번갈아 배송해요. 먼저 도착하면 5점, 이후에는 3점이에요.</div>
+      <div>두 역 중 하나를 골라 100 E마다 한 칸씩 운전해요. 먼저 도착하면 5점, 이후에는 3점이에요.</div>
       <div>60초 운행 × 4회 · 작전 회의 30초 · 매번 역할 교대</div>
       <div className="rl-picks">
         {['6x6', '8x8', '10x10'].map((s) => (
@@ -89,6 +90,11 @@ export function RelayLaunch({ send, count, pack }: { send: Send; count: number; 
         {balanced ? '최대 한 칸 지원 · 초당 13 E, 정답 25 E' : '기본 운행 · 초당 11 E, 정답 50 E'} · 동력
         인원으로 나눠요.
       </div>
+      {balanced && (
+        <div>
+          앞선 모둠의 마지막 선로가 다음 운행의 ★길이 돼요. 지나면 배송당 한 번 +{STAR_POINTS}점.
+        </div>
+      )}
       <label>
         <input type="checkbox" checked={signals} onChange={(e) => toggle(e.target.checked)} /> 2라운드 뒤
         빨간불 투표 · 2모둠부터
@@ -176,7 +182,10 @@ function Notice({ b }: { b: Board }) {
   if (r.stage === 'plan')
     return (
       <>
-        다음에는 역할을 바꿔요. 선두와의 차이를 보고 다음 역과 첫 방향을 정하세요.
+        역할 교대! 점수와 위치를 보고 다음 길을 정하세요.
+        {r.paired && r.balanced && r.teams.length > 1 && (
+          <> 앞선 모둠의 마지막 선로가 ★길이에요. 지나면 배송 +{STAR_POINTS}점.</>
+        )}
         {b.round === 2 ? ' 다음 운행부터 역마다 선착 5점을 다시 노려요.' : ''}
       </>
     );
@@ -197,7 +206,12 @@ function Notice({ b }: { b: Board }) {
       </>
     );
   if (b.round === 1 && !r.claimed.length)
-    return <>중앙 네 곳 중 한 역을 골라요. 운전은 미리 한 칸 예약하고 동력은 문제를 풀어요.</>;
+    return (
+      <>
+        {r.paired ? '두 역 중 한 곳을 골라요.' : '중앙 네 곳 중 한 역을 골라요.'} 운전은 미리 한 칸
+        예약하고 동력은 문제를 풀어요.
+      </>
+    );
   if (b.round === 4) return <>마지막 운행이에요. 총점이 같으면 함께 우승해요.</>;
   return <>도착하면 중앙과 외곽이 바뀌어요. 3점 역도 배송할 수 있어요.</>;
 }
@@ -398,8 +412,20 @@ export function RelayPhone({
     q = me.question;
   const edges = getAdjacentEdges(b.map, t.stationId);
   const playing = r.stage === 'drive',
-    driving = me.myTurn && playing && !b.paused;
-  const { blocked, direct, rivalEdge, detour } = routeChoices(b, t.id);
+    choosing = r.paired && !me.destination,
+    canAct = me.myTurn && playing && !b.paused,
+    driving = canAct && !choosing;
+  const marks = me.star ? [] : (me.marks ?? []);
+  const points = (id: string, cost = Number(team.pending), star = me.star) =>
+    (r.claimed.includes(id) ? 3 : 5) - cost + (star ? STAR_POINTS : 0);
+  const closer = (goal: string, distance: number) =>
+    r.teams.filter(
+      (o) =>
+        o.id !== t.id &&
+        o.goals.includes(goal) &&
+        bestPath(b.map, b.trains.find((x) => x.id === o.id)!.stationId, [goal]).length < distance,
+    ).length;
+  const { blocked, direct, rivalEdge, detour } = routeChoices(b, t.id, me.destination);
   const pick = (edge: string | null) =>
     send('student:relayDrive', {
       edge,
@@ -410,7 +436,7 @@ export function RelayPhone({
   const answer = (a: string) =>
     send('student:relayAnswer', { answer: a, serial: q?.serial, round: b.round });
   const queued = me.queued && b.map.edges[me.queued];
-  const goals = team.goals
+  const goals = (me.destination ? [me.destination] : team.goals)
     .map((id) => ({ id, dist: bestPath(b.map, at.id, [id]).length }))
     .sort((a, c) => a.dist - c.dist);
   const summarize = (path: string[], cost: number) => {
@@ -426,8 +452,8 @@ export function RelayPhone({
           {next.code} 쪽 · {path.length}칸
         </b>
         <span>
-          {b.map.stations[end].code} 도착 ·{' '}
-          {r.claimed.includes(end) ? 3 - cost + '점' : '선착 ' + (5 - cost) + '점'}
+          {b.map.stations[end].code} 도착 · {!r.claimed.includes(end) && '선착 '}
+          {points(end, cost, !!me.star || path.some((id) => marks.includes(id)))}점
         </span>
       </>
     );
@@ -505,6 +531,7 @@ export function RelayPhone({
                     현재 {at.code} · {zone} 목표{' '}
                     {goals.map((g) => b.map.stations[g.id].code + ' ' + g.dist + '칸').join(' / ')}
                   </p>
+                  {r.stage === 'plan' && me.star && <p>★ 다음 배송 +{STAR_POINTS}점 확보</p>}
                   {r.stage === 'plan' && assist > 0 && (
                     <p>선두와 1점 차마다 20 E씩, 최대 한 칸을 다음 출발 때 받아요.</p>
                   )}
@@ -531,6 +558,20 @@ export function RelayPhone({
                 </section>
               )}
               <Scores b={b} mine={me.id} />
+              {r.stage === 'plan' && r.paired && (
+                <div className="rl-sheet rl-track">
+                  <div className="rl-location">우리 모둠 작전 지도</div>
+                  <TransitBoardCanvas
+                    board={b}
+                    relayRoute={me}
+                    phone
+                    fill
+                    rulers={false}
+                    defaultTilted={false}
+                    highlightTrainId={t.id}
+                  />
+                </div>
+              )}
             </>
           ) : (
             <>
@@ -610,6 +651,7 @@ export function RelayPhone({
                       </div>
                     </section>
                   ) : (
+                    !choosing &&
                     r.red.length > 0 &&
                     !team.pending && (
                       <div className="rl-tip">
@@ -624,13 +666,25 @@ export function RelayPhone({
                       <FlagIcon />
                       <div>
                         <b>
-                          현재 {at.code} · {zone} 배송
+                          {at.code} → {me.destination ? b.map.stations[me.destination].code : zone}
+                          {me.destination && ' · ' + goals[0].dist + '칸'}
                         </b>
-                        <small>{nearby}</small>
+                        <small>
+                          {me.star
+                            ? '★ 배송 +' + STAR_POINTS + '점 확보'
+                            : marks.length
+                              ? '★길 지나면 배송 +' + STAR_POINTS + '점'
+                              : me.destination
+                                ? (r.claimed.includes(me.destination) ? '도착 시 ' : '선착 ') +
+                                  points(me.destination) +
+                                  '점'
+                                : nearby}
+                        </small>
                       </div>
                     </div>
                     <TransitBoardCanvas
                       board={b}
+                      relayRoute={me}
                       phone
                       fill
                       rulers={false}
@@ -638,10 +692,10 @@ export function RelayPhone({
                       highlightTrainId={t.id}
                       fitStationIds={[
                         at.id,
-                        ...team.goals,
+                        ...goals.map((g) => g.id),
                         ...edges.map((e) => getOtherStation(e, at.id)),
                       ]}
-                      cameraKey={String(b.round)}
+                      cameraKey={b.round + ':' + t.deliveriesCompleted + ':' + (me.destination ?? '')}
                       routeArrows
                       routeStartStationId={at.id}
                       routeOptionEdgeIds={new Set(driving ? edges.map((e) => e.id) : [])}
@@ -657,37 +711,68 @@ export function RelayPhone({
                   </div>
                   <strong
                     role="status"
-                    className={'rl-turn' + (driving ? ' rl-active' : '')}
+                    className={'rl-turn' + (canAct ? ' rl-active' : '')}
                     key={team.steps}
                   >
-                    {me.myTurn
-                      ? queued
-                        ? b.map.stations[getOtherStation(queued, at.id)].code + ' 방향 예약됨'
-                        : energy < 100
-                          ? '내 차례 · 한 칸 미리 예약하기'
-                          : '내 차례 · 한 칸을 고르세요'
-                      : team.driver + ' 운전 중 · 다음은 내 차례'}
+                    {choosing
+                      ? me.myTurn
+                        ? '배송할 역을 고르세요 · 도착까지 고정'
+                        : team.driver + ' 님이 배송역 선택 중'
+                      : me.myTurn
+                        ? queued
+                          ? b.map.stations[getOtherStation(queued, at.id)].code + ' 방향 예약됨'
+                          : energy < 100
+                            ? '내 차례 · 한 칸 미리 예약하기'
+                            : '내 차례 · 한 칸을 고르세요'
+                        : team.driver + ' 운전 중 · 다음은 내 차례'}
                   </strong>
                   <div className="rl-dirs">
-                    {edges.map((e) => {
-                      const s = b.map.stations[getOtherStation(e, at.id)];
-                      return (
-                        <button
-                          key={e.id}
-                          disabled={!driving}
-                          aria-pressed={me.queued === e.id}
-                          onClick={() => pick(me.queued === e.id ? null : e.id)}
-                        >
-                          {s.row < at.row ? '↑' : s.row > at.row ? '↓' : s.col < at.col ? '←' : '→'}{' '}
-                          {s.code}
-                          {blocked.includes(e.id) ? (
-                            <small className="rl-debt">−1점</small>
-                          ) : r.red.includes(e.id) && !r.owners[e.id] ? (
-                            <small> 선착</small>
-                          ) : null}
-                        </button>
-                      );
-                    })}
+                    {choosing
+                      ? goals.map((g) => {
+                          const rivals = closer(g.id, g.dist);
+                          return (
+                            <button
+                              key={g.id}
+                              className="rl-destination"
+                              disabled={!canAct}
+                              onClick={() =>
+                                send('student:relayDestination', {
+                                  round: b.round,
+                                  steps: team.steps,
+                                  station: g.id,
+                                })
+                              }
+                            >
+                              <b>
+                                {b.map.stations[g.id].code} · {g.dist}칸
+                              </b>
+                              <small>
+                                {!r.claimed.includes(g.id) && '선착 '}
+                                {points(g.id)}점{rivals > 0 && ' · 더 가까운 ' + rivals + '팀'}
+                              </small>
+                            </button>
+                          );
+                        })
+                      : edges.map((e) => {
+                          const s = b.map.stations[getOtherStation(e, at.id)];
+                          return (
+                            <button
+                              key={e.id}
+                              disabled={!driving}
+                              aria-pressed={me.queued === e.id}
+                              onClick={() => pick(me.queued === e.id ? null : e.id)}
+                            >
+                              {s.row < at.row ? '↑' : s.row > at.row ? '↓' : s.col < at.col ? '←' : '→'}{' '}
+                              {s.code}
+                              {marks.includes(e.id) && <span aria-label="별길">★</span>}
+                              {blocked.includes(e.id) ? (
+                                <small className="rl-debt">−1점</small>
+                              ) : r.red.includes(e.id) && !r.owners[e.id] ? (
+                                <small> 선착</small>
+                              ) : null}
+                            </button>
+                          );
+                        })}
                   </div>
                 </>
               )}
@@ -710,16 +795,15 @@ export function RelayPhone({
                   운전　{team.drivers.join(' · ')}
                 </div>
                 <b>
-                  {zone} 배송역{team.goals.length === 1 ? '으로 가세요' : ' 중 한 곳을 골라요'}
-                  {team.goals.some((id) => r.claimed.includes(id))
+                  {zone} 배송역{goals.length === 1 ? '으로 가세요' : ' 중 한 곳을 골라요'}
+                  {goals.some(({ id }) => r.claimed.includes(id))
                     ? ' · 선착이 끝나도 배송 가능해요'
                     : ''}
                 </b>
                 <div className="rl-goals">
                   {goals.map((g) => (
                     <span key={g.id}>
-                      {b.map.stations[g.id].code} <b>{g.dist}칸</b> ·{' '}
-                      {(r.claimed.includes(g.id) ? 3 : 5) - Number(team.pending)}점
+                      {b.map.stations[g.id].code} <b>{g.dist}칸</b> · {points(g.id)}점
                     </span>
                   ))}
                 </div>

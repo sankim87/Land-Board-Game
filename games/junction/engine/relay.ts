@@ -6,6 +6,7 @@ import { getTrainTheme } from '../shared/themes.js';
 import type { PublicTrainSummary } from '../shared/types.js';
 import { getAdjacentEdges, getOtherStation } from '../shared/maps.js';
 import { bestPath, targets, relayMap, signalOptions, type Journey } from '../shared/relayMap.js';
+import { dispatchPair, starRails, STAR_POINTS } from '../shared/relayRoutes.js';
 import { crossSignal, type Crossings } from '../shared/signalRace.js';
 import {
   teamCount,
@@ -27,6 +28,12 @@ interface Ticket {
   next?: number;
 }
 interface Team extends Journey {
+  // Old saved games keep unrestricted delivery until the end of that game.
+  goals?: string[];
+  destination?: string;
+  lastRail?: string;
+  marks?: string[];
+  star?: boolean;
   id: string;
   miners: string[];
   drivers: string[];
@@ -116,6 +123,12 @@ function visible(r: RelayState) {
 function validScope(v: unknown): v is EnergyVisibility {
   return v === 'live' || v === 'meeting' || v === 'private';
 }
+function goals(t: Team, r: RelayState) {
+  return t.goals ?? targets(t, r);
+}
+function next(t: Team, r: RelayState) {
+  return t.destination ? [t.destination] : goals(t, r);
+}
 function start(e: JunctionEngine, m: Record<string, unknown>) {
   if (e.phase !== 'LOBBY' || e.relay) return fail('대기실에서 시작해 주세요.');
   const members = [...e.participants.values()].filter((p) => !p.kicked && !p.isSpectator);
@@ -132,6 +145,7 @@ function start(e: JunctionEngine, m: Record<string, unknown>) {
       id: 'relay-' + i,
       at,
       visited: [],
+      goals: dispatchPair(map, { inner, outer }, at, 0),
       miners: ids.slice(0, split),
       drivers: ids.slice(split),
       turn: 0,
@@ -224,7 +238,11 @@ function advance(e: JunctionEngine) {
       r.red = [];
       r.crossings = {};
       r.options = [];
+      if (r.teams[0]?.goals && r.balanced && e.round < 4) {
+        for (const t of r.teams) t.marks = starRails(r.teams, t.score);
+      }
       for (const t of r.teams) {
+        t.lastRail = undefined;
         t.queued = null;
         t.reroute = false;
         t.acceptedRed = false;
@@ -233,7 +251,7 @@ function advance(e: JunctionEngine) {
       if (e.round === 2 && r.signals) {
         r.options = signalOptions(
           e.map,
-          r.teams.map((t) => bestPath(e.map, t.at, targets(t, r))),
+          r.teams.map((t) => bestPath(e.map, t.at, next(t, r))),
           Math.random,
         );
       }
@@ -309,19 +327,32 @@ function move(e: JunctionEngine, t: Team) {
   }
   t.acceptedRed = false;
   t.reroute = false;
+  if (t.goals && r.balanced) {
+    t.lastRail = t.queued;
+    if (t.marks?.includes(t.queued)) t.star = true;
+  }
   t.at = getOtherStation(e.map.edges[t.queued], t.at);
   t.queued = null;
   t.steps++;
   t.energy -= 100;
   t.ready = r.clock + 2;
   t.turn = (t.drivers.indexOf(driver(e, t)) + 1) % t.drivers.length;
-  if (targets(t, r).includes(t.at)) {
+  if (t.goals ? t.destination === t.at : targets(t, r).includes(t.at)) {
     r.claimed[t.at] ??= e.round * 10000 + r.clock;
-    const value = (r.claimed[t.at] === e.round * 10000 + r.clock ? 5 : 3) - Number(!!t.pending);
+    const value =
+      (r.claimed[t.at] === e.round * 10000 + r.clock ? 5 : 3) +
+      (t.star ? STAR_POINTS : 0) -
+      Number(!!t.pending);
+    t.star = false;
     t.pending = false;
     t.score += value;
     t.earned += value;
     t.deliveries++;
+    if (t.goals) {
+      t.destination = undefined;
+      t.goals = dispatchPair(e.map, r, t.at, t.deliveries);
+      return;
+    }
     t.visited.push(t.at);
     if (t.visited.length === 8) t.visited = [];
   }
@@ -339,8 +370,14 @@ function tick(e: JunctionEngine) {
         else if (e.participants.get(pid)?.isBot && q.feedback === undefined && r.clock - q.issued >= 6)
           submit(r, t, pid, Math.random() < 0.7);
       }
-      if (!t.queued && e.participants.get(driver(e, t))?.isBot)
-        t.queued = bestPath(e.map, t.at, targets(t, r))[0];
+      if (!t.queued && e.participants.get(driver(e, t))?.isBot) {
+        if (t.goals && !t.destination) {
+          const value = (g: string) => (r.claimed[g] ? 3 : 5) / bestPath(e.map, t.at, [g]).length;
+          const [a, b] = t.goals;
+          t.destination = value(a) >= value(b) ? a : b;
+        }
+        t.queued = bestPath(e.map, t.at, next(t, r))[0];
+      }
       move(e, t);
     }
   if (!e.timerRemainingSec) advance(e);
@@ -415,7 +452,12 @@ export function relayAction(
     )
       return fail('문제를 다시 확인해 주세요.');
     submit(r, t, owner, gradeAnswer(r.questions[q.index], m.answer));
+  } else if (action === 'student:relayDestination' && driver(e, t) === pid && m.steps === t.steps) {
+    if (t.destination || typeof m.station !== 'string' || !t.goals?.includes(m.station))
+      return fail('제시된 두 역 중 한 곳만 골라 주세요.');
+    t.destination = m.station;
   } else if (action === 'student:relayDrive' && driver(e, t) === pid && m.steps === t.steps) {
+    if (t.goals && !t.destination) return fail('먼저 배송역을 골라 주세요.');
     if (m.edge !== null && !getAdjacentEdges(e.map, t.at).some((x) => x.id === m.edge))
       return fail('이웃한 역만 고를 수 있어요.');
     t.queued = m.edge as string | null;
@@ -430,6 +472,7 @@ export function relayPublic(e: JunctionEngine): RelayPublic {
   const name = (pid: string) => e.participants.get(pid)?.name ?? '–';
   return {
     stage: r.stage,
+    paired: !!r.teams[0]?.goals,
     visibility: r.visibility ?? 'private',
     balanced: !!r.balanced,
     inner: r.inner,
@@ -445,7 +488,7 @@ export function relayPublic(e: JunctionEngine): RelayPublic {
     teams: r.teams.map((t) => ({
       id: t.id,
       energy: visible(r) ? Math.floor(t.energy) : null,
-      goals: targets(t, r),
+      goals: goals(t, r),
       earned: t.earned,
       pending: !!t.pending,
       passed: t.passed,
@@ -468,7 +511,7 @@ export function relayTrains(e: JunctionEngine): PublicTrainSummary[] {
       memberNames: members.map((p) => e.participants.get(p)!.name),
       stationId: t.at,
       currentDestinationId: '',
-      currentDestinationLabel: '자유 배송',
+      currentDestinationLabel: t.goals ? '두 역 중 하나' : '자유 배송',
       score: t.score,
       deliveriesCompleted: t.deliveries,
       passContributionsCount: 0,
@@ -492,6 +535,9 @@ export function relayPrivate(e: JunctionEngine, pid: string): RelayPrivate | und
     energy: t.energy,
     role: t.miners.includes(pid) ? 'power' : 'driver',
     myTurn: turn,
+    destination: t.destination,
+    marks: t.marks,
+    star: t.star,
     representative: representative(e, t) === pid,
     queued: t.queued,
     reroute: !!t.reroute,

@@ -851,3 +851,19 @@
     width: 32px;
   }
 }
+.rl-dirs button.rl-destination {
+  background: #fff3cf;
+  color: #183c49;
+  border: 2px solid #dfac45;
+  border-radius: 14px;
+  min-height: 58px;
+}
+.rl-destination small {
+  display: block;
+  font-size: 12px;
+  margin-top: 3px;
+}
+.rl-dirs button span[aria-label="별길"] {
+  color: #ffcf45;
+  text-shadow: 0 1px 2px #382100;
+}

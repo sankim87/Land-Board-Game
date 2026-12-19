@@ -12,6 +12,7 @@ import { Cube25dIcon } from '../icons/GameIcons.js';
 interface TransitBoardCanvasProps {
   board: PublicBoardView;
   highlightTrainId?: string | null;
+  relayRoute?: import('@junction/shared/relay').RelayPrivate;
   selectedEdgeId?: string | null;
   draftRouteEdgeIds?: string[];
   buildableEdgeIds?: Set<string>;
@@ -86,6 +87,7 @@ const FOCUS_ZOOM = 1.65;
 export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
   board,
   highlightTrainId,
+  relayRoute,
   selectedEdgeId,
   draftRouteEdgeIds = [],
   buildableEdgeIds,
@@ -1928,7 +1930,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
             )}
 
             {/* 8.75 폰 경로 고르기: 다음 칸 후보마다 누를 수 있는 큰 화살표 단추 + 통행 조건 */}
-            {board.relay && <RelayMarkers board={board} posOf={posOf} mine={highlightTrainId}/>}
+            {board.relay && <RelayMarkers board={board} posOf={posOf} mine={highlightTrainId} route={relayRoute}/>}
             {routeArrows && routeOptionEdgeIds && routeOptionEdgeIds.size > 0 && routeTailId && (
               <g className="jx-route-arrows">
                 {Array.from(routeOptionEdgeIds).map((eid) => {
@@ -1940,7 +1942,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                   const b = posOf(to);
                   const deg = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
                   const tag = board.relay
-                    ? { text: map.stations[to].code + (board.relay.teams.find(t => t.id === highlightTrainId)?.goals.includes(to) ? '★' : ''), fill: '#00695c', ink: '#fff' }
+                    ? { text: map.stations[to].code + ((relayRoute?.destination ? relayRoute.destination === to : board.relay.teams.find(t => t.id === highlightTrainId)?.goals.includes(to)) ? '⚑' : ''), fill: '#00695c', ink: '#fff' }
                     : routeOptionTag(board, e, highlightTrainId, selectedBuildEdgeId);
                   const r = board.relay ? 32 : 24 * Math.min(1.2, Math.max(0.75, ui * 1.4));
                   return (

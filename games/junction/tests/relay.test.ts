@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { JunctionEngine } from '../engine/junctionEngine';
 import { relayAction, syncRelay } from '../engine/relay';
-import { bestPath, targets, hasBypasses, relayMap } from '../shared/relayMap';
+import { bestPath, hasBypasses, relayMap } from '../shared/relayMap';
 import { getAdjacentEdges, getOtherStation, shortestDistance } from '../shared/maps';
+import { dispatchPair, starRails } from '../shared/relayRoutes';
 import { RoomManager } from '../../../server/roomManager';
 function game(n = 30, signals = true) {
   const e = new JunctionEngine('123456', 'teacher');
@@ -81,6 +82,7 @@ describe('릴레이 배송', () => {
       edge = getAdjacentEdges(e.map, t.at)[0];
     const target = getOtherStation(edge, t.at),
       payload = { steps: 0, edge: edge.id };
+    expect(send(e, pid, 'Destination', { steps: 0, station: t.goals![0] }).ok).toBe(true);
     expect(send(e, t.drivers[1], 'Drive', payload).ok).toBe(false);
     expect(send(e, pid, 'Drive', { ...payload, edge: 'x' }).ok).toBe(false);
     expect(send(e, pid, 'Drive', payload).ok).toBe(true);
@@ -118,6 +120,7 @@ describe('릴레이 배송', () => {
     advance(e);
     const edge = e.map.edges[r.red[0]];
     t.at = edge.from;
+    t.destination = t.goals![0];
     t.energy = 200;
     expect(send(e, t.drivers[0], 'Drive', { steps: 0, edge: edge.id }).ok).toBe(true);
     tick(e, 2);
@@ -139,6 +142,7 @@ describe('릴레이 배송', () => {
     r.red = [edge.id];
     for (const t of [a, b, c]) {
       t.at = edge.from;
+      t.destination = t.goals![0];
       t.queued = edge.id;
       t.energy = t === c ? 0 : 100;
     }
@@ -162,6 +166,7 @@ describe('릴레이 배송', () => {
     e.round = 3;
     t.energy = 200;
     for (const [i, dest] of [r.inner[0], r.outer[0]].entries()) {
+      t.destination = dest;
       const edge = getAdjacentEdges(e.map, dest)[0];
       t.at = getOtherStation(edge, dest);
       r.red.push(edge.id);
@@ -179,6 +184,7 @@ describe('릴레이 배송', () => {
     e.round = 3;
     const dest = r.inner[0],
       end = getAdjacentEdges(e.map, dest)[0];
+    t.destination = dest;
     const prev = getOtherStation(end, dest),
       edge = getAdjacentEdges(e.map, prev).find((x) => x.id !== end.id)!;
     t.at = getOtherStation(edge, prev);
@@ -199,6 +205,7 @@ describe('릴레이 배송', () => {
     expect(t.pending).toBe(false);
     const outer = r.outer[0],
       last = getAdjacentEdges(e.map, outer)[0];
+    t.destination = outer;
     t.at = getOtherStation(last, outer);
     t.queued = last.id;
     tick(e, 2);
@@ -248,6 +255,7 @@ describe('릴레이 배송', () => {
       id = r.inner[0];
     const edge = getAdjacentEdges(e.map, id)[0];
     for (const [i, t] of r.teams.slice(0, 3).entries()) {
+      t.destination = id;
       t.at = getOtherStation(edge, id);
       t.energy = 100;
       t.queued = edge.id;
@@ -255,8 +263,8 @@ describe('릴레이 배송', () => {
     }
     tick(e, 4);
     expect(r.teams.slice(0, 3).map((t) => t.score)).toEqual([5, 5, 3]);
-    expect(targets(r.teams[0], r)).toEqual(r.outer);
-    expect(bestPath(e.map, id, targets(r.teams[0], r)).length).toBeGreaterThan(0);
+    expect(r.teams[0].goals!.every((g) => r.outer.includes(g))).toBe(true);
+    expect(bestPath(e.map, id, r.teams[0].goals!).length).toBeGreaterThan(0);
   });
   it('persists a paused game, skips a tied vote and finishes after four rounds', () => {
     const e = game();
@@ -360,16 +368,17 @@ describe('추격 지원과 공개 범위', () => {
   });
 });
 
-it('offers the same unvisited zone until delivery and starts a fresh cycle after eight stops', () => {
+it('keeps legacy snapshots on the same unvisited zone until delivery and starts a fresh cycle after eight stops', () => {
   const e = game();
   const r = e.relay!;
   const t = r.teams[0];
   const pid = t.drivers[0];
+  for (const team of r.teams) delete team.goals;
   const destinations = () => e.projectStudentPrivate(pid)!.publicBoard.relay!.teams[0].goals;
   expect(destinations()).toEqual(r.inner);
   for (let i = 0; i < 8; i++) {
     const zone = i % 2 === 0 ? r.inner : r.outer;
-    const expected = zone.filter(id => !t.visited.includes(id));
+    const expected = zone.filter((id) => !t.visited.includes(id));
     expect(destinations()).toEqual(expected);
     const stop = expected.at(-1)!;
     r.claimed[stop] = 1;
@@ -381,4 +390,148 @@ it('offers the same unvisited zone until delivery and starts a fresh cycle after
     expect(t.score).toBe(3 * (i + 1));
   }
   expect(destinations()).toEqual(r.inner);
+});
+
+describe('두 역 선택과 별길', () => {
+  it.each([
+    [
+      '6x6',
+      [
+        [3, 4],
+        [4, 5],
+        [5, 6],
+        [5, 6],
+        [4, 5],
+      ],
+    ],
+    [
+      '8x8',
+      [
+        [4, 4],
+        [5, 5],
+        [5, 5],
+        [3, 3],
+        [3, 3],
+      ],
+    ],
+    [
+      '10x10',
+      [
+        [6, 6],
+        [5, 5],
+        [7, 7],
+        [5, 5],
+        [7, 7],
+      ],
+    ],
+  ] as const)(
+    '%s gives all eight starts and every subsequent stop the same distance choices',
+    (size, expected) => {
+      const b = relayMap(size);
+      for (let n = 0; n < 7; n++) {
+        for (const from of !n ? b.starts : n % 2 ? b.inner : b.outer) {
+          const goals = dispatchPair(b.map, b, from, n);
+          expect(new Set(goals).size).toBe(2);
+          expect(goals.every((g) => (n % 2 ? b.outer : b.inner).includes(g))).toBe(true);
+          expect(goals.map((g) => bestPath(b.map, from, [g]).length).sort()).toEqual(
+            expected[n ? 1 + ((n - 1) % 4) : 0],
+          );
+        }
+      }
+    },
+  );
+  it('locks one valid choice to the current driver and keeps it private until delivery', () => {
+    const e = game(),
+      r = e.relay!,
+      [t, o] = r.teams,
+      [station, other] = t.goals!,
+      pid = t.drivers[0];
+    const choose = (player: string, station: string, steps = 0) =>
+      send(e, player, 'Destination', { station, steps }).ok;
+    expect(send(e, pid, 'Drive', { steps: 0, edge: getAdjacentEdges(e.map, t.at)[0].id }).ok).toBe(
+      false,
+    );
+    expect(choose(t.drivers[1], station)).toBe(false);
+    expect(choose(pid, station, 1)).toBe(false);
+    expect(choose(pid, r.outer[0])).toBe(false);
+    expect(choose(pid, station)).toBe(true);
+    expect(choose(pid, other)).toBe(false);
+    expect(e.projectStudentPrivate(t.miners[0])!.relay!.destination).toBe(station);
+    expect(e.projectStudentPrivate(o.miners[0])!.relay!.destination).toBeUndefined();
+    expect(e.projectPublicBoard().relay!.teams[0]).not.toHaveProperty('destination');
+    for (const g of [other, station]) {
+      const edge = getAdjacentEdges(e.map, g)[0];
+      t.at = getOtherStation(edge, g);
+      t.energy = 100;
+      expect(send(e, t.drivers[t.turn], 'Drive', { steps: t.steps, edge: edge.id }).ok).toBe(true);
+      tick(e, 2);
+      expect(t.score).toBe(g === other ? 0 : 5);
+    }
+    expect(t.destination).toBeUndefined();
+    expect(t.goals).toEqual(dispatchPair(e.map, r, station, 1));
+    expect(choose(pid, t.goals![0], 0)).toBe(false);
+  });
+  it('only marks the last rail of strictly higher teams, without duplicates', () => {
+    expect(
+      starRails(
+        [
+          { score: 4, lastRail: 'a' },
+          { score: 4, lastRail: 'a' },
+          { score: 4 },
+          { score: 3, lastRail: 'b' },
+          { score: 2, lastRail: 'c' },
+        ],
+        3,
+      ),
+    ).toEqual(['a']);
+  });
+  it('marks once per delivery, carries across a role swap and recovery, and combines with a red fare', () => {
+    const e = game(30, false),
+      r = e.relay!,
+      [a, t] = r.teams;
+    r.balanced = true;
+    const g = t.goals![0];
+    t.destination = g;
+    const last = getAdjacentEdges(e.map, g)[0],
+      from = getOtherStation(last, g);
+    const first = getAdjacentEdges(e.map, from).find((x) => x.id !== last.id)!;
+    t.at = getOtherStation(first, from);
+    a.score = 5;
+    a.at = from;
+    a.energy = 100;
+    a.destination = a.goals![0];
+    a.queued = first.id;
+    tick(e, 2);
+    advance(e);
+    expect(t.marks).toEqual([first.id]);
+    expect(a.marks).toEqual([]);
+    expect(a.lastRail).toBeUndefined();
+    advance(e);
+    t.energy = 500;
+    for (let i = 0; i < 3; i++) {
+      t.queued = first.id;
+      tick(e, 2);
+    }
+    expect(t.star).toBe(true);
+    advance(e);
+    const copy = JunctionEngine.fromSnapshot(structuredClone(e.exportSnapshot()));
+    advance(copy);
+    const team = copy.relay!.teams[1];
+    expect(team.marks).toEqual([]);
+    expect(team.destination).toBe(g);
+    expect(team.star).toBe(true);
+    team.pending = true;
+    team.queued = last.id;
+    tick(copy, 2);
+    expect(team.score).toBe(6);
+    expect(team.star).toBe(false);
+    expect(team.pending).toBe(false);
+    expect(team.destination).toBeUndefined();
+  });
+  it('lets bots pick a new pair and continue driving without any special support', () => {
+    const e = game(8, false);
+    for (const p of e.participants.values()) p.isBot = true;
+    tick(e, 150);
+    expect(e.relay!.teams.every((t) => t.deliveries >= 1 && !t.marks && !t.star)).toBe(true);
+  });
 });

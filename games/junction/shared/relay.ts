@@ -3,6 +3,7 @@ export type QuizOrder = 'tiered' | 'random' | 'sequence';
 export type RelayStage = 'drive' | 'plan' | 'vote' | 'reveal' | 'finish';
 export interface RelayPublic {
   stage: RelayStage;
+  paired?: boolean;
   signals: boolean;
   balanced: boolean;
   visibility: EnergyVisibility;
@@ -33,6 +34,9 @@ export interface RelayPrivate {
   role: 'driver' | 'power';
   energy: number;
   myTurn: boolean;
+  destination?: string;
+  marks?: string[];
+  star?: boolean;
   representative: boolean;
   queued: string | null;
   reroute: boolean;
