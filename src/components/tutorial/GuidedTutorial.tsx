@@ -15,6 +15,7 @@ import '../junction/junction-polish.css';
 
 export interface GuidedTutorialProps {
   relay?: boolean;
+  practice?: boolean;
   open: boolean;
   context?: 'portal' | 'teacher' | 'student' | 'display';
   /** Full-screen Classroom Display joint briefing mode */
@@ -262,6 +263,7 @@ const FaqPanel: React.FC = () => {
 export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({
   open,
   relay = false,
+  practice = false,
   projectorMode = false,
   syncedStepIdx,
   syncedBeatIdx,
@@ -276,6 +278,7 @@ export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({
     brandIcon="./assets/png/locomotive-icon.png"
     key={relay?"relay":"classic"}
     brandName={relay?"릴레이 배송":"분기점"}
+    initialScene={relay && practice ? relayScenes.length - 1 : 0}
     scenes={relay?relayScenes:JUNCTION_SCENES}
     faq={relay?<RelayFaq/>:<FaqPanel />}
     faqCount={relay?undefined:FAQ_ITEMS.length}

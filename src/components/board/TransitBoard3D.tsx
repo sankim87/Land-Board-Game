@@ -410,7 +410,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
         list.push({
           id: 'goal-' + id, kind: 'relayMarker', worldPos: curStationWorld(id, 0.38),
           text: curMap.stations[id].code + ' · ' + (claimed ? 3 : 5),
-          color: claimed ? '#e6edeb' : '#ffcf61', textColor: '#143849',
+          color: claimed ? '#9aebd7' : '#ffcf61', textColor: '#143849',
         });
       }
       const bundles = relay.red.length ? [relay.red] : relay.options;

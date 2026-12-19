@@ -359,3 +359,26 @@ describe('추격 지원과 공개 범위', () => {
     expect(b.energy).toBe(106);
   });
 });
+
+it('offers the same unvisited zone until delivery and starts a fresh cycle after eight stops', () => {
+  const e = game();
+  const r = e.relay!;
+  const t = r.teams[0];
+  const pid = t.drivers[0];
+  const destinations = () => e.projectStudentPrivate(pid)!.publicBoard.relay!.teams[0].goals;
+  expect(destinations()).toEqual(r.inner);
+  for (let i = 0; i < 8; i++) {
+    const zone = i % 2 === 0 ? r.inner : r.outer;
+    const expected = zone.filter(id => !t.visited.includes(id));
+    expect(destinations()).toEqual(expected);
+    const stop = expected.at(-1)!;
+    r.claimed[stop] = 1;
+    const edge = getAdjacentEdges(e.map, stop)[0];
+    t.at = getOtherStation(edge, stop);
+    t.queued = edge.id;
+    t.energy = 100;
+    tick(e, 2);
+    expect(t.score).toBe(3 * (i + 1));
+  }
+  expect(destinations()).toEqual(r.inner);
+});

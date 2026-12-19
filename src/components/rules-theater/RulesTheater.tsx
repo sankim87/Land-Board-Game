@@ -49,6 +49,7 @@ export interface RulesTheaterProps {
 
 const BEAT_MS = 4200;
 const SCENE_END_MS = 5200;
+export const beatDuration = (last: boolean) => last ? SCENE_END_MS : BEAT_MS;
 
 function reducedMotion(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
@@ -122,6 +123,10 @@ export const RulesTheater: React.FC<RulesTheaterProps> = ({
     else if (sceneIdx > 0) go(sceneIdx - 1, scenes[sceneIdx - 1].lines.length - 1);
   }, [beat, sceneIdx, scenes, go, onTick]);
 
+  useEffect(() => {
+    if (scene.interactive && isLast) setPlaying(false);
+  }, [scene.interactive, isLast]);
+
   // 자동 재생
   useEffect(() => {
     if (!open || !playing || synced || tab !== 'guide' || scene.interactive) return undefined;
@@ -129,7 +134,7 @@ export const RulesTheater: React.FC<RulesTheaterProps> = ({
       setPlaying(false);
       return undefined;
     }
-    const ms = beat === maxBeat ? SCENE_END_MS : BEAT_MS;
+    const ms = beatDuration(beat === maxBeat);
     const t = window.setTimeout(() => {
       if (beat < maxBeat) go(sceneIdx, beat + 1);
       else go(sceneIdx + 1, 0);

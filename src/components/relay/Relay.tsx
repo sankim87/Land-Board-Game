@@ -162,7 +162,10 @@ function Notice({ b }: { b: Board }) {
   }
   if (r.stage === 'vote')
     return (
-      <>모둠 대표가 골라요. 먼저 지나면 무료, 뒤따라가면 다음 배송 −1점이에요. 동점이면 신호가 없어요.</>
+      <>
+        대표가 한 표를 골라요. 다음 운행 때 선착은 무료, 뒤따르면 다음 배송 한 번만 −1점. 동점이면 신호가
+        없어요.
+      </>
     );
   if (r.stage === 'reveal')
     return (
@@ -173,8 +176,8 @@ function Notice({ b }: { b: Board }) {
   if (r.stage === 'plan')
     return (
       <>
-        선두와 몇 점 차이인가요? 다음 배송역과 첫 방향을 정하세요.
-        {b.round === 2 ? ' 다음 라운드는 선착 점수가 초기화돼요.' : ''}
+        다음에는 역할을 바꿔요. 선두와의 차이를 보고 다음 역과 첫 방향을 정하세요.
+        {b.round === 2 ? ' 다음 운행부터 역마다 선착 5점을 다시 노려요.' : ''}
       </>
     );
   if (r.red.length)
@@ -193,7 +196,10 @@ function Notice({ b }: { b: Board }) {
         </div>
       </>
     );
-  return <>동력 담당이 에너지를 채우면 운전 담당이 한 칸씩 번갈아 이동해요.</>;
+  if (b.round === 1 && !r.claimed.length)
+    return <>중앙 네 곳 중 한 역을 골라요. 운전은 미리 한 칸 예약하고 동력은 문제를 풀어요.</>;
+  if (b.round === 4) return <>마지막 운행이에요. 총점이 같으면 함께 우승해요.</>;
+  return <>도착하면 중앙과 외곽이 바뀌어요. 3점 역도 배송할 수 있어요.</>;
 }
 function Scores({ b, mine }: { b: Board; mine?: string }) {
   const sorted = [...b.trains].sort((a, c) => c.score - a.score);
@@ -250,7 +256,9 @@ export function RelayHost({
 }) {
   const [three, setThree] = useState(true),
     [guide, setGuide] = useState(false);
-  useEffect(() => { if (!b.paused) setGuide(false); }, [b.paused]);
+  useEffect(() => {
+    if (!b.paused) setGuide(false);
+  }, [b.paused]);
   const r = b.relay!,
     done = r.stage === 'finish';
   return (
@@ -424,8 +432,12 @@ export function RelayPhone({
       </>
     );
   };
-  const energy = me.energy,
-    bonus = (r.balanced ? relayRates.balanced : relayRates.standard).bonus / team.miners.length,
+  const zone = r.inner.includes(team.goals[0]) ? '중앙' : '외곽';
+  const nearby = goals
+    .slice(0, 2)
+    .map((g) => b.map.stations[g.id].code + ' ' + g.dist + '칸')
+    .join(' · ');
+  const energy = Math.floor(me.energy),
     assist =
       r.balanced && r.stage !== 'finish' && !playing
         ? departureEnergy(
@@ -453,7 +465,7 @@ export function RelayPhone({
           )}
           {delta[t.id] && (
             <div role="status" className="rl-burst" key={t.score}>
-              배송 성공 +{delta[t.id]}점 · 총 {t.score}점
+              배송 +{delta[t.id]}점 · 다음은 {zone}역
             </div>
           )}
           {r.stage !== 'finish' && (
@@ -466,8 +478,8 @@ export function RelayPhone({
                 <span>
                   {!playing
                     ? assist
-                      ? '다음 출발 +' + assist + ' E · 합계 ' + (energy + assist) + ' E'
-                      : '다음 출발에 그대로 이월'
+                      ? '추격 +' + assist + ' E · 합계 ' + (energy + assist) + ' E'
+                      : '다음 운행에 그대로 이월'
                     : energy >= 100
                       ? '출발 가능 · ' + Math.floor(energy / 100) + '칸'
                       : 100 - energy + ' E 더 모으면 한 칸'}
@@ -490,9 +502,12 @@ export function RelayPhone({
                 <section className="rl-sheet rl-plan">
                   <h2>다음은 {power ? '운전' : '동력'} 담당</h2>
                   <p>
-                    현재 {at.code} ·{' '}
+                    현재 {at.code} · {zone} 목표{' '}
                     {goals.map((g) => b.map.stations[g.id].code + ' ' + g.dist + '칸').join(' / ')}
                   </p>
+                  {r.stage === 'plan' && assist > 0 && (
+                    <p>선두와 1점 차마다 20 E씩, 최대 한 칸을 다음 출발 때 받아요.</p>
+                  )}
                   {r.stage === 'vote' && (
                     <b>
                       {me.representative
@@ -522,14 +537,25 @@ export function RelayPhone({
               {q && (
                 <section className="rl-sheet rl-quiz" key={q.serial}>
                   <div className="rl-sub">
-                    <FlameIcon /> {q.category || '퀴즈'} · 정답 +{bonus} E
+                    <FlameIcon /> {q.category || '퀴즈'}
                     <span className="rl-fill" />
-                    {q.charging ? '충전 ' + q.charging + '초' : '답해야 다시 충전'}
+                    {q.feedback !== undefined
+                      ? '다음 문제 준비 중'
+                      : q.charging
+                        ? '자동 충전 ' + q.charging + '초'
+                        : '충전 멈춤'}
                   </div>
+                  {!q.charging && q.feedback === undefined && (
+                    <div role="status" className="rl-warn">
+                      답을 보내면 다음 문제에서 다시 충전돼요.
+                    </div>
+                  )}
                   <h2>{q.question}</h2>
                   {q.feedback !== undefined ? (
                     <div className={'rl-feedback ' + (q.feedback ? '' : 'wrong')} role="status">
-                      {q.feedback ? '정답! +' + bonus + ' E' : '정답은 ' + q.correctAnswer + '예요.'}
+                      {q.feedback
+                        ? '정답! 에너지를 더 채웠어요.'
+                        : '정답은 ' + q.correctAnswer + '예요.'}
                     </div>
                   ) : q.type === 'short' ? (
                     <form
@@ -596,7 +622,12 @@ export function RelayPhone({
                   <div className="rl-sheet rl-track">
                     <div className="rl-location">
                       <FlagIcon />
-                      현재 역 {at.code}
+                      <div>
+                        <b>
+                          현재 {at.code} · {zone} 배송
+                        </b>
+                        <small>{nearby}</small>
+                      </div>
                     </div>
                     <TransitBoardCanvas
                       board={b}
@@ -624,14 +655,18 @@ export function RelayPhone({
                       }
                     />
                   </div>
-                  <strong className="rl-turn" key={team.steps}>
+                  <strong
+                    role="status"
+                    className={'rl-turn' + (driving ? ' rl-active' : '')}
+                    key={team.steps}
+                  >
                     {me.myTurn
                       ? queued
                         ? b.map.stations[getOtherStation(queued, at.id)].code + ' 방향 예약됨'
                         : energy < 100
-                          ? '내 차례 · 미리 한 칸을 예약하세요'
+                          ? '내 차례 · 한 칸 미리 예약하기'
                           : '내 차례 · 한 칸을 고르세요'
-                      : team.driver + ' 차례예요. 다음 길을 찾아보세요.'}
+                      : team.driver + ' 운전 중 · 다음은 내 차례'}
                   </strong>
                   <div className="rl-dirs">
                     {edges.map((e) => {
@@ -663,8 +698,7 @@ export function RelayPhone({
                 </b>
                 {t.deliveriesCompleted > 0 && (
                   <b className="rl-done">
-                    배송 {t.deliveriesCompleted}건 완료 · 다음은{' '}
-                    {r.inner.includes(team.goals[0]) ? '중앙' : '외곽'}역
+                    배송 {t.deliveriesCompleted}건 완료 · 다음은 {zone}역
                   </b>
                 )}
                 <strong>
@@ -675,6 +709,12 @@ export function RelayPhone({
                   <br />
                   운전　{team.drivers.join(' · ')}
                 </div>
+                <b>
+                  {zone} 배송역{team.goals.length === 1 ? '으로 가세요' : ' 중 한 곳을 골라요'}
+                  {team.goals.some((id) => r.claimed.includes(id))
+                    ? ' · 선착이 끝나도 배송 가능해요'
+                    : ''}
+                </b>
                 <div className="rl-goals">
                   {goals.map((g) => (
                     <span key={g.id}>

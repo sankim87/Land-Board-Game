@@ -677,7 +677,7 @@
   position: fixed;
   z-index: 50;
   pointer-events: none;
-  top: 8px;
+  top: 60px;
   left: 50%;
   transform: translateX(-50%);
   background: var(--sun);
@@ -709,7 +709,6 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .rl-host h1,
-  .rl-quiz,
   .rl-turn,
   .rl-feedback,
   .rl-burst,
@@ -817,5 +816,38 @@
   }
   .rl-mobile .rl-choice > div > div {
     padding: 4px;
+  }
+}
+
+.rl-track .rl-location {
+  padding: 0 7px;
+  gap: 4px;
+  font-size: 14px;
+}
+.rl-location small {
+  display: block;
+  font-weight: 700;
+  color: #315267;
+  font-size: 12px;
+}
+.rl-turn {
+  color: #465961;
+}
+.rl-turn.rl-active {
+  color: #006454;
+}
+.rl-mobile .rl-goals span:nth-child(-n + 2) {
+  box-shadow: inset 0 0 0 2px #09816d;
+}
+@media (max-width: 360px) {
+  .rl-track .rl-location svg {
+    display: none;
+  }
+  .rl-track .rl-location {
+    font-size: 13px;
+  }
+  .rl-mobile .rl-track .jx-zoom-cluster button {
+    min-width: 32px;
+    width: 32px;
   }
 }

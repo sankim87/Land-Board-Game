@@ -85,7 +85,7 @@ export function RelayMarkers({
               width={84}
               height={40}
               rx={12}
-              fill={claimed ? '#e6edeb' : '#ffcc54'}
+              fill={claimed ? '#9aebd7' : '#ffcc54'}
               stroke="#183c49"
               strokeWidth={3}
             />

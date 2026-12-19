@@ -10,41 +10,12 @@ const line: Pt[] = [
   [990, 510],
   [1370, 510],
 ];
-const by: Pt[] = [line[1], [610, 770], [990, 770], line[2]];
-function Track({
-  signal = false,
-  red = false,
-  detour = false,
-}: {
-  signal?: boolean;
-  red?: boolean;
-  detour?: boolean;
-}) {
+function Track() {
   return (
     <StageSvg>
-      {line.slice(1).map((to, i) => (
-        <Rail
-          key={i}
-          a={line[i]}
-          b={to}
-          kind={i === 1 && signal ? 'private' : 'public'}
-          color={red ? '#c83832' : '#008a6b'}
-          glow={i === 1 && signal}
-        />
+      {line.slice(1).map((p, i) => (
+        <Rail key={i} a={line[i]} b={p} kind="public" />
       ))}
-      {signal &&
-        by
-          .slice(1)
-          .map((to, i) => (
-            <Rail
-              key={'d' + i}
-              a={by[i]}
-              b={to}
-              kind={detour ? 'private' : 'candidate'}
-              color="#008a6b"
-              glow={detour}
-            />
-          ))}
       {line.map((p, i) => (
         <Station key={i} p={p} big tone={i === 3 ? 'dest' : undefined} />
       ))}
@@ -58,13 +29,13 @@ function Art({ x, y, name, w = 280 }: { x: number; y: number; name: string; w?: 
     </Spr>
   );
 }
-function Roles({ swap = false }: { swap?: boolean }) {
+function Roles() {
   return (
     <>
       {[false, true].map((driver, i) => (
         <Spr
           key={i}
-          x={driver !== swap ? 1150 : 450}
+          x={driver ? 1150 : 450}
           y={420}
           w={580}
           h={310}
@@ -77,46 +48,37 @@ function Roles({ swap = false }: { swap?: boolean }) {
   );
 }
 function Practice() {
-  const [step, set] = useState(0);
-  const [retry, warn] = useState(false);
-  const pick = (correct: boolean) => {
-    warn(!correct);
-    if (correct) set(step + 1);
-  };
+  const [direction, choose] = useState(0);
   return (
     <>
       <Track />
-      <Train no={1} path={line} at={step === 2 ? 3 : 2} />
-      <Tag x={800} y={115} size={66}>
-        {['동력 · 75 E · 3 + 4 = ?', '운전 · 100 E · 오른쪽이 배송역', '다음 운전 담당 · 0 E'][step]}
+      <Train no={1} path={line} at={2 + direction} />
+      <Tag x={800} y={115} size={64}>
+        {!direction ? '내 차례 · 100 E' : '한 칸 이동 · 0 E'}
       </Tag>
-      {!step && (
-        <Tag x={800} y={310} size={55} tone={retry ? 'warn' : 'light'}>
-          {retry ? '한 번 더 계산해 봐요' : '연습 · 정답 +25 E'}
-        </Tag>
-      )}
-      {step === 1 && (
-        <Pop
-          x={800}
-          y={310}
-          text={retry ? '노란 역 쪽으로 가요' : '정답! 한 칸 준비'}
-          tone={retry ? 'loss' : 'gain'}
-          size={62}
-        />
-      )}
-      {step < 2 ? (
+      <Tag x={1370} y={300} tone="ok" size={57}>
+        D5 · 5점
+      </Tag>
+      {direction === 0 ? (
         <>
-          <Answer x={430} onClick={() => pick(false)}>
-            {step ? '← 왼쪽' : '6'}
+          <Answer x={430} onClick={() => choose(-1)}>
+            ← B5
           </Answer>
-          <Answer x={1170} onClick={() => pick(true)}>
-            {step ? '오른쪽 →' : '7'}
+          <Answer x={1170} onClick={() => choose(1)}>
+            D5 →
           </Answer>
         </>
       ) : (
         <>
-          <Pop x={1030} y={290} text="첫 배송 +5점!" size={66} delay={1.5} />
-          <Answer x={800} onClick={() => set(0)}>
+          <Pop
+            x={670}
+            y={310}
+            text={direction > 0 ? '배송 성공 +5점!' : '반대쪽이 배송역이에요'}
+            tone={direction > 0 ? 'gold' : 'info'}
+            size={58}
+            delay={1.45}
+          />
+          <Answer x={800} onClick={() => choose(0)}>
             다시 연습
           </Answer>
         </>
@@ -147,9 +109,9 @@ export const relayScenes: TheaterScene[] = [
     chip: '목표',
     title: '네 번 운행해 배송 점수를 가장 많이 모아요',
     lines: [
-      '한 모둠에 열차 한 대예요. 먼저 중앙의 노란 배송역 한 곳을 골라요.',
-      '역에 맨 먼저 도착하면 5점! 같은 초에 도착한 열차도 5점이에요.',
-      '이미 도착한 열차가 있으면 3점이에요. 다음은 외곽, 그다음은 다시 중앙이에요.',
+      '우리 모둠이 점수가 붙은 역 중 한 곳을 골라요.',
+      '먼저 도착하면 5점!',
+      '뒤에 와도 3점! 도착하면 다음 배송역이 떠요.',
     ],
     render: (b) => (
       <>
@@ -157,11 +119,11 @@ export const relayScenes: TheaterScene[] = [
         <Art x={1360} y={320} name="station-grand" />
         <Train path={line} at={b ? 3 : 0} no={1} />
         <Train path={line} at={b === 2 ? 3 : 1} no={2} dy={138} />
-        <Tag x={365} y={130} size={61}>
-          중앙 → 외곽 → 중앙
+        <Tag x={550} y={130} size={60}>
+          4라운드 · 총점 1위 우승
         </Tag>
         <Tag x={1370} y={790} size={55} tone="light">
-          중앙역
+          D5 · {b ? 3 : 5}점
         </Tag>
         <Pop show={b > 0} x={1020} y={328} size={64} tone="gold" text="01호 +5점" delay={0.6} />
         <Pop show={b === 2} x={930} y={770} size={61} text="02호 +3점" delay={0.65} />
@@ -173,9 +135,8 @@ export const relayScenes: TheaterScene[] = [
     chip: '동력',
     title: '퀴즈를 풀면 에너지가 차요',
     lines: [
-      '동력과 운전은 동시에 움직여요. 운전 담당은 길을 미리 고를 수 있어요.',
-      '문제마다 16초 동안 충전돼요. 정답을 누르면 즉시 더 차요.',
-      '100 E면 한 칸! 동력이 둘이면 한 명당 충전량과 정답 보너스가 절반씩이에요.',
+      '동력이 문제를 푸는 동안 운전은 방향을 미리 눌러요.',
+      '정답으로 더 빨리 충전해요. 100 E면 한 칸 출발!',
     ],
     render: (b) => (
       <>
@@ -184,12 +145,12 @@ export const relayScenes: TheaterScene[] = [
           {b === 0 ? '3 + 4 = ?' : '3 + 4 = 7 ✓'}
         </Tag>
         <Tag x={1150} y={125} size={57}>
-          {b < 2 ? '방향 예약 →' : '출발 →'}
+          {b === 0 ? '방향 예약 →' : '출발 →'}
         </Tag>
         <Spr x={800} y={735} w={1260} h={150} className="rr-meter">
-          <i style={{ width: [26, 75, 100][b] + '%' }} />
+          <i style={{ width: [75, 100][b] + '%' }} />
           <strong>
-            <Counter value={[26, 75, 100][b]} /> / 100 E
+            <Counter value={[75, 100][b]} /> / 100 E
           </strong>
         </Spr>
       </>
@@ -200,9 +161,9 @@ export const relayScenes: TheaterScene[] = [
     chip: '운전',
     title: '한 칸 갈 때마다 운전대를 넘겨요',
     lines: [
-      '내 차례에 지도에서 화살표나 방향 버튼을 누르세요. 에너지가 모이면 바로 출발해요.',
-      '출발 전에는 방향을 바꿀 수 있어요. 한 칸 움직이면 다음 친구 차례예요.',
-      '운전 담당이 한 명이면 계속 운전해요. 다음 목표는 화면의 역 이름과 거리를 보세요.',
+      '내 차례에 화살표를 눌러요. 출발 전까지 바꿀 수 있어요.',
+      '한 칸 가면 다음 친구 차례예요. 혼자 운전할 때는 계속 운전해요.',
+      '지우 차례로 돌아왔어요. 이제 직접 한 칸 운전해 보세요.',
     ],
     render: (b) => (
       <>
@@ -222,86 +183,10 @@ export const relayScenes: TheaterScene[] = [
     ),
   },
   {
-    id: 'strategy',
-    chip: '회의',
-    title: '전광판에서 선두와의 차이를 확인해요',
-    lines: [
-      '60초 달리고 30초 회의해요. 남은 에너지는 그대로 가져가요.',
-      '추격 지원을 켜면 1점 차마다 20 E, 최대 100 E를 다음 출발 때 받아요.',
-      '다음 라운드에는 동력과 운전을 맞바꿔요. 3라운드부터 역마다 5점을 다시 노려요.',
-    ],
-    render: (b) => (
-      <>
-        <Tag x={440} y={115} size={62}>
-          선두 10점
-        </Tag>
-        <Tag x={1160} y={115} size={62} tone="light">
-          우리 7점
-        </Tag>
-        <Roles swap={b === 2} />
-        <Tag x={450} y={737} size={62}>
-          지우
-        </Tag>
-        <Tag x={1150} y={737} size={62}>
-          민준
-        </Tag>
-        <Pop x={800} y={736} text={b ? '40 + 60 E' : '40 E'} tone="gold" size={55} trigger={b} />
-      </>
-    ),
-  },
-  {
-    id: 'race',
-    chip: '신호',
-    title: '선택 규칙 · 빨간길을 지날까요, 돌아갈까요?',
-    lines: [
-      '2라운드 뒤 대표가 A나 B에 한 표를 줘요. 동점이면 신호가 생기지 않아요.',
-      '3라운드에 먼저 지난 열차는 무료예요. 뒤따라가면 다음 배송 한 번만 1점이 줄어요.',
-      '돌아가면 점수를 지켜요. 먼저 지나간 친구를 기다려도 빨간불은 꺼지지 않아요.',
-    ],
-    render: (b) => (
-      <>
-        <Track signal red={b > 0} detour={b === 2} />
-        <Train path={line} at={b ? 3 : 1} no={2} />
-        <Train path={by} at={b === 2 ? 3 : 0} no={1} dim={!b} />
-        <Tag x={800} y={125} size={62}>
-          {['A  5표    ·    B  3표', '02호 선착 · 무료', '01호 우회 · 2칸 더'][b]}
-        </Tag>
-        <Pop x={800} y={337} text={b ? '직진 −1점' : '선착 무료'} tone={b ? 'loss' : 'gain'} size={60} />
-        {b === 2 && <Pop x={1280} y={773} text="감점 없음" size={54} delay={0.7} />}
-      </>
-    ),
-  },
-  {
-    id: 'finish',
-    chip: '결승',
-    title: '네 번째 운행 뒤 총점으로 우승을 가려요',
-    lines: [
-      '전광판에서 다른 열차의 위치와 점수를 보고 다음 배송역을 함께 고르세요.',
-      '우리 에너지는 내 폰에서 봐요. 상대 에너지는 선생님이 공개할 때만 보여요.',
-      '4라운드가 끝나면 총점이 가장 높은 모둠이 우승해요. 같은 점수면 공동 우승이에요.',
-    ],
-    render: (b) => (
-      <>
-        <Art name={b === 2 ? 'trophy-train' : 'locomotive-hero'} x={800} y={435} w={690} />
-        <Tag x={800} y={95} size={60}>
-          {['4라운드 · 마지막 배송', '우리 모둠 100 E', '공동 우승'][b]}
-        </Tag>
-        <Tag x={395} y={753} size={65} tone="light">
-          01호　
-          <Counter value={b === 2 ? 15 : 10} />점
-        </Tag>
-        <Tag x={1205} y={753} size={65}>
-          02호　15점
-        </Tag>
-        {b === 2 && <Pop text="선착 +5점" size={60} x={320} y={445} tone="gold" />}
-      </>
-    ),
-  },
-  {
     id: 'try',
     chip: '연습',
-    title: '연습 · 정답을 누르고 한 칸 운전해 보세요',
-    lines: ['점수에 들어가지 않는 연습이에요. 정답을 누른 다음 노란 배송역을 찾아가세요.'],
+    title: '연습 · D5역까지 한 칸 운전해 보세요',
+    lines: ['방향 버튼을 눌러요. 연습 점수는 실제 경기에 들어가지 않아요.'],
     interactive: true,
     render: () => <Practice />,
   },
@@ -309,7 +194,7 @@ export const relayScenes: TheaterScene[] = [
 const qa = [
   [
     '첫 목적지는 어디예요?',
-    '중앙 배송역 네 곳 중 한 곳을 고르세요. 도착하면 자동으로 점수가 오르고 외곽 배송역이 나타나요. 다녀온 역은 여덟 곳을 모두 돌아야 다시 목표가 돼요.',
+    '중앙 배송역 네 곳 중 한 곳을 직접 고르세요. 3점 역에도 배송할 수 있어요. 도착하면 자동으로 점수가 오르고 외곽 배송역이 나타나요. 다녀온 역은 여덟 곳을 모두 돌아야 다시 목표가 돼요.',
   ],
   [
     '왜 충전이 멈췄나요?',

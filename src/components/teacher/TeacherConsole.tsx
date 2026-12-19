@@ -1,6 +1,7 @@
 import {RelayLaunch, RelayHost} from '../relay/Relay.js';
 import {teamCount} from '@junction/shared/relay.js';
-import React, { useState } from 'react';
+import { beatDuration } from '../rules-theater/RulesTheater.js';
+import React, { useState, useEffect } from 'react';
 import type { PairingMode, TeacherControlView } from '../../../games/junction/shared/types.js';
 import { soundEngine } from '../../../platform/audio/soundEngine.js';
 import { useRoomJoinQr } from '../../../platform/shell/joinUrl.js';
@@ -82,6 +83,16 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
   const setLive = (live: boolean) => send('teacher:setRelayLobby', { live });
   const TUTORIAL_STEP_BEATS = live ? RELAY_SCENE_BEATS : CLASSIC_BEATS;
   const TUTORIAL_STEP_COUNT = TUTORIAL_STEP_BEATS.length;
+  const [autoGuide, setAutoGuide] = useState(false);
+  const sync = view?.publicBoard.tutorialSync;
+  useEffect(() => {
+    if (!live || !autoGuide || !sync?.active || sync.stepIdx >= RELAY_SCENE_BEATS.length - 1) return;
+    const last = sync.beatIdx + 1 >= RELAY_SCENE_BEATS[sync.stepIdx];
+    const timer = window.setTimeout(() => send('teacher:setTutorialSync', {
+      active: true, stepIdx: sync.stepIdx + Number(last), beatIdx: last ? 0 : sync.beatIdx + 1,
+    }), beatDuration(last));
+    return () => window.clearTimeout(timer);
+  }, [live, autoGuide, sync?.active, sync?.stepIdx, sync?.beatIdx, send]);
   const [csvOpen, setCsvOpen] = useState(false);
   const { joinUrl: studentUrl, dataUrl: qrDataUrl } = useRoomJoinQr(roomCode, 220);
   const [adjustReason, setAdjustReason] = useState('');
@@ -148,6 +159,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
     (TUTORIAL_STEP_BEATS[Math.min(TUTORIAL_STEP_COUNT - 1, tutSync.stepIdx)] ?? 1) - 1,
   );
   const startDisplayBriefing = () => {
+    setAutoGuide(live && !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     soundEngine.playClick();
     send('teacher:setTutorialSync', { active: true, stepIdx: 0, beatIdx: 0 });
   };
@@ -156,6 +168,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
     send('teacher:setTutorialSync', { active: false });
   };
   const stepBriefingNext = () => {
+    setAutoGuide(false);
     soundEngine.playClick();
     if (tutSync.beatIdx < currentMaxBeat) {
       send('teacher:setTutorialSync', {
@@ -174,6 +187,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
     }
   };
   const stepBriefingPrev = () => {
+    setAutoGuide(false);
     soundEngine.playClick();
     if (tutSync.beatIdx > 0) {
       send('teacher:setTutorialSync', {
@@ -281,6 +295,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
               </strong>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              {live && tutSync.stepIdx < TUTORIAL_STEP_COUNT - 1 && <button type="button" className="btn btn-sm btn-ghost-dark" onClick={() => setAutoGuide(!autoGuide)}>{autoGuide ? '자동 재생 멈춤' : '자동 재생'}</button>}
               <button
                 type="button"
                 className="btn btn-sm btn-ghost-dark"
@@ -290,7 +305,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                 이전
               </button>
               <button type="button" className="btn btn-sm btn-agree" onClick={stepBriefingNext}>
-                {tutSync.beatIdx < currentMaxBeat ? '다음 문장' : '다음 장면'}
+                {tutSync.beatIdx < currentMaxBeat ? '다음 문장' : tutSync.stepIdx === TUTORIAL_STEP_COUNT - 1 ? '설명 끝내기' : '다음 장면'}
                 <ArrowRightIcon size={15} />
               </button>
               <button
