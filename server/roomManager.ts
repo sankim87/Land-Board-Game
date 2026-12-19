@@ -494,11 +494,17 @@ export class RoomManager {
                 : engine.setTotalRounds(Math.trunc(n));
             break;
           }
+          case 'teacher:setRelayLobby':
+            if (engine.phase === 'LOBBY' && typeof msg.live === 'boolean') {
+              engine.relayLobby = msg.live;
+              result = engine.setTutorialSync({ active: false, stepIdx: 0, beatIdx: 0 });
+            }
+            break;
           case 'teacher:setTutorialSync': {
             const active = typeof msg.active === 'boolean' ? msg.active : undefined;
             const stepIdx = msg.stepIdx === undefined ? undefined : parseFiniteNumber(msg.stepIdx) ?? undefined;
             const beatIdx = msg.beatIdx === undefined ? undefined : parseFiniteNumber(msg.beatIdx) ?? undefined;
-            result = engine.setTutorialSync({ active, stepIdx, beatIdx });
+            result = engine.setTutorialSync({ active, stepIdx, beatIdx, relay: engine.phase === 'LOBBY' && engine.relayLobby });
             break;
           }
           case 'teacher:returnToLobby':

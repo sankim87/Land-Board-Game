@@ -51,7 +51,7 @@ interface StudentMobileProps {
   roomCode: string;
   playerId: string;
   pin: string;
-  onOpenTutorial: () => void;
+  onOpenTutorial: (relay?: boolean) => void;
   onExit: () => void;
 }
 
@@ -1273,8 +1273,8 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                 </div>
               </div>
 
-              <button className="btn btn-lg btn-agree" style={{ width: '100%' }} onClick={onOpenTutorial}>
-                <BookIcon size={17} /> 시작 전 1분 규칙 가이드 보기
+              <button className="btn btn-lg btn-agree" style={{ width: '100%' }} onClick={() => onOpenTutorial(pub?.relayLobby !== false)}>
+                <BookIcon size={17} /> 시작 전 모션 규칙 보기
               </button>
             </div>
           )}
@@ -1489,7 +1489,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                 className="jx-menu-item"
                 onClick={() => {
                   setMenuOpen(false);
-                  onOpenTutorial();
+                  onOpenTutorial(pub.phase === 'LOBBY' && pub.relayLobby !== false);
                 }}
               >
                 <BookIcon size={17} /> 규칙·Q&amp;A

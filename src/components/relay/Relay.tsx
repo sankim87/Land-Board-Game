@@ -4,10 +4,19 @@ import { soundEngine } from '@platform/audio/soundEngine.js';
 import type { PublicBoardView, StudentPrivateView } from '@junction/shared/types.js';
 import { getAdjacentEdges, getOtherStation } from '@junction/shared/maps.js';
 import { LazyTransitBoard3D } from '../board/LazyTransitBoard3D.js';
-import { teamCount, type QuizOrder } from '@junction/shared/relay.js';
+import {
+  teamCount,
+  departureEnergy,
+  relayRates,
+  type EnergyVisibility,
+  type QuizOrder,
+} from '@junction/shared/relay.js';
 import { bestPath } from '@junction/shared/relayMap.js';
 import { TransitBoardCanvas } from '../board/TransitBoardCanvas.js';
 import { FlameIcon, DriverCapIcon, BoltIcon, FlagIcon, ClockIcon } from '../icons/GameIcons.js';
+import { useRankFlip, useScoreDeltas } from '../display/DisplayEffects.js';
+import { createPortal } from 'react-dom';
+import { GuidedTutorial } from '../tutorial/GuidedTutorial.js';
 import './relay.css';
 type Send = (action: string, payload?: Record<string, unknown>) => void;
 type Board = PublicBoardView;
@@ -19,8 +28,22 @@ const headings = {
   finish: '최종 도착 순위',
 };
 const img = (name: string) => <img src={'./assets/png/' + name + '.png'} alt="" />;
+function Scope({ value, change }: { value: EnergyVisibility; change: (v: EnergyVisibility) => void }) {
+  return (
+    <label>
+      상대 에너지{' '}
+      <select value={value} onChange={(ev) => change(ev.target.value as EnergyVisibility)}>
+        <option value="private">비공개</option>
+        <option value="meeting">회의·투표·발표만</option>
+        <option value="live">항상 공개</option>
+      </select>
+    </label>
+  );
+}
 export function RelayLaunch({ send, count, pack }: { send: Send; count: number; pack: string }) {
   const [size, set] = useState('10x10'),
+    [balanced, setBalanced] = useState(true),
+    [visibility, setScope] = useState<EnergyVisibility>('private'),
     [signals, toggle] = useState(false),
     [mixed, change] = useState(false),
     [quizOrder, setOrder] = useState<QuizOrder>('tiered'),
@@ -57,6 +80,15 @@ export function RelayLaunch({ send, count, pack }: { send: Send; count: number; 
         <input type="checkbox" checked={shuffleChoices} onChange={(e) => setShuffle(e.target.checked)} />
         객관식 보기 섞기 · OX 순서 유지
       </label>
+      <Scope value={visibility} change={setScope} />
+      <label>
+        <input type="checkbox" checked={balanced} onChange={(e) => setBalanced(e.target.checked)} />
+        추격 지원 · 다음 출발 때 선두와 1점 차마다 +20 E
+      </label>
+      <div>
+        {balanced ? '최대 한 칸 지원 · 초당 13 E, 정답 25 E' : '기본 운행 · 초당 11 E, 정답 50 E'} · 동력
+        인원으로 나눠요.
+      </div>
       <label>
         <input type="checkbox" checked={signals} onChange={(e) => toggle(e.target.checked)} /> 2라운드 뒤
         빨간불 투표 · 2모둠부터
@@ -69,7 +101,17 @@ export function RelayLaunch({ send, count, pack }: { send: Send; count: number; 
       <button
         className="rl-go"
         disabled={count < 2}
-        onClick={() => send('teacher:startRelay', { size, signals, mixed, quizOrder, shuffleChoices })}
+        onClick={() =>
+          send('teacher:startRelay', {
+            size,
+            signals,
+            mixed,
+            quizOrder,
+            shuffleChoices,
+            balanced,
+            visibility,
+          })
+        }
       >
         {count < 2 ? '2명부터 출발 가능' : teamCount(count) + '모둠 출발하기 →'}
       </button>
@@ -78,7 +120,12 @@ export function RelayLaunch({ send, count, pack }: { send: Send; count: number; 
 }
 function Clock({ b }: { b: Board }) {
   return (
-    <strong className="rl-clock">
+    <strong
+      className={
+        'rl-clock' +
+        (!b.paused && b.timerRemainingSec > 0 && b.timerRemainingSec <= 10 ? ' rl-last' : '')
+      }
+    >
       <ClockIcon />
       {b.paused
         ? '일시 정지'
@@ -150,29 +197,38 @@ function Notice({ b }: { b: Board }) {
 }
 function Scores({ b, mine }: { b: Board; mine?: string }) {
   const sorted = [...b.trains].sort((a, c) => c.score - a.score);
+  const ref = useRef<HTMLDivElement>(null);
+  useRankFlip(ref, sorted.map((t) => t.id).join('|'));
+  const delta = useScoreDeltas(sorted.map((t) => ({ trainId: t.id, score: t.score })));
+  const publicEnergy = b.relay!.teams[0]?.energy != null;
   return (
-    <div className="rl-scores">
+    <div ref={ref} className="rl-scores">
       <div className="rl-row rl-label">
         <span>순위</span>
         <span>열차</span>
         <span>현재 역</span>
-        <span>에너지</span>
+        <span>{publicEnergy ? '에너지' : '배송'}</span>
         <span>이번</span>
         <span>총점</span>
-        <span>차이</span>
+        <span>선두차</span>
       </div>
       {sorted.map((t) => {
         const team = b.relay!.teams.find((x) => x.id === t.id)!;
         const gap = sorted[0].score - t.score;
         return (
-          <div className={'rl-row ' + (mine === t.id ? 'rl-mine' : '')} key={t.id}>
+          <div
+            data-flip-id={t.id}
+            className={'rl-row ' + (mine === t.id ? 'rl-mine ' : '') + (delta[t.id] ? 'rl-gain' : '')}
+            key={t.id}
+          >
             <b>{1 + sorted.findIndex((x) => x.score === t.score)}</b>
             <strong style={{ background: t.color, color: t.textOnColor }}>{t.numberLabel}호</strong>
             <b>{b.map.stations[t.stationId].code}</b>
             <span>
-              {team.energy} E{team.pending && <small className="rl-debt">다음 −1</small>}
+              {team.energy == null ? t.deliveriesCompleted + '건' : team.energy + ' E'}
+              {team.pending && b.relay!.stage !== 'finish' && <small className="rl-debt">다음 −1</small>}
             </span>
-            <span>+{team.earned}</span>
+            <span>{delta[t.id] ? <b className="rl-pop">+{delta[t.id]}점!</b> : '+' + team.earned}</span>
             <b>{t.score}</b>
             <span>{gap ? '−' + gap : '선두'}</span>
           </div>
@@ -192,7 +248,9 @@ export function RelayHost({
   open?: () => void;
   error?: string | null;
 }) {
-  const [three, setThree] = useState(true);
+  const [three, setThree] = useState(true),
+    [guide, setGuide] = useState(false);
+  useEffect(() => { if (!b.paused) setGuide(false); }, [b.paused]);
   const r = b.relay!,
     done = r.stage === 'finish';
   return (
@@ -201,7 +259,7 @@ export function RelayHost({
         {img(done ? 'trophy-train' : 'locomotive-icon')}
         <div>
           <small>분기점　/　릴레이 배송</small>
-          <h1>{headings[r.stage]}</h1>
+          <h1 key={b.round + r.stage}>{headings[r.stage]}</h1>
         </div>
         <span className="rl-fill" />
         <div className="rl-view" role="group" aria-label="지도 보기">
@@ -227,7 +285,8 @@ export function RelayHost({
         <aside>
           <section className="rl-sheet">
             <h2>
-              <FlagIcon /> 모둠별 운행 기록
+              <FlagIcon /> 모둠별 운행 기록 <span className="rl-fill" />
+              <small>{r.teams[0]?.energy == null ? '에너지 비공개' : '에너지 공개'}</small>
             </h2>
             <Scores b={b} />
           </section>
@@ -237,10 +296,13 @@ export function RelayHost({
                 ? '전광판을 함께 보세요'
                 : r.stage === 'finish'
                   ? '배송 완료'
-                  : '중앙 ↔ 외곽 · 첫 배송 5점, 이후 3점'}
+                  : '중앙 ↔ 외곽 · 역마다 선착 5점, 이후 3점'}
             </b>
-            <div>
+            <div key={b.round + r.stage}>
               <Notice b={b} />
+              {r.stage === 'plan' &&
+                r.balanced &&
+                ' 다음 출발 때 선두와 1점 차마다 20 E씩, 최대 100 E를 더 받아요.'}
             </div>
             {r.options.map((g, i) =>
               g.length ? (
@@ -259,6 +321,13 @@ export function RelayHost({
             {{ tiered: '난이도별 무작위', random: '전체 무작위', sequence: '순서대로' }[r.quizOrder]} ·
             보기 {r.shuffleChoices ? '섞기' : '유지'}
           </span>
+          {!done && (
+            <Scope
+              value={r.visibility}
+              change={(visibility) => send('teacher:energyVisibility', { visibility })}
+            />
+          )}
+          {b.paused && <button onClick={() => setGuide(true)}>규칙 보기</button>}
           <button onClick={open}>전광판 열기</button>
           {!done && (
             <>
@@ -281,6 +350,9 @@ export function RelayHost({
           </button>
         </footer>
       )}
+      {guide &&
+        b.paused &&
+        createPortal(<GuidedTutorial relay open onClose={() => setGuide(false)} />, document.body)}
     </main>
   );
 }
@@ -298,6 +370,13 @@ export function RelayPhone({
     me = view.relay,
     t = b.trains.find((t) => t.id === me?.id),
     team = r.teams.find((x) => x.id === me?.id);
+  const [guide, setGuide] = useState(false);
+  const page = useRef<HTMLElement>(null);
+  useEffect(() => {
+    page.current?.scrollTo(0, 0);
+    setGuide(false);
+  }, [r.stage, b.round, b.paused]);
+  const delta = useScoreDeltas(t ? [{ trainId: t.id, score: t.score }] : []);
   const prev = useRef({ steps: team?.steps, score: t?.score });
   useEffect(() => {
     if (prev.current.score !== undefined && t && t.score > prev.current.score)
@@ -345,9 +424,20 @@ export function RelayPhone({
       </>
     );
   };
+  const energy = me.energy,
+    bonus = (r.balanced ? relayRates.balanced : relayRates.standard).bonus / team.miners.length,
+    assist =
+      r.balanced && r.stage !== 'finish' && !playing
+        ? departureEnergy(
+            Math.max(...b.trains.map((x) => x.score)) - t.score,
+            relayRates.balanced.assist,
+          )
+        : 0;
   const power = me.role === 'power';
   return (
-    <main className="rl rl-mobile">
+    <main ref={page} className="rl rl-mobile">
+      {guide &&
+        createPortal(<GuidedTutorial relay open onClose={() => setGuide(false)} />, document.body)}
       <div className="rl-device">
         <header>
           <b style={{ background: t.color, color: t.textOnColor }}>{t.numberLabel}호</b>
@@ -358,21 +448,35 @@ export function RelayPhone({
         </header>
         {error && <div role="alert">{error}</div>}
         <div className="rl-body">
-          <div className="rl-meter">
-            <div>
-              <strong>
-                <BoltIcon />
-                {team.energy} E
-              </strong>
-              <span>
-                {team.energy >= 100
-                  ? '출발 가능 · ' + Math.floor(team.energy / 100) + '칸'
-                  : 100 - team.energy + ' E 더 모으면 한 칸'}
-              </span>
+          {(b.paused || r.stage === 'finish') && (
+            <button onClick={() => setGuide(true)}>모션 규칙 다시 보기</button>
+          )}
+          {delta[t.id] && (
+            <div role="status" className="rl-burst" key={t.score}>
+              배송 성공 +{delta[t.id]}점 · 총 {t.score}점
             </div>
-            <progress max={100} value={Math.min(team.energy, 100)} />
-          </div>
-          {team.pending && (
+          )}
+          {r.stage !== 'finish' && (
+            <div className={'rl-meter ' + (energy >= 100 ? 'rl-ready' : '')}>
+              <div>
+                <strong>
+                  <BoltIcon />
+                  {energy} E
+                </strong>
+                <span>
+                  {!playing
+                    ? assist
+                      ? '다음 출발 +' + assist + ' E · 합계 ' + (energy + assist) + ' E'
+                      : '다음 출발에 그대로 이월'
+                    : energy >= 100
+                      ? '출발 가능 · ' + Math.floor(energy / 100) + '칸'
+                      : 100 - energy + ' E 더 모으면 한 칸'}
+                </span>
+              </div>
+              <progress max={100} value={Math.min(energy, 100)} />
+            </div>
+          )}
+          {team.pending && r.stage !== 'finish' && (
             <div role="status" className="rl-warn">
               빨간길 통과 · 다음 배송 한 번만 −1점
             </div>
@@ -382,7 +486,6 @@ export function RelayPhone({
               <div className="rl-info">
                 <Notice b={b} />
               </div>
-              <Scores b={b} mine={me.id} />
               {r.stage !== 'finish' && (
                 <section className="rl-sheet rl-plan">
                   <h2>다음은 {power ? '운전' : '동력'} 담당</h2>
@@ -412,22 +515,21 @@ export function RelayPhone({
                   )}
                 </section>
               )}
+              <Scores b={b} mine={me.id} />
             </>
           ) : (
             <>
               {q && (
                 <section className="rl-sheet rl-quiz" key={q.serial}>
                   <div className="rl-sub">
-                    <FlameIcon /> {q.category || '퀴즈'} · 정답 +{50 / team.miners.length} E
+                    <FlameIcon /> {q.category || '퀴즈'} · 정답 +{bonus} E
                     <span className="rl-fill" />
                     {q.charging ? '충전 ' + q.charging + '초' : '답해야 다시 충전'}
                   </div>
                   <h2>{q.question}</h2>
                   {q.feedback !== undefined ? (
                     <div className={'rl-feedback ' + (q.feedback ? '' : 'wrong')} role="status">
-                      {q.feedback
-                        ? '정답! +' + 50 / team.miners.length + ' E'
-                        : '정답은 ' + q.correctAnswer + '예요.'}
+                      {q.feedback ? '정답! +' + bonus + ' E' : '정답은 ' + q.correctAnswer + '예요.'}
                     </div>
                   ) : q.type === 'short' ? (
                     <form
@@ -522,11 +624,13 @@ export function RelayPhone({
                       }
                     />
                   </div>
-                  <strong className="rl-turn">
+                  <strong className="rl-turn" key={team.steps}>
                     {me.myTurn
                       ? queued
                         ? b.map.stations[getOtherStation(queued, at.id)].code + ' 방향 예약됨'
-                        : '내 차례예요. 한 칸을 고르세요'
+                        : energy < 100
+                          ? '내 차례 · 미리 한 칸을 예약하세요'
+                          : '내 차례 · 한 칸을 고르세요'
                       : team.driver + ' 차례예요. 다음 길을 찾아보세요.'}
                   </strong>
                   <div className="rl-dirs">
@@ -553,6 +657,10 @@ export function RelayPhone({
                 </>
               )}
               <section className="rl-ticket">
+                <b>
+                  {view.me.playerName} · 우리 모둠 {t.score}점 ·{' '}
+                  {r.teams[0]?.energy == null ? '에너지 비공개' : '에너지 공개 중'}
+                </b>
                 {t.deliveriesCompleted > 0 && (
                   <b className="rl-done">
                     배송 {t.deliveriesCompleted}건 완료 · 다음은{' '}
@@ -560,7 +668,7 @@ export function RelayPhone({
                   </b>
                 )}
                 <strong>
-                  <DriverCapIcon /> {at.code} · {t.score}점　운전 {team.driver}
+                  <DriverCapIcon /> {at.code} · 운전 {team.driver}
                 </strong>
                 <div>
                   동력　{team.miners.join(' · ')}

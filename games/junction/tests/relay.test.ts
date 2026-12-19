@@ -295,3 +295,67 @@ describe('릴레이 배송', () => {
     expect(room.engine.relay!.stage).toBe('drive');
   });
 });
+
+describe('추격 지원과 공개 범위', () => {
+  it('shares only my exact energy and hides the readiness flag until the teacher allows sharing', () => {
+    const e = game(),
+      r = e.relay!,
+      a = r.teams[0],
+      b = r.teams[1];
+    a.energy = 148.5;
+    b.energy = 317;
+    const v = e.projectStudentPrivate(a.drivers[0])!;
+    expect(v.relay!.energy).toBe(148.5);
+    expect(v.publicBoard.relay!.teams.every((x) => x.energy === null)).toBe(true);
+    expect(v.publicBoard.trains.every((x) => !x.isReady)).toBe(true);
+    expect(e.projectStudentPrivate(b.miners[0])!.relay!.energy).toBe(317);
+    const scope = (visibility: string, role = 'teacher') =>
+      relayAction(e, role, a.drivers[0], 'teacher:energyVisibility', { visibility, round: e.round });
+    expect(scope('live', 'student').ok).toBe(false);
+    expect(scope('invalid').ok).toBe(false);
+    expect(scope('meeting').ok).toBe(true);
+    expect(e.projectPublicBoard().relay!.teams[1].energy).toBeNull();
+    advance(e);
+    expect(e.projectPublicBoard().relay!.teams[1].energy).toBe(317);
+    advance(e);
+    expect(e.projectPublicBoard().relay!.teams[1].energy).toBeNull();
+    expect(scope('live').ok).toBe(true);
+    expect(e.projectPublicBoard().trains[1].isReady).toBe(true);
+    expect(scope('private').ok).toBe(true);
+    expect(e.projectPublicBoard().trains[1].isReady).toBe(false);
+  });
+  it('splits charging and bonuses, then adds at most one move once at departure without changing scores', () => {
+    const e = new JunctionEngine('123456', 'teacher');
+    for (let i = 0; i < 30; i++) e.joinParticipant('학생' + i);
+    relayAction(e, 'teacher', undefined, 'teacher:startRelay', {
+      size: '10x10',
+      balanced: true,
+      signals: true,
+      mixed: true,
+    });
+    const r = e.relay!,
+      [a, b, c] = r.teams;
+    tick(e, 2);
+    expect(a.energy).toBe(26);
+    const pid = a.miners[0],
+      q = r.tickets[pid];
+    expect(send(e, pid, 'Answer', { serial: q.serial, answer: r.questions[q.index].answer }).ok).toBe(
+      true,
+    );
+    expect(a.energy).toBe(38.5);
+    a.score = 10;
+    b.score = 8;
+    c.score = 1;
+    advance(e);
+    expect(b.energy).toBe(26);
+    advance(e);
+    expect([a.energy, b.energy, c.energy]).toEqual([38.5, 66, 126]);
+    expect([a.score, b.score, c.score]).toEqual([10, 8, 1]);
+    advance(e);
+    advance(e);
+    advance(e);
+    expect(b.energy).toBe(66);
+    advance(e);
+    expect(b.energy).toBe(106);
+  });
+});

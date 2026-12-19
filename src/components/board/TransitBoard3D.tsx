@@ -2344,6 +2344,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
   // Live moves should not rebuild the rails, scenery, or locomotive meshes.
   useEffect(() => {
     if (!fleetKey) return;
+    const moves: Array<(progress: number) => void> = [];
     for (const t of trains) {
       const model = relayFleet.current.get(t.id);
       if (!model) continue;
@@ -2355,10 +2356,34 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
       to.z += Math.sin(angle) * spread;
       if (to.distanceTo(model.position) > 0.8)
         model.rotation.y = Math.atan2(to.x - model.position.x, to.z - model.position.z);
-      model.position.copy(to);
+      const from = model.position.clone();
+      if (from.distanceTo(to) < 0.001) continue;
+      const anchor = new THREE.Vector3();
+      moves.push(progress => {
+        model.position.lerpVectors(from, to, progress);
+        anchor.set(model.position.x, 1.08, model.position.z);
+        liveTrainPosRef.current.set('tr_' + t.id, anchor);
+      });
     }
-    if (rendererRef.current) rendererRef.current.shadowMap.needsUpdate = true;
-    requestRenderRef.current();
+    if (!moves.length) return;
+    const started = performance.now();
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let frame = 0;
+    const draw = (time: number) => {
+      const p = reduce ? 1 : Math.min(1, Math.max(0, (time - started) / 480));
+      for (const move of moves) move(p * p * (3 - 2 * p));
+      if (p < 1) frame = requestAnimationFrame(draw);
+      else {
+        liveTrainPosRef.current.clear();
+        if (rendererRef.current) rendererRef.current.shadowMap.needsUpdate = true;
+      }
+      requestRenderRef.current();
+    };
+    draw(started);
+    return () => {
+      cancelAnimationFrame(frame);
+      liveTrainPosRef.current.clear();
+    };
   }, [fleetKey, dynamicSceneKey]);
 
   const accessibleSummary = useMemo(() => {

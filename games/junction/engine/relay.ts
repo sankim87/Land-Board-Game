@@ -9,6 +9,9 @@ import { bestPath, targets, relayMap, signalOptions, type Journey } from '../sha
 import { crossSignal, type Crossings } from '../shared/signalRace.js';
 import {
   teamCount,
+  departureEnergy,
+  relayRates,
+  type EnergyVisibility,
   type QuizOrder,
   type RelayStage,
   type RelayPublic,
@@ -43,6 +46,8 @@ interface Team extends Journey {
 }
 export interface RelayState {
   stage: RelayStage;
+  balanced: boolean;
+  visibility: EnergyVisibility;
   clock: number;
   last: number;
   serial: number;
@@ -99,6 +104,18 @@ function draw(r: RelayState, pid: string, round: number) {
     choices: r.shuffleChoices !== false && q.type === 'choice' ? shuffled(q.choices) : q.choices,
   };
 }
+function rules(r: RelayState) {
+  return r.balanced ? relayRates.balanced : relayRates.standard;
+}
+function visible(r: RelayState) {
+  return (
+    r.visibility === 'live' ||
+    (r.visibility === 'meeting' && ['plan', 'vote', 'reveal'].includes(r.stage))
+  );
+}
+function validScope(v: unknown): v is EnergyVisibility {
+  return v === 'live' || v === 'meeting' || v === 'private';
+}
 function start(e: JunctionEngine, m: Record<string, unknown>) {
   if (e.phase !== 'LOBBY' || e.relay) return fail('대기실에서 시작해 주세요.');
   const members = [...e.participants.values()].filter((p) => !p.kicked && !p.isSpectator);
@@ -148,6 +165,8 @@ function start(e: JunctionEngine, m: Record<string, unknown>) {
   e.tutorialSync.active = false;
   e.relay = {
     stage: 'drive',
+    balanced: m.balanced === true,
+    visibility: validScope(m.visibility) ? m.visibility : 'private',
     clock: 0,
     last: Date.now(),
     serial: 0,
@@ -183,6 +202,7 @@ function setStage(e: JunctionEngine, stage: RelayStage, duration: number) {
     if (e.round !== 3) r.red = [];
     for (const t of r.teams) {
       if (e.round > 1) {
+        t.energy += departureEnergy(Math.max(...r.teams.map((x) => x.score)) - t.score, rules(r).assist);
         [t.miners, t.drivers] = [shuffled(t.drivers), shuffled(t.miners)];
       }
       t.turn = 0;
@@ -235,7 +255,7 @@ function advance(e: JunctionEngine) {
 }
 function submit(r: RelayState, t: Team, pid: string, correct: boolean) {
   const q = r.tickets[pid];
-  if (correct) t.energy += 50 / t.miners.length;
+  if (correct) t.energy += rules(r).bonus / t.miners.length;
   q.feedback = correct;
   q.next = Math.max(r.clock + 1, q.issued + (correct ? 5 : 8));
 }
@@ -314,7 +334,7 @@ function tick(e: JunctionEngine) {
     for (const t of r.teams) {
       for (const pid of t.miners) {
         const q = r.tickets[pid];
-        if (r.clock - q.issued <= 16) t.energy += 11 / t.miners.length;
+        if (r.clock - q.issued <= 16) t.energy += rules(r).rate / t.miners.length;
         if (q.next !== undefined && q.next <= r.clock) draw(r, pid, e.round);
         else if (e.participants.get(pid)?.isBot && q.feedback === undefined && r.clock - q.issued >= 6)
           submit(r, t, pid, Math.random() < 0.7);
@@ -352,6 +372,10 @@ export function relayAction(
       return ok;
     }
     if (r.stage === 'finish') return fail('경기가 끝났어요.');
+    if (action === 'teacher:energyVisibility' && validScope(m.visibility)) {
+      r.visibility = m.visibility;
+      return ok;
+    }
     if (action === 'teacher:togglePause') {
       e.paused = !e.paused;
       r.last = Date.now();
@@ -406,6 +430,8 @@ export function relayPublic(e: JunctionEngine): RelayPublic {
   const name = (pid: string) => e.participants.get(pid)?.name ?? '–';
   return {
     stage: r.stage,
+    visibility: r.visibility ?? 'private',
+    balanced: !!r.balanced,
     inner: r.inner,
     outer: r.outer,
     signals: r.signals,
@@ -418,7 +444,7 @@ export function relayPublic(e: JunctionEngine): RelayPublic {
     votes: r.votes,
     teams: r.teams.map((t) => ({
       id: t.id,
-      energy: Math.floor(t.energy),
+      energy: visible(r) ? Math.floor(t.energy) : null,
       goals: targets(t, r),
       earned: t.earned,
       pending: !!t.pending,
@@ -448,7 +474,7 @@ export function relayTrains(e: JunctionEngine): PublicTrainSummary[] {
       passContributionsCount: 0,
       priorityRank: i + 1,
       hasPriorityBoost: false,
-      isReady: t.energy >= 100,
+      isReady: visible(e.relay!) && t.energy >= 100,
       connectedCount: members.filter((p) => connected(e, p)).length,
     };
   });
@@ -463,6 +489,7 @@ export function relayPrivate(e: JunctionEngine, pid: string): RelayPrivate | und
     turn = driver(e, t) === pid;
   return {
     id: t.id,
+    energy: t.energy,
     role: t.miners.includes(pid) ? 'power' : 'driver',
     myTurn: turn,
     representative: representative(e, t) === pid,

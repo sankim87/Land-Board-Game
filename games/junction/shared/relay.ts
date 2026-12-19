@@ -4,6 +4,8 @@ export type RelayStage = 'drive' | 'plan' | 'vote' | 'reveal' | 'finish';
 export interface RelayPublic {
   stage: RelayStage;
   signals: boolean;
+  balanced: boolean;
+  visibility: EnergyVisibility;
   inner: string[];
   outer: string[];
   claimed: string[];
@@ -15,7 +17,7 @@ export interface RelayPublic {
   votes: number[];
   teams: {
     id: string;
-    energy: number;
+    energy: number | null;
     goals: string[];
     earned: number;
     pending: boolean;
@@ -29,6 +31,7 @@ export interface RelayPublic {
 export interface RelayPrivate {
   id: string;
   role: 'driver' | 'power';
+  energy: number;
   myTurn: boolean;
   representative: boolean;
   queued: string | null;
@@ -43,4 +46,13 @@ export interface RelayPrivate {
 }
 export function teamCount(n: number) {
   return Math.min(8, Math.max(1, Math.floor(n / 2)));
+}
+
+export type EnergyVisibility = 'private' | 'meeting' | 'live';
+export const relayRates = {
+  standard: { rate: 11, bonus: 50, assist: 0 },
+  balanced: { rate: 13, bonus: 25, assist: 20 },
+} as const;
+export function departureEnergy(gap: number, assist: number) {
+  return Math.min(100, Math.max(0, gap) * assist);
 }

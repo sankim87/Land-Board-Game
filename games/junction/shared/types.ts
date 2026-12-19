@@ -400,6 +400,7 @@ export interface TutorialSyncState {
 }
 
 export interface PublicBoardView {
+  relayLobby?: boolean;
   relay?: import('./relay.js').RelayPublic;
   viewKind: 'public';
   roomCode: string;

@@ -28,7 +28,8 @@ import {
   TrainIcon,
   UsersIcon,
 } from '../icons/GameIcons.js';
-import { TUTORIAL_STEP_BEATS, TUTORIAL_STEP_COUNT } from '../tutorial/GuidedTutorial.js';
+import { RELAY_SCENE_BEATS } from '@junction/shared/briefing.js';
+import { TUTORIAL_STEP_BEATS as CLASSIC_BEATS } from '../tutorial/GuidedTutorial.js';
 import { CsvUploadModal } from './CsvUploadModal.js';
 import { AudioControls } from '../../audio/AudioControls.js';
 import { useJunctionAudio } from '../../audio/useJunctionAudio.js';
@@ -38,7 +39,7 @@ interface TeacherConsoleProps {
   roomCode: string;
   hostToken: string;
   onOpenDisplayWindow: (roomCode: string) => void;
-  onOpenTutorial: () => void;
+  onOpenTutorial: (relay?: boolean) => void;
   onExit: () => void;
 }
 
@@ -77,7 +78,10 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
   const stagePhase = view?.publicBoard.phase;
   useAnnounceHostStage(!stagePhase ? null : stagePhase === 'LOBBY' ? 'lobby' : stagePhase === 'DEBRIEF' ? 'result' : 'playing');
   const [classic3D, setClassic3D] = useState(false);
-  const [live, setLive] = useState(true);
+  const live = view?.publicBoard.phase === 'LOBBY' && view.publicBoard.relayLobby !== false;
+  const setLive = (live: boolean) => send('teacher:setRelayLobby', { live });
+  const TUTORIAL_STEP_BEATS = live ? RELAY_SCENE_BEATS : CLASSIC_BEATS;
+  const TUTORIAL_STEP_COUNT = TUTORIAL_STEP_BEATS.length;
   const [csvOpen, setCsvOpen] = useState(false);
   const { joinUrl: studentUrl, dataUrl: qrDataUrl } = useRoomJoinQr(roomCode, 220);
   const [adjustReason, setAdjustReason] = useState('');
@@ -245,18 +249,18 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
           <button className="btn btn-sm btn-agree" onClick={() => onOpenDisplayWindow(roomCode)}>
             <MonitorIcon size={16} /> 3D 전광판 열기
           </button>
-          {(!live || pub.phase !== 'LOBBY' || tutSync.active) && <button
+          <button
             type="button"
             className={`btn btn-sm ${tutSync.active ? 'btn-amber' : 'btn-outline'}`}
             onClick={tutSync.active ? stopDisplayBriefing : startDisplayBriefing}
             title="전광판에 학생과 함께 보는 모션 규칙 브리핑을 켜거나 스킵합니다"
           >
             <MonitorIcon size={15} /> {tutSync.active ? '브리핑 닫기' : '전광판 브리핑'}
-          </button>}
+          </button>
           <button className="btn btn-sm btn-outline" onClick={() => window.open(studentUrl, '_blank')}>
             학생 폰
           </button>
-          <button className="btn btn-sm btn-ghost" onClick={onOpenTutorial}>
+          <button className="btn btn-sm btn-ghost" onClick={() => onOpenTutorial(live)}>
             <BookIcon size={15} /> 규칙·Q&amp;A
           </button>
           <AudioControls buttonStyle={{ padding: '6px 10px', minHeight: 38 }} />

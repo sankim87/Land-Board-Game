@@ -8,11 +8,13 @@
 import React, { useState } from 'react';
 import { soundEngine } from '../../../platform/audio/soundEngine.js';
 import { RulesTheater } from '../rules-theater/RulesTheater.js';
+import {relayScenes,RelayFaq} from './relayRuleScenes.js';
 import { buildJunctionScenes } from './junctionRuleScenes.js';
 import { BRIEFING_SCENE_BEATS, BRIEFING_SCENE_COUNT } from '../../../games/junction/shared/briefing.js';
 import '../junction/junction-polish.css';
 
 export interface GuidedTutorialProps {
+  relay?: boolean;
   open: boolean;
   context?: 'portal' | 'teacher' | 'student' | 'display';
   /** Full-screen Classroom Display joint briefing mode */
@@ -259,6 +261,7 @@ const FaqPanel: React.FC = () => {
 
 export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({
   open,
+  relay = false,
   projectorMode = false,
   syncedStepIdx,
   syncedBeatIdx,
@@ -271,10 +274,11 @@ export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({
     onClose={onClose}
     theme="junction"
     brandIcon="./assets/png/locomotive-icon.png"
-    brandName="분기점"
-    scenes={JUNCTION_SCENES}
-    faq={<FaqPanel />}
-    faqCount={FAQ_ITEMS.length}
+    key={relay?"relay":"classic"}
+    brandName={relay?"릴레이 배송":"분기점"}
+    scenes={relay?relayScenes:JUNCTION_SCENES}
+    faq={relay?<RelayFaq/>:<FaqPanel />}
+    faqCount={relay?undefined:FAQ_ITEMS.length}
     initialTab={projectorMode ? 'guide' : initialTab}
     syncedScene={syncedStepIdx}
     syncedBeat={syncedBeatIdx}
