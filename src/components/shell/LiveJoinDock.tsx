@@ -120,7 +120,18 @@ export interface LiveJoinDockProps {
 
 export const LiveJoinDock: React.FC<LiveJoinDockProps> = ({ roomCode, qrSrc, joinHint, people, rejoinNote, quiet }) => {
   const [open, setOpen] = useState(false);
+  const full = useRef<HTMLDialogElement>(null);
   const [big, setBig] = useState(false);
+  useEffect(() => {
+    if (!big) return;
+    const el = full.current;
+    const trigger = document.activeElement as HTMLElement | null;
+    el?.showModal();
+    return () => {
+      el?.close();
+      trigger?.focus();
+    };
+  }, [big]);
   const [dismissed, setDismissed] = useState<Record<string, string>>({});
   const { alerts, returned } = useDropWatch(people, !quiet);
   const offline = people.filter((p) => !p.connected);
@@ -236,7 +247,7 @@ export const LiveJoinDock: React.FC<LiveJoinDockProps> = ({ roomCode, qrSrc, joi
       </div>
 
       {big && (
-        <div className="lbg-qr-full" role="dialog" aria-modal="true" aria-label="입장 QR 크게 보기" onClick={() => setBig(false)}>
+        <dialog ref={full} onCancel={()=>setBig(false)} className="lbg-qr-full" style={{width:"100vw",height:"100dvh",maxWidth:"none",maxHeight:"none",border:0}} aria-modal="true" aria-label="입장 QR 크게 보기" onClick={() => setBig(false)}>
           <div className="lbg-qr-full-card" onClick={(e) => e.stopPropagation()}>
             <div className="lbg-qr-full-img">{qrSrc ? <img src={qrSrc} alt="학생 입장 QR 코드" /> : null}</div>
             <div className="lbg-qr-full-side">
@@ -255,7 +266,7 @@ export const LiveJoinDock: React.FC<LiveJoinDockProps> = ({ roomCode, qrSrc, joi
               </button>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
     </>
   );

@@ -842,3 +842,18 @@
   stroke: #f59e0b;
   stroke-width: 6px;
 }
+.jx-stop-cause {
+  border: 1px solid #eab5a6;
+  border-radius: 12px;
+  padding: 10px 14px;
+  min-height: 44px;
+  background: #fff1ea;
+  color: #902a18;
+  font-weight: 800;
+  text-align: left;
+}
+.jx-stop-cause[aria-pressed="true"] {
+  background: #143749;
+  color: white;
+  border-color: transparent;
+}

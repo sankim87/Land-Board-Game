@@ -1,3 +1,4 @@
+import { useHops } from './useHops';
 import { STAR_POINTS } from '@junction/shared/relayRoutes';
 import { routeChoices } from './routeChoices.js';
 import React, { useState, useEffect, useRef } from 'react';
@@ -128,20 +129,13 @@ export function RelayLaunch({ send, count, pack }: { send: Send; count: number; 
 function Clock({ b }: { b: Board }) {
   const sec = Math.max(0, Math.floor(b.timerRemainingSec));
   return (
-    <strong
-      className={
-        'rl-clock' +
-        (!b.paused && sec > 0 && sec <= 10 ? ' rl-last' : '')
-      }
-    >
+    <strong className={'rl-clock' + (!b.paused && sec > 0 && sec <= 10 ? ' rl-last' : '')}>
       <ClockIcon />
       {b.paused
         ? '일시 정지'
         : b.relay!.stage === 'finish'
           ? '완료'
-          : Math.floor(sec / 60) +
-            ':' +
-            String(sec % 60).padStart(2, '0')}
+          : Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0')}
     </strong>
   );
 }
@@ -429,7 +423,8 @@ export function RelayPhone({
     const timer = window.setTimeout(() => setPendingDestSteps(null), 2500);
     return () => window.clearTimeout(timer);
   }, [pendingDestSteps]);
-  const delta = useScoreDeltas(t ? [{ trainId: t.id, score: t.score }] : []);
+
+  const hop = useHops(b).find((h) => h.id === me?.id);
   const prev = useRef({ steps: team?.steps, score: t?.score });
   useEffect(() => {
     if (prev.current.score !== undefined && t && t.score > prev.current.score)
@@ -540,11 +535,7 @@ export function RelayPhone({
           {(b.paused || r.stage === 'finish') && (
             <button onClick={() => setGuide(true)}>모션 규칙 다시 보기</button>
           )}
-          {delta[t.id] && (
-            <div role="status" className="rl-burst" key={t.score}>
-              배송 +{delta[t.id]}점 · 다음은 {zone}역
-            </div>
-          )}
+
           {r.stage !== 'finish' && (
             <div className={'rl-meter ' + (energy >= 100 ? 'rl-ready' : '')}>
               <div>
@@ -553,13 +544,28 @@ export function RelayPhone({
                   {energy} E
                 </strong>
                 <span>
-                  {!playing
-                    ? assist
-                      ? '추격 +' + assist + ' E · 합계 ' + (energy + assist) + ' E'
-                      : '다음 운행에 그대로 이월'
-                    : energy >= 100
-                      ? '출발 가능 · ' + Math.floor(energy / 100) + '칸'
-                      : 100 - energy + ' E 더 모으면 한 칸'}
+                  {hop ? (
+                    <b className="rl-hop" role="status" key={hop.steps}>
+                      {hop.number}호 · {b.map.stations[hop.from].code} → {at.code}
+                      {hop.gain > 0 && ' · 배송 +' + hop.gain + '점'}
+                    </b>
+                  ) : !playing ? (
+                    assist ? (
+                      '추격 +' + assist + ' E · 합계 ' + (energy + assist) + ' E'
+                    ) : (
+                      '다음 운행에 그대로 이월'
+                    )
+                  ) : energy >= 100 ? (
+                    me.queued ? (
+                      '예약 완료 · 출발 준비'
+                    ) : energy < 200 ? (
+                      '한 칸 준비 · 방향 선택'
+                    ) : (
+                      Math.floor(energy / 100) + '칸 준비'
+                    )
+                  ) : (
+                    100 - energy + ' E 더 모으면 한 칸'
+                  )}
                 </span>
               </div>
               <progress max={100} value={Math.min(energy, 100)} />
@@ -586,9 +592,7 @@ export function RelayPhone({
                   {r.stage === 'plan' && assist > 0 && (
                     <p>선두와 1점 차마다 20 E씩, 최대 한 칸을 다음 출발 때 받아요.</p>
                   )}
-                  {r.stage === 'plan' && r.options[0]?.length > 0 && (
-                    <b>곧 투표할 빨간불 후보</b>
-                  )}
+                  {r.stage === 'plan' && r.options[0]?.length > 0 && <b>곧 투표할 빨간불 후보</b>}
                   {r.stage === 'vote' && (
                     <b>
                       {me.representative

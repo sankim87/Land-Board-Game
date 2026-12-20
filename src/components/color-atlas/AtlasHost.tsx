@@ -118,6 +118,28 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
   // 언더독 상자 배너는 CRATE_BANNER_MS 동안만 보이고 사라진다 (단계가 끝날 때까지 남던 버그)
   const [crateShownFor, setCrateShownFor] = useState<number | null>(null);
   const camRef = React.useRef<HTMLDivElement | null>(null);
+  const story = pub?.phase === 'REVEAL' ? pub.lastReveal : null;
+  const anchor = story?.spotlight?.anchor ?? story?.capturedKeys[0];
+  const flipped = story?.spotlight?.flipped ?? [];
+  const [beat, setBeat] = useState(2);
+  const priorPhase = React.useRef(pub?.phase);
+  React.useLayoutEffect(() => {
+    const from = priorPhase.current;
+    priorPhase.current = pub?.phase;
+    if (
+      !story ||
+      !anchor ||
+      !from ||
+      from === 'REVEAL' ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      setBeat(2);
+      return;
+    }
+    setBeat(0);
+    const timers = [setTimeout(() => setBeat(1), 850), setTimeout(() => setBeat(2), 1750)];
+    return () => timers.forEach(clearTimeout);
+  }, [pub?.phase, story?.round, anchor]);
   useCameraShot(camRef, `${pub?.round ?? 0}-${pub?.phase ?? ''}`);
   const crateRound = pub?.lastCrate && pub.lastCrate.round === pub.round && pub.phase === 'CHARGE' ? pub.lastCrate.round : null;
   useEffect(() => {
@@ -459,15 +481,15 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
       <StageFlair
         sec={pub.phase === 'REVEAL' ? null : remainingSec(pub)}
         paused={pub.paused}
-        burstKey={reveal ? `reveal-${reveal.round}` : null}
+        burstKey={null}
         burstColors={pub.teams.map((t) => t.main)}
         sweepKey={pub.round}
         sweepLabel={`${pub.round}라운드${pub.feverRound ? ' · 피버' : ''}`}
       />
 
-      <main className="atlas-play-grid is-board-first">
+      <main className="atlas-play-grid is-board-first has-side-dock">
         <section className="atlas-board-panel">
-          <PhaseStinger phase={pub.phase} round={pub.round} fever={pub.feverRound} />
+          {!reveal && <PhaseStinger phase={pub.phase} round={pub.round} fever={pub.feverRound} />}
           <aside key={`banner-${pub.round}-${pub.phase}`} className="atlas-phase-banner" aria-label="라운드 현황">
             <div className="atlas-phase-title">
               {renderPhaseIcon(pub.phase)}
@@ -492,9 +514,11 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
                 ))}
               </ul>
             )}
-            {reveal && reveal.lines.length > 0 && (
-              <RevealCallout key={reveal.round} lines={reveal.lines.slice(0, 4)} />
-            )}
+            {reveal && <div className="atlas-story" role="status">
+              {anchor ? <><b>{pub.tiles.find(t=>t.key===anchor)?.label} 점령</b>
+              {beat>=1 && flipped.length>0 && <span>→ {flipped.map(k=>pub.tiles.find(t=>t.key===k)?.label).slice(0,4).join(' · ')}{flipped.length>4?' 외':''}</span>}
+              {beat===2 && <strong>{flipped.length?'포위 '+flipped.length+'칸':'점령 1칸'}</strong>}</> : <b>{reveal.flippedKeys.length?'포위 '+reveal.flippedKeys.length+'칸':'이번에는 소유권 변화가 없어요'}</b>}
+            </div>}
           </aside>
           {crateNow && (
             <div className="atlas-crate-banner" role="status" key={`crate-${crateNow.round}`}>
@@ -510,9 +534,9 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               tiles={pub.tiles}
               lakeKeys={pub.lakes}
               teams={teamsForBoard}
-              capturedKeys={reveal?.capturedKeys}
-              flippedKeys={reveal?.flippedKeys}
-              anchorKeys={pub.lastReveal?.anchorKeys}
+              capturedKeys={anchor?[anchor]:[]}
+              flippedKeys={beat>=1?(anchor?flipped:reveal?.flippedKeys):[]}
+              anchorKeys={anchor&&flipped.length?[anchor]:[]}
               pings={pings}
             />
           </div>
@@ -520,12 +544,12 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
 
         {/* 점수판·판정 기록: 평소엔 닫힌 오른쪽 패널. 리빌 한 줄 자막이 끝나면 잠깐 떴다가 들어간다. */}
         <SidePanel
-          title="점수판 · 판정 기록"
+          dock title="점수판 · 판정 기록"
           tabLabel="점수판"
           tabIcon={<TrophyIcon size={18} color="#F2C96B" />}
           storageKey="atlas.host.side"
           peekKey={reveal ? `reveal-${reveal.round}` : null}
-          peekDelayMs={reveal ? 3400 + 2400 * Math.max(0, Math.min(4, reveal.lines.length) - 1) : 0}
+          peekDelayMs={3400}
           peekMs={9000}
           width={400}
           className="atlas-side-panel"
@@ -625,7 +649,7 @@ const STINGER_MS = 2200;
 function useCameraShot(ref: React.RefObject<HTMLDivElement | null>, shotKey: string) {
   useEffect(() => {
     const el = ref.current;
-    if (!el || typeof el.animate !== 'function') return;
+    if (shotKey.endsWith('-REVEAL') || !el || typeof el.animate !== 'function') return;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     const a = el.animate(
       [
@@ -662,20 +686,3 @@ const PhaseStinger: React.FC<{ phase: AtlasPhase; round: number; fever: boolean 
     </div>
   );
 };
-
-/** 섬 중앙을 가리지 않고 현황판 아래에 판정 한 줄씩 표시한다. */
-function RevealCallout({ lines }: { lines: string[] }) {
-  const [idx, setIdx] = useState(0);
-  useEffect(() => {
-    if (idx >= lines.length) return;
-    const t = window.setTimeout(() => setIdx((i) => i + 1), idx === 0 ? 3000 : 2400);
-    return () => window.clearTimeout(t);
-  }, [idx, lines.length]);
-  if (idx >= lines.length) return null;
-  return (
-    <div className="atlas-reveal-callout" aria-hidden>
-      <span className="atlas-reveal-count">판정 {idx + 1} / {lines.length}</span>
-      <p key={idx}>{lines[idx]}</p>
-    </div>
-  );
-}

@@ -29,6 +29,7 @@ export interface BoardMarker {
 export interface AtlasBoardProps {
   tiles: PublicTile[];
   teams: BoardTeam[];
+  focusKey?: string | null;
   selectedKey?: string | null;
   highlightKeys?: string[];
   trapKeys?: string[];
@@ -183,7 +184,7 @@ const clampZoom = (z: number) => Math.min(4, Math.max(0.5, z));
 export const AtlasBoard: React.FC<AtlasBoardProps> = ({
   tiles,
   teams,
-  selectedKey,
+  focusKey,selectedKey,
   highlightKeys = [],
   trapKeys = [],
   markers = [],
@@ -230,6 +231,12 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
     return { minX: -ext, minY: -ext, w: ext * 2, h: ext * 2 };
   }, [tiles]);
 
+  const focus = tiles.find((t) => t.key === focusKey);
+  useEffect(() => {
+    if (!focus) return;
+    const { x, y } = toXY(focus.q, focus.r);
+    setCam({ panX: -2 * x, panY: -2 * y, rot: 0, zoom: 2 });
+  }, [focus?.key]);
   // 화면 좌표(px) → SVG 단위 비율
   const unitsPerPx = useCallback(() => {
     const el = svgRef.current;

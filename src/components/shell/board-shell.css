@@ -265,3 +265,26 @@
     display: none;
   }
 }
+@media (min-width: 1100px) {
+  body:has(.lbg-livejoin-panel) .lbg-livejoin-panel {
+    max-width: 300px;
+    grid-template-columns: 1fr;
+    max-height: calc(100dvh - 136px);
+    overflow: auto;
+    gap: 8px;
+  }
+  body:has(.lbg-livejoin-panel)
+    :is(
+      .atlas-play-grid.is-board-first,
+      .display-editorial-body.is-board-first,
+      .jx-live-grid.is-board-first,
+      .rl-host
+    ) {
+    padding-left: 332px;
+    box-sizing: border-box;
+  }
+  body:has(.lbg-livejoin-panel) .lbg-livejoin-qr img {
+    width: 142px;
+    height: 142px;
+  }
+}

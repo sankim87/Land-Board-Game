@@ -1,3 +1,4 @@
+import { useHops } from '../relay/useHops';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BoardToolDrawer } from '../shell/BoardToolDrawer.js';
 import * as THREE from 'three';
@@ -2364,6 +2365,34 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
     requestRenderRef.current();
   }, [dynamicSceneKey, staticLayoutKey, compact, animateResolve, resolveReplayNonce]);
 
+  const hops = useHops(board);
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene || !hops.length) return;
+    const trails = hops.map((h) => {
+      const geo = new THREE.BufferGeometry().setFromPoints([
+        stationWorld(h.from, 0.24),
+        stationWorld(h.at, 0.24),
+      ]);
+      const line = new THREE.Line(
+        geo,
+        new THREE.LineDashedMaterial({ color: h.color, dashSize: 0.12, gapSize: 0.07, depthTest: false }),
+      );
+      line.computeLineDistances();
+      line.renderOrder = 10;
+      scene.add(line);
+      return line;
+    });
+    requestRenderRef.current();
+    return () => {
+      for (const line of trails) {
+        scene.remove(line);
+        line.geometry.dispose();
+        line.material.dispose();
+      }
+      requestRenderRef.current();
+    };
+  }, [hops, staticLayoutKey]);
   // Live moves should not rebuild the rails, scenery, or locomotive meshes.
   useEffect(() => {
     if (!fleetKey) {

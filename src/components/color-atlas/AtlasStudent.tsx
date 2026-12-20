@@ -13,6 +13,7 @@ import type {
   DeployAction,
 } from '../../../games/color-atlas/engine/atlasGame.js';
 import { joinAtlasRoom, type AtlasStudentClient } from '../../../platform/transport/atlas/atlasTransport.js';
+import { Brush } from './Brush';
 import { AtlasBoard, type BoardMarker, type BoardPing } from './AtlasBoard.js';
 import { COOP_BONUS, INK_TRAP_COST, SHIELD_COST } from '../../../games/color-atlas/engine/boardResolver.js';
 import { TERRAIN_META } from '../../../games/color-atlas/shared/themeTokens.js';
@@ -282,6 +283,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const [act, setAct] = useState<DeployAction>('CAPTURE');
   const [paint, setPaint] = useState<number | null>(null);
   const [card, setCard] = useState<CardKind | null>(null);
+  const [focusTile, setFocusTile] = useState<string | null>(null);
   const [tab, setTab] = useState<StudentTab>('now');
   const [peek, setPeek] = useState(false);
   const [coords, toggleCoords] = useCoordToggle('atlas.coords.student');
@@ -387,15 +389,24 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
       window.clearInterval(loop);
     };
   }, [brushOn]);
+  const hasSnapshot = useRef(false);
   const [secretFlash, setSecretFlash] = useState<{ id: number; text: string } | null>(null);
   // 띄우기와 닫기를 따로 둔다. 예전에는 닫기 타이머가 "다음 답"이 오면 지워져서
   // 2.6초 안에 다음 문제를 풀면 "쉿!" 팝업이 영영 남았다.
   useEffect(() => {
     const r = priv?.lastResult;
+    if (!priv) return;
+    if (!hasSnapshot.current) {
+      hasSnapshot.current = true;
+      return;
+    }
     if (!r?.secret) return;
-    setSecretFlash({ id: r.at, text: r.secret === 'BRUSH' ? `황금 붓을 몰래 찾았어요 · 물감 +${r.gained}` : `방금 문제는 행운 문제였어요 · 물감 +${SECRET_LUCKY_PAINT} 더` });
+    setSecretFlash({
+      id: r.at,
+      text: r.secret === 'BRUSH' ? `황금 붓 · 물감 +${r.gained}` : `행운 문제 · 물감 +${SECRET_LUCKY_PAINT}`,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastResultAt]);
+  }, [lastResultAt,priv?.me.id]);
   useEffect(() => {
     if (!secretFlash) return undefined;
     const id = window.setTimeout(() => setSecretFlash(null), SECRET_FLASH_MS);
@@ -405,6 +416,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   // 단계가 바뀌면 초안 초기화 + "지금" 탭으로
   useEffect(() => {
     setTab('now');
+    setFocusTile(null);
     setCard(null);
     if (pub?.phase !== 'DEPLOY') {
       setSelKey(null);
@@ -524,7 +536,8 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
       highlightKeys={interactive ? legalFor : []}
       capturedKeys={reveal?.capturedKeys}
       flippedKeys={reveal?.flippedKeys}
-      selectedKey={interactive ? selKey : null}
+      focusKey={!interactive && reveal ? focusTile : null}
+      selectedKey={interactive ? selKey : reveal ? focusTile : null}
       selectColor={isTarget ? myTeam?.main : '#9F1239'}
       trapKeys={priv.teamTrapKeys}
       markers={markers}
@@ -585,6 +598,10 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
     </section>
   );
 
+  const mine =
+    reveal && priv.receipt?.round === reveal.round && priv.receipt.action
+      ? pub.tiles.find((t) => t.label === priv.receipt?.tileLabel)
+      : undefined;
   const receiptCard = priv.receipt && (
     <section className={`st-receipt ${priv.receipt.ok ? 'is-ok' : 'is-bad'}`} aria-label="이번 라운드 영수증">
       <header>
@@ -596,6 +613,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
         )}
       </header>
       <b>{priv.receipt.headline}</b>
+      {reveal && priv.receipt.round===reveal.round && (mine ? <button type="button" className="st-find" onClick={()=>{setFocusTile(mine.key);setTab('map')}}>{priv.receipt.ok?'성공':'실패'} · 내 칸 보기 {mine.label} →</button> : !priv.receipt.action && <p>이번에는 출격하지 않았어요.</p>)}
       {priv.receipt.detail && <p>{priv.receipt.detail}</p>}
       <dl>
         <div><dt>쓴 물감</dt><dd>{priv.receipt.paintSpent}</dd></div>
@@ -622,10 +640,11 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
           ) : null}
           <div>
             <b>{myTeam?.name ?? '팀 배정 대기'}</b>
-            <span>{online ? priv.me.name : '연결 끊김'}</span>
+            <span role="status" className={toast||secretFlash?'st-message':''}>{online ? toast?.msg??secretFlash?.text??priv.me.name : '연결 끊김'}</span>
           </div>
         </div>
         <div className="st-head-right">
+          {brushOn && <span className="st-brush-slot">{brushPeek && !guideOpen && <Brush spot={priv.secret.brushSpot!} onClick={()=>send({type:'secret:brush'})}><SparkIcon size={22} color="#F59E0B"/></Brush>}</span>}
           <button type="button" className="st-qa" onClick={() => setGuideOpen(true)} aria-label="규칙과 자주 묻는 질문 보기">규칙·Q&amp;A</button>
           <div className="st-paint" aria-label={`보유 물감 ${priv.me.paint}`}>
             <img onError={svgFallback} src={atlasAsset('ui-paint')} alt="" />
@@ -634,24 +653,6 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
         </div>
       </header>
       <AtlasGuide open={guideOpen} onClose={closeGuide} initialTab="faq" />
-      {priv.secret.brushSpot !== null && brushPeek && (
-        <button
-          type="button"
-          className={`st-brush is-spot-${priv.secret.brushSpot}`}
-          aria-label="반짝이는 무언가"
-          onClick={() => send({ type: 'secret:brush' })}
-        >
-          <SparkIcon size={22} color="#F59E0B" />
-        </button>
-      )}
-      {secretFlash && (
-        <div key={secretFlash.id} className="st-secret-flash" role="status">
-          <span>쉿!</span>
-          <b>{secretFlash.text}</b>
-          <small>다른 친구에게는 보이지 않아요</small>
-        </div>
-      )}
-
       {inGame && tab === 'now' && !mapPicking && <PhaseHero pub={pub} priv={priv} />}
       {inGame && (tab !== 'now' || mapPicking) && (
         <div className="st-status">
@@ -909,7 +910,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                   ))}
                 </div>
                 {reveal && (reveal.capturedKeys.length > 0 || reveal.flippedKeys.length > 0) && (
-                  <button className="st-view-changes atlas-btn" type="button" onClick={() => setTab('map')}>
+                  <button className="st-view-changes atlas-btn" type="button" onClick={() => {setFocusTile(null);setTab('map')}}>
                     <MapIcon size={20} /> 점령 {reveal.capturedKeys.length}칸 · 포위 {reveal.flippedKeys.length}칸 지도 보기
                   </button>
                 )}
@@ -1019,11 +1020,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
         </nav>
       )}
 
-      {toast && (
-        <div key={toast.id} className={`st-toast ${toast.ok ? 'is-ok' : 'is-bad'}`} role="status">
-          {toast.msg}
-        </div>
-      )}
+
     </div>
   );
 };

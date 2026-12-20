@@ -358,7 +358,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                 </div>
               </div>
 
-              <div className="rl-mode"><button aria-pressed={live} onClick={()=>setLive(true)}>릴레이 배송</button><button aria-pressed={!live} onClick={()=>setLive(false)}>기존 분기점</button></div>
+              <div className="rl-mode"><button aria-pressed={live} onClick={()=>setLive(true)}>릴레이 배송</button><button aria-pressed={!live} onClick={()=>setLive(false)}>철도 협상</button></div>
               {live ? <RelayLaunch count={view.participants.length} send={send} pack={view.csvStats.packName}/> : <>
               {/* PAIRING MODE PILLS */}
               <div className="jx-mode-strip" role="radiogroup" aria-label="열차 편성 모드">
