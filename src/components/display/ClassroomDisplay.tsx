@@ -529,7 +529,7 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
           )}
         </main>
       ) : (
-        <main className="display-editorial-body display-legible-body is-board-first">
+        <main className="display-editorial-body display-legible-body is-board-first has-side-dock">
           {/* CENTERPIECE: FULL INTERACTIVE 3D THREE.JS DIORAMA BOARD WITH REAL MOVING TRAINS */}
           <section className="display-board-frame">
             <div className="display-board-head" style={{ fontSize: 20, padding: '2px 8px 8px' }}>
@@ -559,6 +559,7 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
 
           {/* 점수판·판정: 평소엔 닫힌 오른쪽 패널. 점수가 바뀌면 잠깐 떴다가 들어간다. */}
           <SidePanel
+            dock
             title="점수판 · 판정"
             tabLabel="점수판"
             tabIcon={<TrophyIcon size={18} color="#F2C96B" />}

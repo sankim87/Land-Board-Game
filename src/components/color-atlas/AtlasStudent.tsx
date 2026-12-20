@@ -3,6 +3,7 @@
 // 이슈 #8 U-1: 교사 전환 버튼 없이 내 팀 정보와 내 할 일만 보인다.
 // 이슈 #8 U-2: 출격은 "타일 → 행동 → 물감 → 확정" 4단계를 하단 시트 한 곳에 둔다.
 // ============================================================================
+import { currentReveal, visibleReceipt } from './currentReveal.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DRONE_MS, SECRET_LUCKY_PAINT, WRONG_COOLDOWN_MS, phaseSeconds, type CardKind } from '../../../games/color-atlas/engine/atlasGame.js';
 import type {
@@ -13,6 +14,7 @@ import type {
   DeployAction,
 } from '../../../games/color-atlas/engine/atlasGame.js';
 import { joinAtlasRoom, type AtlasStudentClient } from '../../../platform/transport/atlas/atlasTransport.js';
+import { Brush } from './Brush';
 import { AtlasBoard, type BoardMarker, type BoardPing } from './AtlasBoard.js';
 import { COOP_BONUS, INK_TRAP_COST, SHIELD_COST } from '../../../games/color-atlas/engine/boardResolver.js';
 import { TERRAIN_META } from '../../../games/color-atlas/shared/themeTokens.js';
@@ -282,6 +284,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const [act, setAct] = useState<DeployAction>('CAPTURE');
   const [paint, setPaint] = useState<number | null>(null);
   const [card, setCard] = useState<CardKind | null>(null);
+  const [focusTile, setFocusTile] = useState<string | null>(null);
   const [tab, setTab] = useState<StudentTab>('now');
   const [peek, setPeek] = useState(false);
   const [coords, toggleCoords] = useCoordToggle('atlas.coords.student');
@@ -387,15 +390,27 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
       window.clearInterval(loop);
     };
   }, [brushOn]);
+  const seenResultRef = useRef<{ id: string; at: number } | null>(null);
   const [secretFlash, setSecretFlash] = useState<{ id: number; text: string } | null>(null);
   // 띄우기와 닫기를 따로 둔다. 예전에는 닫기 타이머가 "다음 답"이 오면 지워져서
   // 2.6초 안에 다음 문제를 풀면 "쉿!" 팝업이 영영 남았다.
   useEffect(() => {
-    const r = priv?.lastResult;
+    if (!priv) return;
+    const curAt = priv.lastResult?.at ?? 0;
+    if (!seenResultRef.current || seenResultRef.current.id !== priv.me.id) {
+      seenResultRef.current = { id: priv.me.id, at: curAt };
+      return;
+    }
+    if (curAt === seenResultRef.current.at) return;
+    seenResultRef.current.at = curAt;
+    const r = priv.lastResult;
     if (!r?.secret) return;
-    setSecretFlash({ id: r.at, text: r.secret === 'BRUSH' ? `황금 붓을 몰래 찾았어요 · 물감 +${r.gained}` : `방금 문제는 행운 문제였어요 · 물감 +${SECRET_LUCKY_PAINT} 더` });
+    setSecretFlash({
+      id: r.at,
+      text: r.secret === 'BRUSH' ? `황금 붓 · 물감 +${r.gained}` : `행운 문제 · 물감 +${SECRET_LUCKY_PAINT}`,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastResultAt]);
+  }, [lastResultAt, priv?.me.id]);
   useEffect(() => {
     if (!secretFlash) return undefined;
     const id = window.setTimeout(() => setSecretFlash(null), SECRET_FLASH_MS);
@@ -405,6 +420,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   // 단계가 바뀌면 초안 초기화 + "지금" 탭으로
   useEffect(() => {
     setTab('now');
+    setFocusTile(null);
     setCard(null);
     if (pub?.phase !== 'DEPLOY') {
       setSelKey(null);
@@ -499,7 +515,8 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
     : pub.teams.find((t) => t.id === selTile?.owner)?.name.split(' ')[0] ?? '중립';
   const accepted = priv.deployment;
   const acceptedTile = pub.tiles.find((t) => t.key === accepted?.tileKey);
-  const reveal = pub.phase === 'REVEAL' ? pub.lastReveal : null;
+  const reveal = currentReveal(pub);
+  const receipt = visibleReceipt(pub, priv.receipt);
   const mapPicking = pub.phase === 'DEPLOY' && !accepted?.gateQuestion;
   const confirmed =
     accepted &&
@@ -524,8 +541,9 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
       highlightKeys={interactive ? legalFor : []}
       capturedKeys={reveal?.capturedKeys}
       flippedKeys={reveal?.flippedKeys}
-      selectedKey={interactive ? selKey : null}
-      selectColor={isTarget ? myTeam?.main : '#9F1239'}
+      focusKey={!interactive && reveal ? focusTile : null}
+      selectedKey={interactive ? selKey : reveal ? focusTile : null}
+      selectColor={interactive ? (isTarget ? myTeam?.main : '#9F1239') : receipt?.ok ? myTeam?.main : '#9F1239'}
       trapKeys={priv.teamTrapKeys}
       markers={markers}
       pings={pings}
@@ -585,22 +603,31 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
     </section>
   );
 
-  const receiptCard = priv.receipt && (
-    <section className={`st-receipt ${priv.receipt.ok ? 'is-ok' : 'is-bad'}`} aria-label="이번 라운드 영수증">
+  const mine =
+    reveal && receipt?.action
+      ? pub.tiles.find((t) => t.label === receipt?.tileLabel)
+      : undefined;
+  const receiptCard = receipt && (
+    <section className={`st-receipt ${receipt.ok ? 'is-ok' : 'is-bad'}`} aria-label="이번 라운드 영수증">
       <header>
-        <span>{priv.receipt.round}라운드 영수증</span>
-        {priv.receipt.card && (
+        <span>{receipt.round}라운드 영수증</span>
+        {receipt.card && (
           <em className="st-inline-ic">
-            {priv.receipt.card === 'EXPRESS' ? <><BoltIcon size={14} /> 급행 점프</> : <><BombIcon size={14} /> 물감 폭탄</>}
+            {receipt.card === 'EXPRESS' ? <><BoltIcon size={14} /> 급행 점프</> : <><BombIcon size={14} /> 물감 폭탄</>}
           </em>
         )}
       </header>
-      <b>{priv.receipt.headline}</b>
-      {priv.receipt.detail && <p>{priv.receipt.detail}</p>}
+      <b>{receipt.headline}</b>
+      {mine && (
+        <button type="button" className="st-find" onClick={() => { setFocusTile(mine.key); setTab('map'); }}>
+          {receipt.ok ? '성공' : '실패'} · 내 칸 보기 {mine.label} →
+        </button>
+      )}
+      {receipt.detail && <p>{receipt.detail}</p>}
       <dl>
-        <div><dt>쓴 물감</dt><dd>{priv.receipt.paintSpent}</dd></div>
-        <div><dt>남은 물감</dt><dd>{priv.receipt.paintLeft}</dd></div>
-        <div><dt>다음 라운드로</dt><dd>{priv.receipt.carryNext}</dd></div>
+        <div><dt>쓴 물감</dt><dd>{receipt.paintSpent}</dd></div>
+        <div><dt>남은 물감</dt><dd>{receipt.paintLeft}</dd></div>
+        <div><dt>다음 라운드로</dt><dd>{receipt.carryNext}</dd></div>
       </dl>
     </section>
   );
@@ -626,6 +653,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
           </div>
         </div>
         <div className="st-head-right">
+          {brushOn && <span className="st-brush-slot">{brushPeek && !guideOpen && <Brush spot={priv.secret.brushSpot!} onClick={()=>send({type:'secret:brush'})}><SparkIcon size={22} color="#F59E0B"/></Brush>}</span>}
           <button type="button" className="st-qa" onClick={() => setGuideOpen(true)} aria-label="규칙과 자주 묻는 질문 보기">규칙·Q&amp;A</button>
           <div className="st-paint" aria-label={`보유 물감 ${priv.me.paint}`}>
             <img onError={svgFallback} src={atlasAsset('ui-paint')} alt="" />
@@ -633,25 +661,16 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
           </div>
         </div>
       </header>
-      <AtlasGuide open={guideOpen} onClose={closeGuide} initialTab="faq" />
-      {priv.secret.brushSpot !== null && brushPeek && (
-        <button
-          type="button"
-          className={`st-brush is-spot-${priv.secret.brushSpot}`}
-          aria-label="반짝이는 무언가"
-          onClick={() => send({ type: 'secret:brush' })}
+      {(toast || secretFlash) && (
+        <div
+          key={toast ? `t-${toast.id}` : `s-${secretFlash!.id}`}
+          className={`st-notice ${toast ? (toast.ok ? 'is-ok' : 'is-bad') : 'is-secret'}`}
+          role="status"
         >
-          <SparkIcon size={22} color="#F59E0B" />
-        </button>
-      )}
-      {secretFlash && (
-        <div key={secretFlash.id} className="st-secret-flash" role="status">
-          <span>쉿!</span>
-          <b>{secretFlash.text}</b>
-          <small>다른 친구에게는 보이지 않아요</small>
+          {toast ? toast.msg : secretFlash!.text}
         </div>
       )}
-
+      <AtlasGuide open={guideOpen} onClose={closeGuide} initialTab="faq" />
       {inGame && tab === 'now' && !mapPicking && <PhaseHero pub={pub} priv={priv} />}
       {inGame && (tab !== 'now' || mapPicking) && (
         <div className="st-status">
@@ -909,12 +928,12 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                   ))}
                 </div>
                 {reveal && (reveal.capturedKeys.length > 0 || reveal.flippedKeys.length > 0) && (
-                  <button className="st-view-changes atlas-btn" type="button" onClick={() => setTab('map')}>
+                  <button className="st-view-changes atlas-btn" type="button" onClick={() => {setFocusTile(null);setTab('map')}}>
                     <MapIcon size={20} /> 점령 {reveal.capturedKeys.length}칸 · 포위 {reveal.flippedKeys.length}칸 지도 보기
                   </button>
                 )}
                 <h2 className="st-h">전체 판정</h2>
-                <ul>{pub.lastReveal?.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+                <ul>{reveal?.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
               </div>
             )}
 
@@ -1010,7 +1029,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
       {inGame && (
         <nav className="st-tabs" aria-label="화면 바꾸기">
           {TABS.map((t) => (
-            <button key={t.id} type="button" className={tab === t.id ? 'is-on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
+            <button key={t.id} type="button" className={tab === t.id ? 'is-on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => { setFocusTile(null); setTab(t.id); }}>
               <span aria-hidden>{renderTabIcon(t.id)}</span>
               {t.label}
               {t.id === 'mission' && priv.mission?.done && <i className="st-dot" />}
@@ -1019,11 +1038,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
         </nav>
       )}
 
-      {toast && (
-        <div key={toast.id} className={`st-toast ${toast.ok ? 'is-ok' : 'is-bad'}`} role="status">
-          {toast.msg}
-        </div>
-      )}
+
     </div>
   );
 };

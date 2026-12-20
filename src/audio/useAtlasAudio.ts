@@ -71,13 +71,13 @@ export function useAtlasHostAudio(pub: AtlasPublicView | null): void {
     else if (prev > 0 && next >= 0 && next < prev) soundEngine.play('leave');
   });
 
-  // 공개 결과: 점령한 칸 수만큼 '퐁'을 짧게 이어서
-  const reveal = pub?.phase === 'REVEAL' ? pub.lastReveal : null;
-  useOnChange(reveal ? reveal.round : null, () => {
-    const n = Math.min(8, reveal?.capturedKeys?.length ?? 0);
-    for (let i = 0; i < n; i += 1) soundEngine.play('capture', { delay: 0.9 + i * 0.14, rate: 1 + i * 0.04 });
-    const flips = Math.min(4, reveal?.flippedKeys?.length ?? 0);
-    for (let i = 0; i < flips; i += 1) soundEngine.play('card-flip', { delay: 0.9 + n * 0.14 + i * 0.18 });
+  // One cue per visible beat. Restoring an already resolved room stays silent.
+  useOnChange(pub?.phase ?? null, (phase, prev) => {
+    const result = pub?.lastReveal;
+    if (!prev || phase !== 'REVEAL' || !result || result.round !== pub?.round) return;
+    if (result.capturedKeys.length) soundEngine.play('capture', { delay: 0.12 });
+    if (result.spotlight) soundEngine.play('card-flip', { delay: 0.85 });
+    else if (result.flippedKeys.length) soundEngine.play('card-flip', { delay: 0.12 });
   });
 
   // 언더독 보급 상자

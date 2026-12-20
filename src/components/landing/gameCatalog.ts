@@ -36,8 +36,8 @@ export const GAMES: Record<GameId, GameInfo> = {
     index: 'GAME 01',
     name: '분기점',
     english: 'Junction',
-    tagline: '통행권과 크레딧으로 노선을 여는 3D 철도 협상 보드게임',
-    chips: ['최대 30명', '짝 협상', '3D 철도 보드'],
+    tagline: '같은 철도판, 두 놀이',
+    chips: ['최대 30명', '릴레이 배송', '철도 협상'],
     banner: `${BASE}assets/junction-banner.jpg`,
     icon: `${BASE}assets/png/locomotive-icon.png`,
     pieces: [

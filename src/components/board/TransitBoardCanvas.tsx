@@ -12,6 +12,7 @@ import { Cube25dIcon } from '../icons/GameIcons.js';
 interface TransitBoardCanvasProps {
   board: PublicBoardView;
   highlightTrainId?: string | null;
+  stopTrace?: { fromStationId: string; toStationId: string };
   relayRoute?: import('@junction/shared/relay').RelayPrivate;
   selectedEdgeId?: string | null;
   draftRouteEdgeIds?: string[];
@@ -87,7 +88,7 @@ const FOCUS_ZOOM = 1.65;
 export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
   board,
   highlightTrainId,
-  relayRoute,
+  relayRoute,stopTrace,
   selectedEdgeId,
   draftRouteEdgeIds = [],
   buildableEdgeIds,
@@ -471,11 +472,40 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
   const harborX = riverCenterX + riverHalfW * 0.12;
   const harborY = height - padY * 0.85;
 
+  const roster = useRef<HTMLDialogElement>(null);
+  const rosterTrigger = useRef<Element | null>(null);
+  const [groupAt, setGroupAt] = useState('');
+  const groupTrains = board.trains.filter((t) => t.stationId === groupAt);
   return (
     <div
       className={`board-25d-wrapper ${compact ? 'is-compact' : ''} ${fill ? 'is-fill' : ''} ${phone ? 'is-phone' : ''}`}
       data-phase={phase}
     >
+      <dialog
+        ref={roster}
+        className="rl-roster"
+        aria-label="함께 있는 열차"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) roster.current?.close();
+        }}
+        onClose={() => {
+          const t = rosterTrigger.current;
+          if (t && t.isConnected && 'focus' in t) (t as HTMLElement).focus();
+        }}
+      >
+        <strong>{map.stations[groupAt]?.code}역 · 현재 열차</strong>
+        {groupTrains.length > 0 ? (
+          groupTrains.map((t) => (
+            <div key={t.id}>
+              <b style={{ background: t.color, color: t.textOnColor }}>{t.numberLabel}호</b>{' '}
+              {t.memberNames.join(' · ')}
+            </div>
+          ))
+        ) : (
+          <p className="rl-roster-empty">현재 머문 열차가 없어요.</p>
+        )}
+        <button type="button" onClick={() => roster.current?.close()}>닫기</button>
+      </dialog>
       {!phone && (
       <BoardToolDrawer compact={compact} label="보드 보기 도구">
       <div className="board-25d-controls">
@@ -1380,7 +1410,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
             })}
 
             {/* 7. RESOLVE PHASE: ANIMATED TRAIN TRAILS & BARRICADE MARKERS */}
-            {phase === 'RESOLVE' && lastResolution && (
+            {!stopTrace && phase === 'RESOLVE' && lastResolution && (
               <g>
                 {lastResolution.movements.map((mov) => {
                   const train = trainById.get(mov.trainId);
@@ -1643,11 +1673,34 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
             })}
 
             {/* 9. HANDCRAFTED 2.5D MINIATURE LACQUERED LOCOMOTIVE TOKENS */}
+            {stopTrace && (() => {
+              const a = posOf(stopTrace.fromStationId);
+              const b = posOf(stopTrace.toStationId);
+              const segment = { x1: a.x, y1: a.y, x2: b.x, y2: b.y };
+              return (
+                <g pointerEvents="none">
+                  <line {...segment} stroke="white" strokeWidth={17} />
+                  <line {...segment} stroke="#b8291f" strokeWidth={10} strokeDasharray="13 8" />
+                  <circle cx={a.x} cy={a.y} r={38} stroke="#047461" strokeWidth={7} fill="none" />
+                  <g transform={`translate(${(a.x+b.x)/2} ${(a.y+b.y)/2})`}>
+                    <circle r={19} fill="#b8291f" stroke="white" strokeWidth={3} />
+                    <path d="M-10 0H10" stroke="white" strokeWidth={6} />
+                  </g>
+                </g>
+              );
+            })()}
             {Array.from(trainsByStation.entries()).map(([stId, stationTrains]) => {
               const base = posOf(stId);
-              return stationTrains.map((train, i) => {
+              const folded = board.relay && stationTrains.length > 1;
+              const showGroup = (ev?: React.SyntheticEvent) => {
+                ev?.stopPropagation();
+                rosterTrigger.current = document.activeElement;
+                setGroupAt(stId);
+                if (roster.current && !roster.current.open) roster.current.showModal();
+              };
+              return (folded ? [stationTrains.find((t) => t.id === highlightTrainId) ?? stationTrains[0]] : stationTrains).map((train, i) => {
                 const angle = (i * 2 * Math.PI) / Math.max(1, stationTrains.length);
-                const spread = stationTrains.length === 1 ? 0 : board.relay ? 25 : 17;
+                const spread = stationTrains.length === 1 || folded ? 0 : 17;
                 const tx = base.x + Math.cos(angle) * spread;
                 const ty = base.y + Math.sin(angle) * spread - (stationTrains.length === 1 ? 5 : 2);
                 const isMine = highlightTrainId === train.id;
@@ -1656,6 +1709,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                   <g
                     key={train.id}
                     className="train-token-group"
+                    {...(folded ? { role: 'button', tabIndex: 0, 'aria-label': map.stations[stId].code + '역 열차 ' + stationTrains.length + '대 보기', style: { cursor: 'pointer', pointerEvents: 'all' as const }, onClick: showGroup, onKeyDown: (ev: React.KeyboardEvent) => { if (['Enter', ' '].includes(ev.key)) { ev.preventDefault(); showGroup(ev); } } } : {})}
                     transform={`translate(${tx}, ${ty})${board.relay && !spread ? (isMine ? ' scale(1.9)' : ' scale(1.45)') : phone && !board.relay && !isMine ? ' scale(0.72)' : ''}`}
                     filter={`url(#${idTokenShadow})`}
                   >
@@ -1747,6 +1801,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                     >
                       {phone && !board.relay && !isMine ? '' : train.numberLabel}
                     </text>
+                    {folded && <g transform="translate(15 -17)"><circle r="10" fill="#14374b" stroke="white" strokeWidth="1.5"/><text textAnchor="middle" y="4" fontSize="10" fontWeight="900" fill="white">+{stationTrains.length-1}</text></g>}
                   </g>
                 );
               });
@@ -1774,7 +1829,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
             </g>
 
             {/* 10. TOP-MOST RESOLVE STAMP OVERLAYS (✓ 통과 / ✕ 대기 / +4점!) — inner <g> animates scale without overriding translate! */}
-            {phase === 'RESOLVE' && lastResolution && (
+            {!stopTrace && phase === 'RESOLVE' && lastResolution && (
               <g>
                 {lastResolution.movements.map((mov) => {
                   const train = trainById.get(mov.trainId);
@@ -1930,7 +1985,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
             )}
 
             {/* 8.75 폰 경로 고르기: 다음 칸 후보마다 누를 수 있는 큰 화살표 단추 + 통행 조건 */}
-            {board.relay && <RelayMarkers board={board} posOf={posOf} mine={highlightTrainId} route={relayRoute}/>}
+            {board.relay && <RelayMarkers board={board} posOf={posOf} mine={highlightTrainId} route={relayRoute} arrows={routeArrows?routeOptionEdgeIds:undefined}/>}
             {routeArrows && routeOptionEdgeIds && routeOptionEdgeIds.size > 0 && routeTailId && (
               <g className="jx-route-arrows">
                 {Array.from(routeOptionEdgeIds).map((eid) => {
@@ -1941,6 +1996,8 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                   const a = posOf(from);
                   const b = posOf(to);
                   const deg = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+                  const occupied = board.relay && trainsByStation.has(to);
+                  const origin = occupied ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : b;
                   const relayTeam = board.relay?.teams.find((t) => t.id === highlightTrainId);
                   const relayBlocked = Boolean(
                     board.relay &&
@@ -1965,17 +2022,26 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                           map.stations[to].code +
                           (relayGoal ? '⚑' : '') +
                           (relayStar ? '★' : '') +
-                          (relayBlocked ? ' −1' : ''),
+                          (relayBlocked
+                            ? ' −1'
+                            : board.relay.red.includes(eid)
+                              ? board.relay.owners[eid]
+                                ? ' ✓'
+                                : ' ○'
+                              : ''),
                         fill: relayBlocked ? '#c52f22' : '#00695c',
                         ink: '#fff',
                       }
                     : routeOptionTag(board, e, highlightTrainId, selectedBuildEdgeId);
-                  const r = board.relay ? 32 : 24 * Math.min(1.2, Math.max(0.75, ui * 1.4));
-                  const tagW = board.relay ? Math.max(54, tag.text.length * 10 + 16) : 54;
+                  const r = board.relay ? (occupied ? 24 : 32) : 24 * Math.min(1.2, Math.max(0.75, ui * 1.4));
+                  const tagW = board.relay ? Math.max(56, tag.text.length * 11 + 18) : 54;
+                  const sideOffset = r + tagW / 2 + 6;
+                  const tagX = occupied && a.x === b.x ? (origin.x + r + tagW + 10 > width ? -sideOffset : sideOffset) : 0;
+                  const tagY = occupied && a.x === b.x ? 0 : r + 12 * (r / 24);
                   return (
                     <g
                       key={`arr_${eid}`}
-                      transform={`translate(${b.x}, ${b.y})`}
+                      transform={`translate(${origin.x}, ${origin.y})`}
                       onClick={(ev) => {
                         ev.stopPropagation();
                         onEdgeClick?.(e);
@@ -1992,12 +2058,12 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                       role="button"
                       aria-label={`${map.stations[to]?.code ?? to} 쪽으로 · ${tag.text}`}
                     >
-                      <line x1={a.x - b.x} y1={a.y - b.y} x2={0} y2={0} stroke={relayBlocked ? '#F87171' : '#38BDF8'} strokeWidth={16} strokeLinecap="round" opacity={0.35} />
+                      <line pointerEvents="none" x1={a.x - origin.x} y1={a.y - origin.y} x2={0} y2={0} stroke={relayBlocked ? '#F87171' : '#38BDF8'} strokeWidth={16} strokeLinecap="round" opacity={0.35} />
                       <circle r={r} fill="#FFFFFF" stroke={relayBlocked ? '#C52F22' : '#2563EB'} strokeWidth={3.2} filter={`url(#${idTokenShadow})`} />
                       <g transform={`rotate(${deg}) scale(${r / 24})`}>
                         <path d="M -9 0 L 8 0 M 1 -7 L 8 0 L 1 7" fill="none" stroke={relayBlocked ? '#C52F22' : '#1D4ED8'} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" />
                       </g>
-                      <g transform={`translate(0, ${r + 12 * (r / 24)}) scale(${r / 24})`}>
+                      <g transform={`translate(${tagX}, ${tagY}) scale(${r / 24})`}>
                         <rect x={-tagW / 2} y={-10} width={tagW} height={20} rx={10} fill={tag.fill} stroke="#FFFFFF" strokeWidth={1.5} />
                         <text y={4.5} textAnchor="middle" fontSize={12} fontWeight={900} fill={tag.ink}>
                           {tag.text}

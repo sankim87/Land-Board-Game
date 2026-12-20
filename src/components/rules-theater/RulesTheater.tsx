@@ -156,6 +156,25 @@ export const RulesTheater: React.FC<RulesTheaterProps> = ({
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') {
+        const root = closeRef.current?.closest('.rt-root');
+        const buttons = Array.from(
+          root?.querySelectorAll<HTMLElement>(
+            'button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,[tabindex]:not([tabindex="-1"])',
+          ) ?? [],
+        ).filter((x) => x.getClientRects().length > 0 && getComputedStyle(x).visibility !== 'hidden');
+        const first = buttons[0],
+          last = buttons.at(-1);
+        if (
+          first &&
+          last &&
+          (!root?.contains(document.activeElement) || document.activeElement === (e.shiftKey ? first : last))
+        ) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        }
+        return;
+      }
       if (e.key === 'Escape') {
         onCloseRef.current();
         return;

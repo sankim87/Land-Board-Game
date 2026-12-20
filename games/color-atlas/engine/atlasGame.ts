@@ -264,6 +264,7 @@ export interface RevealSummary {
   capturedKeys: string[];
   flippedKeys: string[];
   anchorKeys: string[];
+  spotlight?: { anchor: string; flipped: string[] };
   routeGains: Record<TeamId, number>;
   bountyGains?: Record<TeamId, number>;
   missionsCompleted?: number;
@@ -1723,7 +1724,8 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
 
   const newlyDone = checkMissions(s, now);
   if (lines.length === 0) lines.push('이번 라운드는 판세 변화가 없어요.');
-  s.lastReveal = { round: s.round, lines, events, capturedKeys, flippedKeys, anchorKeys, routeGains, bountyGains, missionsCompleted: newlyDone, treasures };
+  const spotlight = revealSpotlight(events, capturedKeys);
+  s.lastReveal = { round: s.round, lines, events, spotlight, capturedKeys, flippedKeys, anchorKeys, routeGains, bountyGains, missionsCompleted: newlyDone, treasures };
   for (const l of lines.slice(0, 6)) pushLog(s, now, l);
 }
 
@@ -2009,4 +2011,16 @@ export function projectPrivate(s: AtlasState, playerId: string): AtlasPrivateVie
       scout: p.scout?.round === s.round ? p.scout : null,
     },
   };
+}
+
+// The resolver may use the first flipped tile as a fallback when there
+// was no deciding move. Never describe that tile as causing its own flip.
+export function revealSpotlight(
+  events: { type: string; anchorTileKey?: string; flippedTileKeys?: string[] }[],
+  captured: string[],
+): RevealSummary['spotlight'] {
+  for (const { type, anchorTileKey: anchor, flippedTileKeys: flipped } of events) {
+    if (type !== 'ENCIRCLEMENT' || !anchor || !flipped?.length) continue;
+    if (captured.includes(anchor) && !flipped.includes(anchor)) return { anchor, flipped: [...flipped] };
+  }
 }

@@ -1058,7 +1058,7 @@ export const App: React.FC = () => {
           <div>
             <h1 className="portal-h1">분기점</h1>
             <p className="portal-lead">
-              퀴즈로 에너지를 모으고 한 칸씩 교대 운전하는 3D 철도 배송 게임
+              <b>릴레이 배송</b> · 퀴즈를 풀고 교대로 운전해요<br /><b>철도 협상</b> · 통행권을 거래하고 길을 열어요
             </p>
           </div>
 

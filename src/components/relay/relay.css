@@ -315,7 +315,7 @@
 }
 .rl-meter {
   border-radius: 14px;
-  background: var(--green);
+  background: #00695c;
   color: white;
   padding: 10px 15px;
   display: grid;
@@ -694,21 +694,6 @@
   font-size: 0.9em;
   color: #00695c;
 }
-.rl-burst {
-  position: fixed;
-  z-index: 50;
-  pointer-events: none;
-  top: 60px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: var(--sun);
-  color: #3e2b07;
-  border-radius: 16px;
-  box-shadow: 0 3px 0 #af6911;
-  padding: 10px 18px;
-  font-weight: 900;
-  white-space: nowrap;
-}
 .rl-ready {
   background: linear-gradient(115deg, #006452, #05775d);
 }
@@ -732,13 +717,9 @@
   .rl-host h1,
   .rl-turn,
   .rl-feedback,
-  .rl-burst,
   .rl-pop,
   .rl-host .rl-info > div {
     animation: rl-arrive 0.42s cubic-bezier(0.21, 0.76, 0.32, 1.25) both;
-  }
-  .rl-burst {
-    animation-name: rl-delivered;
   }
   .rl-ready {
     animation: rl-ready 0.75s ease;
@@ -765,14 +746,6 @@
   to {
     opacity: 1;
     transform: translateY(0);
-  }
-}
-@keyframes rl-delivered {
-  from {
-    transform: translate(-50%, -100%);
-  }
-  to {
-    transform: translate(-50%, 0);
   }
 }
 @media (max-height: 800px) and (min-width: 901px) {
@@ -887,4 +860,125 @@
 .rl-dirs button span[aria-label="별길"] {
   color: #ffcf45;
   text-shadow: 0 1px 2px #382100;
+}
+.rl-hop {
+  display: inline-block;
+  color: #fff2ae;
+  font-weight: 900;
+}
+.rl-roster {
+  border: 0;
+  border-radius: 22px;
+  background: #fffaf0;
+  color: #133344;
+  max-width: min(90vw, 400px);
+  margin: auto;
+  font-size: 16px;
+  box-shadow: 0 18px 48px #102b4155;
+  padding: 22px;
+}
+.rl-roster::backdrop {
+  background: #081d2d88;
+}
+.rl-roster strong {
+  display: block;
+  font-size: 18px;
+  margin-bottom: 6px;
+}
+.rl-roster-empty {
+  margin: 12px 0 0;
+  color: #546975;
+  font-size: 15px;
+}
+.rl-roster div {
+  padding: 12px 0;
+  border-bottom: 1px solid #dedbca;
+  overflow-wrap: anywhere;
+}
+.rl-roster b {
+  display: inline-block;
+  padding: 3px 7px;
+  border-radius: 8px;
+}
+.rl-roster button {
+  margin-top: 16px;
+  width: 100%;
+  color: white;
+  background: #00695c;
+  border: 0;
+  border-radius: 12px;
+  padding: 12px;
+  min-height: 44px;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rl-hop {
+    animation: rl-hop 0.32s ease-out;
+  }
+  .rl-trail {
+    animation: rl-track-fade 1.7s ease-out both;
+  }
+  @keyframes rl-hop {
+    from {
+      opacity: 0.3;
+      transform: translateY(4px);
+    }
+  }
+  @keyframes rl-track-fade {
+    0% {
+      opacity: 0;
+    }
+    30%,
+    70% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+}
+@media (orientation: landscape) and (min-width: 680px) and (max-height: 500px) {
+  .rl-device:has(.rl-dirs) {
+    width: min(100%, 1050px);
+  }
+  .rl-device:has(.rl-dirs) header {
+    min-height: 44px;
+    padding: 5px 12px;
+  }
+  .rl-body:has(.rl-dirs):not(:has(.rl-quiz)) {
+    grid-template-columns: minmax(280px, 1fr) minmax(320px, 1fr);
+    grid-auto-flow: row;
+    gap: 7px;
+    padding: 8px;
+    align-content: start;
+    align-items: start;
+  }
+  .rl-body:has(.rl-dirs) > * {
+    grid-column: 2;
+  }
+  .rl-body:has(.rl-dirs) .rl-track {
+    grid-column: 1;
+    grid-row: 1 / span 8;
+    height: calc(100dvh - 62px);
+    aspect-ratio: auto;
+    position: sticky;
+    top: 50px;
+  }
+  .rl-body:has(.rl-dirs) :is(.rl-choice, .rl-meter) {
+    padding: 6px 10px;
+  }
+  .rl-body:has(.rl-quiz):has(.rl-dirs) > * {
+    grid-column: 1;
+    position: relative;
+    top: auto;
+    grid-row: auto;
+  }
+}
+.rl-meter span {
+  font-variant-numeric: tabular-nums;
+}
+.rl-mobile .rl-choice span {
+  font-size: clamp(14px, 3.8vw, 15px);
 }
