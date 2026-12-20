@@ -2,6 +2,7 @@
 // 컬러 아틀라스 진행자(교사) 화면 = 교실 전광판.
 // 로비(QR 입장) → 라운드 진행(보드 + 점수판 + 리빌 요약) → 결산.
 // ============================================================================
+import { currentReveal } from './currentReveal.js';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import { decodeCsvBytes, parseCsvText } from '../../../platform/csv/parser.js';
@@ -119,9 +120,9 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
   // 언더독 상자 배너는 CRATE_BANNER_MS 동안만 보이고 사라진다 (단계가 끝날 때까지 남던 버그)
   const [crateShownFor, setCrateShownFor] = useState<number | null>(null);
   const camRef = React.useRef<HTMLDivElement | null>(null);
-  const story = pub?.phase === 'REVEAL' && pub.lastReveal?.round === pub.round ? pub.lastReveal : null;
-  const anchor = story?.spotlight?.anchor ?? story?.capturedKeys[0];
-  const flipped = story?.spotlight?.flipped ?? EMPTY_KEYS;
+  const reveal = currentReveal(pub);
+  const anchor = reveal?.spotlight?.anchor ?? reveal?.capturedKeys[0];
+  const flipped = reveal?.spotlight?.flipped ?? EMPTY_KEYS;
   const [beat, setBeat] = useState(2);
   const hadNonRevealRef = React.useRef(false);
   React.useLayoutEffect(() => {
@@ -132,7 +133,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
       return undefined;
     }
     if (
-      !story ||
+      !reveal ||
       !anchor ||
       !hadNonRevealRef.current ||
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -146,7 +147,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
         ? [window.setTimeout(() => setBeat(1), 850), window.setTimeout(() => setBeat(2), 1750)]
         : [window.setTimeout(() => setBeat(2), 850)];
     return () => timers.forEach((id) => window.clearTimeout(id));
-  }, [pub?.phase, story?.round, anchor, flipped.length]);
+  }, [pub?.phase, reveal?.round, anchor, flipped.length]);
   useCameraShot(camRef, `${pub?.round ?? 0}-${pub?.phase ?? ''}`);
   const crateRound = pub?.lastCrate && pub.lastCrate.round === pub.round && pub.phase === 'CHARGE' ? pub.lastCrate.round : null;
   useEffect(() => {
@@ -418,7 +419,6 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
 
   // ------------------------------------------------------------------ 진행
   const stepIdx = PHASE_STEPS.findIndex((s) => s.id === pub.phase);
-  const reveal = pub.phase === 'REVEAL' ? pub.lastReveal : null;
   const totalPlayers = pub.teams.reduce((a, t) => a + t.members.length, 0);
   const ready = pub.teams.reduce((a, t) => a + t.readyCount, 0);
   const submitted = submissionLabel(pub.phase, ready, totalPlayers);

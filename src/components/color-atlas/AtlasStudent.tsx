@@ -3,6 +3,7 @@
 // 이슈 #8 U-1: 교사 전환 버튼 없이 내 팀 정보와 내 할 일만 보인다.
 // 이슈 #8 U-2: 출격은 "타일 → 행동 → 물감 → 확정" 4단계를 하단 시트 한 곳에 둔다.
 // ============================================================================
+import { currentReveal, visibleReceipt } from './currentReveal.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DRONE_MS, SECRET_LUCKY_PAINT, WRONG_COOLDOWN_MS, phaseSeconds, type CardKind } from '../../../games/color-atlas/engine/atlasGame.js';
 import type {
@@ -514,7 +515,8 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
     : pub.teams.find((t) => t.id === selTile?.owner)?.name.split(' ')[0] ?? '중립';
   const accepted = priv.deployment;
   const acceptedTile = pub.tiles.find((t) => t.key === accepted?.tileKey);
-  const reveal = pub.phase === 'REVEAL' ? pub.lastReveal : null;
+  const reveal = currentReveal(pub);
+  const receipt = visibleReceipt(pub, priv.receipt);
   const mapPicking = pub.phase === 'DEPLOY' && !accepted?.gateQuestion;
   const confirmed =
     accepted &&
@@ -541,7 +543,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
       flippedKeys={reveal?.flippedKeys}
       focusKey={!interactive && reveal ? focusTile : null}
       selectedKey={interactive ? selKey : reveal ? focusTile : null}
-      selectColor={interactive ? (isTarget ? myTeam?.main : '#9F1239') : priv.receipt?.ok ? myTeam?.main : '#9F1239'}
+      selectColor={interactive ? (isTarget ? myTeam?.main : '#9F1239') : receipt?.ok ? myTeam?.main : '#9F1239'}
       trapKeys={priv.teamTrapKeys}
       markers={markers}
       pings={pings}
@@ -602,30 +604,30 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   );
 
   const mine =
-    reveal && priv.receipt?.round === reveal.round && priv.receipt.action
-      ? pub.tiles.find((t) => t.label === priv.receipt?.tileLabel)
+    reveal && receipt?.action
+      ? pub.tiles.find((t) => t.label === receipt?.tileLabel)
       : undefined;
-  const receiptCard = priv.receipt && (
-    <section className={`st-receipt ${priv.receipt.ok ? 'is-ok' : 'is-bad'}`} aria-label="이번 라운드 영수증">
+  const receiptCard = receipt && (
+    <section className={`st-receipt ${receipt.ok ? 'is-ok' : 'is-bad'}`} aria-label="이번 라운드 영수증">
       <header>
-        <span>{priv.receipt.round}라운드 영수증</span>
-        {priv.receipt.card && (
+        <span>{receipt.round}라운드 영수증</span>
+        {receipt.card && (
           <em className="st-inline-ic">
-            {priv.receipt.card === 'EXPRESS' ? <><BoltIcon size={14} /> 급행 점프</> : <><BombIcon size={14} /> 물감 폭탄</>}
+            {receipt.card === 'EXPRESS' ? <><BoltIcon size={14} /> 급행 점프</> : <><BombIcon size={14} /> 물감 폭탄</>}
           </em>
         )}
       </header>
-      <b>{priv.receipt.headline}</b>
-      {reveal && priv.receipt.round === reveal.round && mine && (
+      <b>{receipt.headline}</b>
+      {mine && (
         <button type="button" className="st-find" onClick={() => { setFocusTile(mine.key); setTab('map'); }}>
-          {priv.receipt.ok ? '성공' : '실패'} · 내 칸 보기 {mine.label} →
+          {receipt.ok ? '성공' : '실패'} · 내 칸 보기 {mine.label} →
         </button>
       )}
-      {priv.receipt.detail && <p>{priv.receipt.detail}</p>}
+      {receipt.detail && <p>{receipt.detail}</p>}
       <dl>
-        <div><dt>쓴 물감</dt><dd>{priv.receipt.paintSpent}</dd></div>
-        <div><dt>남은 물감</dt><dd>{priv.receipt.paintLeft}</dd></div>
-        <div><dt>다음 라운드로</dt><dd>{priv.receipt.carryNext}</dd></div>
+        <div><dt>쓴 물감</dt><dd>{receipt.paintSpent}</dd></div>
+        <div><dt>남은 물감</dt><dd>{receipt.paintLeft}</dd></div>
+        <div><dt>다음 라운드로</dt><dd>{receipt.carryNext}</dd></div>
       </dl>
     </section>
   );
@@ -931,7 +933,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                   </button>
                 )}
                 <h2 className="st-h">전체 판정</h2>
-                <ul>{pub.lastReveal?.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+                <ul>{reveal?.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
               </div>
             )}
 
