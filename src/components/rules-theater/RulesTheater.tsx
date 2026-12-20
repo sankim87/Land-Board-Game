@@ -160,9 +160,9 @@ export const RulesTheater: React.FC<RulesTheaterProps> = ({
         const root = closeRef.current?.closest('.rt-root');
         const buttons = Array.from(
           root?.querySelectorAll<HTMLElement>(
-            'button:not(:disabled),a[href],input:not(:disabled),[tabindex="0"]',
+            'button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,[tabindex]:not([tabindex="-1"])',
           ) ?? [],
-        ).filter((x) => x.getClientRects().length);
+        ).filter((x) => x.getClientRects().length > 0 && getComputedStyle(x).visibility !== 'hidden');
         const first = buttons[0],
           last = buttons.at(-1);
         if (

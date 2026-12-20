@@ -473,16 +473,38 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
   const harborY = height - padY * 0.85;
 
   const roster = useRef<HTMLDialogElement>(null);
+  const rosterTrigger = useRef<Element | null>(null);
   const [groupAt, setGroupAt] = useState('');
+  const groupTrains = board.trains.filter((t) => t.stationId === groupAt);
   return (
     <div
       className={`board-25d-wrapper ${compact ? 'is-compact' : ''} ${fill ? 'is-fill' : ''} ${phone ? 'is-phone' : ''}`}
       data-phase={phase}
     >
-      <dialog ref={roster} className="rl-roster" aria-label="함께 있는 열차">
+      <dialog
+        ref={roster}
+        className="rl-roster"
+        aria-label="함께 있는 열차"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) roster.current?.close();
+        }}
+        onClose={() => {
+          const t = rosterTrigger.current;
+          if (t && t.isConnected && 'focus' in t) (t as HTMLElement).focus();
+        }}
+      >
         <strong>{map.stations[groupAt]?.code}역 · 현재 열차</strong>
-        {board.trains.filter(t=>t.stationId===groupAt).map(t=><div key={t.id}><b style={{background:t.color,color:t.textOnColor}}>{t.numberLabel}호</b> {t.memberNames.join(' · ')}</div>)}
-        <button type="button" onClick={()=>roster.current?.close()}>닫기</button>
+        {groupTrains.length > 0 ? (
+          groupTrains.map((t) => (
+            <div key={t.id}>
+              <b style={{ background: t.color, color: t.textOnColor }}>{t.numberLabel}호</b>{' '}
+              {t.memberNames.join(' · ')}
+            </div>
+          ))
+        ) : (
+          <p className="rl-roster-empty">현재 머문 열차가 없어요.</p>
+        )}
+        <button type="button" onClick={() => roster.current?.close()}>닫기</button>
       </dialog>
       {!phone && (
       <BoardToolDrawer compact={compact} label="보드 보기 도구">
@@ -1669,9 +1691,14 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
             })()}
             {Array.from(trainsByStation.entries()).map(([stId, stationTrains]) => {
               const base = posOf(stId);
-              const folded=board.relay && stationTrains.length>1;
-              const showGroup=()=>{ setGroupAt(stId);roster.current?.showModal() };
-              return (folded?[stationTrains.find(t=>t.id===highlightTrainId)??stationTrains[0]]:stationTrains).map((train, i) => {
+              const folded = board.relay && stationTrains.length > 1;
+              const showGroup = (ev?: React.SyntheticEvent) => {
+                ev?.stopPropagation();
+                rosterTrigger.current = document.activeElement;
+                setGroupAt(stId);
+                if (roster.current && !roster.current.open) roster.current.showModal();
+              };
+              return (folded ? [stationTrains.find((t) => t.id === highlightTrainId) ?? stationTrains[0]] : stationTrains).map((train, i) => {
                 const angle = (i * 2 * Math.PI) / Math.max(1, stationTrains.length);
                 const spread = stationTrains.length === 1 || folded ? 0 : 17;
                 const tx = base.x + Math.cos(angle) * spread;
@@ -1682,7 +1709,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                   <g
                     key={train.id}
                     className="train-token-group"
-                    {...(folded?{role:'button',tabIndex:0,'aria-label':map.stations[stId].code+'역 열차 '+stationTrains.length+'대 보기',style:{cursor:'pointer',pointerEvents:'all' as const},onClick:showGroup,onKeyDown:(ev:React.KeyboardEvent)=>{if(['Enter',' '].includes(ev.key)){ev.preventDefault();showGroup()}}}:{})}
+                    {...(folded ? { role: 'button', tabIndex: 0, 'aria-label': map.stations[stId].code + '역 열차 ' + stationTrains.length + '대 보기', style: { cursor: 'pointer', pointerEvents: 'all' as const }, onClick: showGroup, onKeyDown: (ev: React.KeyboardEvent) => { if (['Enter', ' '].includes(ev.key)) { ev.preventDefault(); showGroup(ev); } } } : {})}
                     transform={`translate(${tx}, ${ty})${board.relay && !spread ? (isMine ? ' scale(1.9)' : ' scale(1.45)') : phone && !board.relay && !isMine ? ' scale(0.72)' : ''}`}
                     filter={`url(#${idTokenShadow})`}
                   >
@@ -2007,7 +2034,10 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                       }
                     : routeOptionTag(board, e, highlightTrainId, selectedBuildEdgeId);
                   const r = board.relay ? (occupied ? 24 : 32) : 24 * Math.min(1.2, Math.max(0.75, ui * 1.4));
-                  const tagW = board.relay ? Math.max(54, tag.text.length * 10 + 16) : 54;
+                  const tagW = board.relay ? Math.max(56, tag.text.length * 11 + 18) : 54;
+                  const sideOffset = r + tagW / 2 + 6;
+                  const tagX = occupied && a.x === b.x ? (origin.x + r + tagW + 10 > width ? -sideOffset : sideOffset) : 0;
+                  const tagY = occupied && a.x === b.x ? 0 : r + 12 * (r / 24);
                   return (
                     <g
                       key={`arr_${eid}`}
@@ -2033,7 +2063,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                       <g transform={`rotate(${deg}) scale(${r / 24})`}>
                         <path d="M -9 0 L 8 0 M 1 -7 L 8 0 L 1 7" fill="none" stroke={relayBlocked ? '#C52F22' : '#1D4ED8'} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" />
                       </g>
-                      <g transform={`translate(${occupied && a.x===b.x ? 54 : 0}, ${occupied && a.x===b.x ? 0 : r + 12 * (r / 24)}) scale(${r / 24})`}>
+                      <g transform={`translate(${tagX}, ${tagY}) scale(${r / 24})`}>
                         <rect x={-tagW / 2} y={-10} width={tagW} height={20} rx={10} fill={tag.fill} stroke="#FFFFFF" strokeWidth={1.5} />
                         <text y={4.5} textAnchor="middle" fontSize={12} fontWeight={900} fill={tag.ink}>
                           {tag.text}

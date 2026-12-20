@@ -237,6 +237,13 @@ html.lbg-no-pull-refresh body {
   z-index: 380;
   display: grid;
   place-items: center;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  box-sizing: border-box;
   padding: 3vh 3vw;
   background: radial-gradient(circle at 30% 20%, rgba(37, 99, 235, 0.55), rgba(15, 23, 42, 0.92));
   animation: lbg-fade 0.2s ease both;

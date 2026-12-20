@@ -121,15 +121,17 @@ export interface LiveJoinDockProps {
 export const LiveJoinDock: React.FC<LiveJoinDockProps> = ({ roomCode, qrSrc, joinHint, people, rejoinNote, quiet }) => {
   const [open, setOpen] = useState(false);
   const full = useRef<HTMLDialogElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [big, setBig] = useState(false);
   useEffect(() => {
-    if (!big) return;
+    if (!big) return undefined;
     const el = full.current;
     const trigger = document.activeElement as HTMLElement | null;
-    el?.showModal();
+    if (el && !el.open) el.showModal();
     return () => {
-      el?.close();
-      trigger?.focus();
+      if (el?.open) el.close();
+      if (trigger?.isConnected) trigger.focus();
+      else triggerRef.current?.focus();
     };
   }, [big]);
   const [dismissed, setDismissed] = useState<Record<string, string>>({});
@@ -144,7 +146,10 @@ export const LiveJoinDock: React.FC<LiveJoinDockProps> = ({ roomCode, qrSrc, joi
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (big) setBig(false);
-        else setOpen(false);
+        else {
+          setOpen(false);
+          triggerRef.current?.focus();
+        }
       }
     };
     window.addEventListener('keydown', onKey);
@@ -222,7 +227,14 @@ export const LiveJoinDock: React.FC<LiveJoinDockProps> = ({ roomCode, qrSrc, joi
                 <button type="button" className="lbg-livejoin-btn is-primary" onClick={() => setBig(true)}>
                   QR 크게 보기
                 </button>
-                <button type="button" className="lbg-livejoin-btn" onClick={() => setOpen(false)}>
+                <button
+                  type="button"
+                  className="lbg-livejoin-btn"
+                  onClick={() => {
+                    setOpen(false);
+                    triggerRef.current?.focus();
+                  }}
+                >
                   닫기
                 </button>
               </div>
@@ -231,6 +243,7 @@ export const LiveJoinDock: React.FC<LiveJoinDockProps> = ({ roomCode, qrSrc, joi
         )}
 
         <button
+          ref={triggerRef}
           type="button"
           className={`lbg-livejoin-trigger ${open ? 'is-on' : ''} ${offline.length > 0 ? 'has-off' : ''}`}
           aria-expanded={open}
@@ -247,7 +260,17 @@ export const LiveJoinDock: React.FC<LiveJoinDockProps> = ({ roomCode, qrSrc, joi
       </div>
 
       {big && (
-        <dialog ref={full} onCancel={()=>setBig(false)} className="lbg-qr-full" style={{width:"100vw",height:"100dvh",maxWidth:"none",maxHeight:"none",border:0}} aria-modal="true" aria-label="입장 QR 크게 보기" onClick={() => setBig(false)}>
+        <dialog
+          ref={full}
+          onCancel={(e) => {
+            e.preventDefault();
+            setBig(false);
+          }}
+          className="lbg-qr-full"
+          aria-modal="true"
+          aria-label="입장 QR 크게 보기"
+          onClick={() => setBig(false)}
+        >
           <div className="lbg-qr-full-card" onClick={(e) => e.stopPropagation()}>
             <div className="lbg-qr-full-img">{qrSrc ? <img src={qrSrc} alt="학생 입장 QR 코드" /> : null}</div>
             <div className="lbg-qr-full-side">

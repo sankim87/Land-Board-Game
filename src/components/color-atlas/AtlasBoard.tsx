@@ -232,11 +232,17 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
   }, [tiles]);
 
   const focus = tiles.find((t) => t.key === focusKey);
+  const hadFocusRef = useRef(false);
   useEffect(() => {
-    if (!focus) return;
-    const { x, y } = toXY(focus.q, focus.r);
-    setCam({ panX: -2 * x, panY: -2 * y, rot: 0, zoom: 2 });
-  }, [focus?.key]);
+    if (focus) {
+      hadFocusRef.current = true;
+      const { x, y } = toXY(focus.q, focus.r);
+      setCam({ panX: -2 * x, panY: -2 * y, rot: 0, zoom: 2 });
+    } else if (hadFocusRef.current) {
+      hadFocusRef.current = false;
+      setCam({ zoom: baseZoom, panX: 0, panY: 0, rot: initialRotation });
+    }
+  }, [focus?.key, baseZoom, initialRotation]);
   // 화면 좌표(px) → SVG 단위 비율
   const unitsPerPx = useCallback(() => {
     const el = svgRef.current;

@@ -1312,6 +1312,32 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     rt.current.dirty = true;
   }, [overlayKey]);
   const prevOwner = useRef(new Map<string, string | null>());
+  const flippedKey = flippedKeys.join('|');
+  const prevFlippedRef = useRef<Set<string>>(new Set(flippedKeys));
+  useEffect(() => {
+    const prev = prevFlippedRef.current;
+    const next = new Set(flippedKeys);
+    prevFlippedRef.current = next;
+    const R = rt.current;
+    if (R.tiles.size === 0 || next.size === 0) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const now = performance.now();
+    let changed = false;
+    for (const key of next) {
+      if (prev.has(key)) continue;
+      const tr = R.tiles.get(key);
+      if (tr && tr.anim !== 'flipped') {
+        tr.anim = 'flipped';
+        tr.group.userData.animStart = now + Math.random() * 180;
+        changed = true;
+      }
+    }
+    if (changed) {
+      R.shadowDirty = true;
+      R.dirty = true;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flippedKey]);
 
   // 선택 칸 변경은 보드 전체를 다시 만들지 않고 선택 고리 visible과 높이만 즉시 토글한다
   useEffect(() => {

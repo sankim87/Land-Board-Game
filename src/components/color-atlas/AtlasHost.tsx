@@ -47,6 +47,7 @@ const PHASE_STEPS: Array<{ id: AtlasPhase; label: string; hint: string }> = [
   { id: 'LIGHTNING', label: '번개 퀴즈', hint: '충돌한 칸만 10초 퀴즈' },
   { id: 'REVEAL', label: '리빌', hint: '동시에 판정해요' },
 ];
+const EMPTY_KEYS: string[] = [];
 
 export function atlasStudentUrl(room: string) {
   return buildAppUrl({ game: 'color-atlas', view: 'student', room });
@@ -118,28 +119,34 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
   // 언더독 상자 배너는 CRATE_BANNER_MS 동안만 보이고 사라진다 (단계가 끝날 때까지 남던 버그)
   const [crateShownFor, setCrateShownFor] = useState<number | null>(null);
   const camRef = React.useRef<HTMLDivElement | null>(null);
-  const story = pub?.phase === 'REVEAL' ? pub.lastReveal : null;
+  const story = pub?.phase === 'REVEAL' && pub.lastReveal?.round === pub.round ? pub.lastReveal : null;
   const anchor = story?.spotlight?.anchor ?? story?.capturedKeys[0];
-  const flipped = story?.spotlight?.flipped ?? [];
+  const flipped = story?.spotlight?.flipped ?? EMPTY_KEYS;
   const [beat, setBeat] = useState(2);
-  const priorPhase = React.useRef(pub?.phase);
+  const hadNonRevealRef = React.useRef(false);
   React.useLayoutEffect(() => {
-    const from = priorPhase.current;
-    priorPhase.current = pub?.phase;
+    if (!pub) return undefined;
+    if (pub.phase !== 'REVEAL') {
+      hadNonRevealRef.current = true;
+      setBeat(2);
+      return undefined;
+    }
     if (
       !story ||
       !anchor ||
-      !from ||
-      from === 'REVEAL' ||
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      !hadNonRevealRef.current ||
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     ) {
       setBeat(2);
-      return;
+      return undefined;
     }
     setBeat(0);
-    const timers = [setTimeout(() => setBeat(1), 850), setTimeout(() => setBeat(2), 1750)];
-    return () => timers.forEach(clearTimeout);
-  }, [pub?.phase, story?.round, anchor]);
+    const timers =
+      flipped.length > 0
+        ? [window.setTimeout(() => setBeat(1), 850), window.setTimeout(() => setBeat(2), 1750)]
+        : [window.setTimeout(() => setBeat(2), 850)];
+    return () => timers.forEach((id) => window.clearTimeout(id));
+  }, [pub?.phase, story?.round, anchor, flipped.length]);
   useCameraShot(camRef, `${pub?.round ?? 0}-${pub?.phase ?? ''}`);
   const crateRound = pub?.lastCrate && pub.lastCrate.round === pub.round && pub.phase === 'CHARGE' ? pub.lastCrate.round : null;
   useEffect(() => {
@@ -515,9 +522,9 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               </ul>
             )}
             {reveal && <div className="atlas-story" role="status">
-              {anchor ? <><b>{pub.tiles.find(t=>t.key===anchor)?.label} 점령</b>
-              {beat>=1 && flipped.length>0 && <span>→ {flipped.map(k=>pub.tiles.find(t=>t.key===k)?.label).slice(0,4).join(' · ')}{flipped.length>4?' 외':''}</span>}
-              {beat===2 && <strong>{flipped.length?'포위 '+flipped.length+'칸':'점령 1칸'}</strong>}</> : <b>{reveal.flippedKeys.length?'포위 '+reveal.flippedKeys.length+'칸':'이번에는 소유권 변화가 없어요'}</b>}
+              {anchor ? <><b>{pub.tiles.find((t) => t.key === anchor)?.label ?? anchor} 점령</b>
+              {beat >= 1 && flipped.length > 0 && <span>→ {flipped.map((k) => pub.tiles.find((t) => t.key === k)?.label ?? k).slice(0, 4).join(' · ')}{flipped.length > 4 ? ' 외' : ''}</span>}
+              {beat === 2 && <strong>{flipped.length ? '포위 ' + flipped.length + '칸' : '점령 1칸'}</strong>}</> : <b>{reveal.flippedKeys.length ? '포위 ' + reveal.flippedKeys.length + '칸' : '이번에는 소유권 변화가 없어요'}</b>}
             </div>}
           </aside>
           {crateNow && (
@@ -534,9 +541,9 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               tiles={pub.tiles}
               lakeKeys={pub.lakes}
               teams={teamsForBoard}
-              capturedKeys={anchor?[anchor]:[]}
-              flippedKeys={beat>=1?(anchor?flipped:reveal?.flippedKeys):[]}
-              anchorKeys={anchor&&flipped.length?[anchor]:[]}
+              capturedKeys={anchor ? [anchor] : EMPTY_KEYS}
+              flippedKeys={beat >= 1 ? (anchor ? flipped : (reveal?.flippedKeys ?? EMPTY_KEYS)) : EMPTY_KEYS}
+              anchorKeys={anchor && flipped.length ? [anchor] : EMPTY_KEYS}
               pings={pings}
             />
           </div>

@@ -20,3 +20,9 @@ it('keeps both simultaneous arrivals separate, even at the same station', () => 
     { from: 'B5', number: '01', gain: 5 },
   ]);
 });
+it('ignores same-station step changes and records zero-gain single hops', () => {
+  expect(confirmed([a], [{ ...a, steps: 3 }])).toEqual([]);
+  expect(confirmed([a], [{ ...a, steps: 3, at: 'B4' }])).toMatchObject([
+    { from: 'B5', at: 'B4', number: '01', gain: 0 },
+  ]);
+});

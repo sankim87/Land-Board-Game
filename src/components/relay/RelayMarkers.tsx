@@ -141,7 +141,7 @@ export function RelayMarkers({
             current &&
             [...(arrows ?? [])].some((edgeId) => {
               const e = board.map.edges[edgeId];
-              return e.from === id || e.to === id;
+              return Boolean(e && (e.from === id || e.to === id));
             })
           )
             return null;

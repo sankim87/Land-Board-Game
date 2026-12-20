@@ -546,7 +546,7 @@ export function RelayPhone({
                 <span>
                   {hop ? (
                     <b className="rl-hop" role="status" key={hop.steps}>
-                      {hop.number}호 · {b.map.stations[hop.from].code} → {at.code}
+                      {hop.number}호 · {b.map.stations[hop.from]?.code ?? hop.from} → {b.map.stations[hop.at]?.code ?? at.code}
                       {hop.gain > 0 && ' · 배송 +' + hop.gain + '점'}
                     </b>
                   ) : !playing ? (
@@ -556,13 +556,14 @@ export function RelayPhone({
                       '다음 운행에 그대로 이월'
                     )
                   ) : energy >= 100 ? (
-                    me.queued ? (
-                      '예약 완료 · 출발 준비'
-                    ) : energy < 200 ? (
-                      '한 칸 준비 · 방향 선택'
-                    ) : (
-                      Math.floor(energy / 100) + '칸 준비'
-                    )
+                    (() => {
+                      const readySteps = Math.floor(energy / 100);
+                      const readyUnit = readySteps === 1 ? '한 칸 준비' : `${readySteps}칸 준비`;
+                      if (me.queued) return '예약 완료 · 출발 준비';
+                      if (choosing) return `${readyUnit} · 배송역 선택`;
+                      if (power && !me.myTurn) return `${readyUnit} · 운전 선택 대기`;
+                      return `${readyUnit} · 방향 선택`;
+                    })()
                   ) : (
                     100 - energy + ' E 더 모으면 한 칸'
                   )}

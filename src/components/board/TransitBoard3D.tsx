@@ -2369,27 +2369,43 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene || !hops.length) return;
-    const trails = hops.map((h) => {
-      const geo = new THREE.BufferGeometry().setFromPoints([
-        stationWorld(h.from, 0.24),
-        stationWorld(h.at, 0.24),
-      ]);
-      const line = new THREE.Line(
-        geo,
-        new THREE.LineDashedMaterial({ color: h.color, dashSize: 0.12, gapSize: 0.07, depthTest: false }),
-      );
-      line.computeLineDistances();
-      line.renderOrder = 10;
-      scene.add(line);
-      return line;
-    });
+    const meshes: THREE.Mesh[] = [];
+    const geos: THREE.BufferGeometry[] = [];
+    const mats: THREE.Material[] = [];
+    for (const h of hops) {
+      const a = stationWorld(h.from, 0.24);
+      const b = stationWorld(h.at, 0.24);
+      const diff = b.clone().sub(a);
+      const len = diff.length();
+      if (len < 0.01) continue;
+      const count = 5;
+      const dashLen = len / (count * 1.8);
+      const geo = new THREE.BoxGeometry(0.11, 0.045, dashLen);
+      const mat = new THREE.MeshStandardMaterial({
+        color: h.color,
+        emissive: h.color,
+        emissiveIntensity: 0.65,
+        transparent: true,
+        opacity: 0.9,
+        depthTest: false,
+      });
+      geos.push(geo);
+      mats.push(mat);
+      const yaw = Math.atan2(diff.x, diff.z);
+      for (let i = 0; i < count; i += 1) {
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.lerpVectors(a, b, (i + 0.5) / count);
+        mesh.rotation.y = yaw;
+        mesh.renderOrder = 10;
+        scene.add(mesh);
+        meshes.push(mesh);
+      }
+    }
     requestRenderRef.current();
     return () => {
-      for (const line of trails) {
-        scene.remove(line);
-        line.geometry.dispose();
-        line.material.dispose();
-      }
+      for (const mesh of meshes) scene.remove(mesh);
+      for (const geo of geos) geo.dispose();
+      for (const mat of mats) mat.dispose();
       requestRenderRef.current();
     };
   }, [hops, staticLayoutKey]);

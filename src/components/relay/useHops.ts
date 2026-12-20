@@ -34,12 +34,19 @@ export function useHops(b: PublicBoardView) {
   const now = positions(b),
     key = JSON.stringify(now);
   const previous = useRef(now);
+  const prevRoom = useRef(b.roomCode);
   const [hops, setHops] = useState<ReturnType<typeof confirmed>>([]);
   useEffect(() => {
+    if (prevRoom.current !== b.roomCode) {
+      prevRoom.current = b.roomCode;
+      previous.current = now;
+      setHops([]);
+      return;
+    }
     const next = confirmed(previous.current, now);
     previous.current = now;
     if (next.length) setHops((old) => [...old.filter((h) => !next.some((n) => n.id === h.id)), ...next]);
-  }, [key]);
+  }, [b.roomCode, key]);
   useEffect(() => {
     if (!hops.length) return;
     const timers = hops.map((h) =>

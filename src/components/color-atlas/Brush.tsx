@@ -7,6 +7,9 @@ export function safeSpot(start: number, view: Box, avoid: Box[]) {
     const left = [0, 2, 5].includes(j) ? view.right - 46 : view.left + 10;
     const top = view.top + (view.bottom - view.top) * y[j];
     if (
+      left < view.left + 10 ||
+      left + 46 > view.right ||
+      top < view.top ||
       top + 46 > view.bottom ||
       avoid.some(
         (r) => left - 9 < r.right && left + 45 > r.left && top - 9 < r.bottom && top + 45 > r.top,
@@ -27,23 +30,24 @@ export function Brush({
 }) {
   const ref = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    const el = ref.current!,
-      root = el.closest('.st-shell')!,
-      vv = window.visualViewport;
+    const el = ref.current;
+    const root = el?.closest('.st-shell');
+    if (!el || !root) return;
+    const vv = window.visualViewport;
     let frame = 0;
     function place() {
       const top = vv?.offsetTop ?? 0,
         left = vv?.offsetLeft ?? 0;
       const blocks = Array.from(
-        root.querySelectorAll(
-          'button,input,textarea,select,label,[role="button"],.st-board,.st-map-board,.st-confirm,.st-tabs,.st-head,.st-status,p,h2,h3,.st-question,.st-choices,.st-receipt,.st-hero,.st-target,.st-acts,.st-mini-scores,.st-steps,.st-view-changes,li,summary',
+        root!.querySelectorAll(
+          'button,input,textarea,select,label,[role="button"],.st-board,.st-map-board,.st-confirm,.st-tabs,.st-head,.st-status,.st-notice,p,h2,h3,.st-question,.st-choices,.st-receipt,.st-hero,.st-target,.st-acts,.st-mini-scores,.st-steps,.st-view-changes,.st-result,.st-rich,.st-rich-goal,.st-diffs,.st-sos-ping,.st-short,.atlas-board,li,summary',
         ),
       )
         .filter((x) => x !== el)
         .map((x) => x.getBoundingClientRect())
         .filter((r) => r.width && r.height);
-      const moving = Array.from(root.querySelectorAll('.st-main button, .st-receipt, .st-hero, .st-confirm')).some((b) =>
-        b.getAnimations().some((a) => a.playState === 'running'),
+      const moving = Array.from(root!.querySelectorAll('.st-main button, .st-receipt, .st-hero, .st-confirm')).some((b) =>
+        typeof b.getAnimations === 'function' && b.getAnimations().some((a) => a.playState === 'running'),
       );
       const at = moving
         ? undefined
@@ -58,7 +62,7 @@ export function Brush({
             blocks,
           );
       Object.assign(
-        el.style,
+        el!.style,
         at
           ? { position: 'fixed', top: at.top + 'px', left: at.left + 'px' }
           : { position: 'static', top: '', left: '' },
@@ -84,7 +88,7 @@ export function Brush({
       vv?.removeEventListener('resize', update);
       vv?.removeEventListener('scroll', update);
     };
-  }, [spot, children]);
+  }, [spot]);
   return (
     <button type="button" ref={ref} className="st-brush" onClick={onClick} aria-label="황금 붓 잡기">
       {children}

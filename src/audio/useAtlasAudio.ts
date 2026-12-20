@@ -74,9 +74,10 @@ export function useAtlasHostAudio(pub: AtlasPublicView | null): void {
   // One cue per visible beat. Restoring an already resolved room stays silent.
   useOnChange(pub?.phase ?? null, (phase, prev) => {
     const result = pub?.lastReveal;
-    if (!prev || phase !== 'REVEAL' || !result) return;
+    if (!prev || phase !== 'REVEAL' || !result || result.round !== pub?.round) return;
     if (result.capturedKeys.length) soundEngine.play('capture', { delay: 0.12 });
     if (result.spotlight) soundEngine.play('card-flip', { delay: 0.85 });
+    else if (result.flippedKeys.length) soundEngine.play('card-flip', { delay: 0.12 });
   });
 
   // 언더독 보급 상자

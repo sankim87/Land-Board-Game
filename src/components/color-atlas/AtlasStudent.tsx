@@ -389,24 +389,27 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
       window.clearInterval(loop);
     };
   }, [brushOn]);
-  const hasSnapshot = useRef(false);
+  const seenResultRef = useRef<{ id: string; at: number } | null>(null);
   const [secretFlash, setSecretFlash] = useState<{ id: number; text: string } | null>(null);
   // 띄우기와 닫기를 따로 둔다. 예전에는 닫기 타이머가 "다음 답"이 오면 지워져서
   // 2.6초 안에 다음 문제를 풀면 "쉿!" 팝업이 영영 남았다.
   useEffect(() => {
-    const r = priv?.lastResult;
     if (!priv) return;
-    if (!hasSnapshot.current) {
-      hasSnapshot.current = true;
+    const curAt = priv.lastResult?.at ?? 0;
+    if (!seenResultRef.current || seenResultRef.current.id !== priv.me.id) {
+      seenResultRef.current = { id: priv.me.id, at: curAt };
       return;
     }
+    if (curAt === seenResultRef.current.at) return;
+    seenResultRef.current.at = curAt;
+    const r = priv.lastResult;
     if (!r?.secret) return;
     setSecretFlash({
       id: r.at,
       text: r.secret === 'BRUSH' ? `황금 붓 · 물감 +${r.gained}` : `행운 문제 · 물감 +${SECRET_LUCKY_PAINT}`,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastResultAt,priv?.me.id]);
+  }, [lastResultAt, priv?.me.id]);
   useEffect(() => {
     if (!secretFlash) return undefined;
     const id = window.setTimeout(() => setSecretFlash(null), SECRET_FLASH_MS);
@@ -538,7 +541,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
       flippedKeys={reveal?.flippedKeys}
       focusKey={!interactive && reveal ? focusTile : null}
       selectedKey={interactive ? selKey : reveal ? focusTile : null}
-      selectColor={isTarget ? myTeam?.main : '#9F1239'}
+      selectColor={interactive ? (isTarget ? myTeam?.main : '#9F1239') : priv.receipt?.ok ? myTeam?.main : '#9F1239'}
       trapKeys={priv.teamTrapKeys}
       markers={markers}
       pings={pings}
@@ -613,7 +616,11 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
         )}
       </header>
       <b>{priv.receipt.headline}</b>
-      {reveal && priv.receipt.round===reveal.round && (mine ? <button type="button" className="st-find" onClick={()=>{setFocusTile(mine.key);setTab('map')}}>{priv.receipt.ok?'성공':'실패'} · 내 칸 보기 {mine.label} →</button> : !priv.receipt.action && <p>이번에는 출격하지 않았어요.</p>)}
+      {reveal && priv.receipt.round === reveal.round && mine && (
+        <button type="button" className="st-find" onClick={() => { setFocusTile(mine.key); setTab('map'); }}>
+          {priv.receipt.ok ? '성공' : '실패'} · 내 칸 보기 {mine.label} →
+        </button>
+      )}
       {priv.receipt.detail && <p>{priv.receipt.detail}</p>}
       <dl>
         <div><dt>쓴 물감</dt><dd>{priv.receipt.paintSpent}</dd></div>
@@ -640,7 +647,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
           ) : null}
           <div>
             <b>{myTeam?.name ?? '팀 배정 대기'}</b>
-            <span role="status" className={toast||secretFlash?'st-message':''}>{online ? toast?.msg??secretFlash?.text??priv.me.name : '연결 끊김'}</span>
+            <span>{online ? priv.me.name : '연결 끊김'}</span>
           </div>
         </div>
         <div className="st-head-right">
@@ -652,6 +659,15 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
           </div>
         </div>
       </header>
+      {(toast || secretFlash) && (
+        <div
+          key={toast ? `t-${toast.id}` : `s-${secretFlash!.id}`}
+          className={`st-notice ${toast ? (toast.ok ? 'is-ok' : 'is-bad') : 'is-secret'}`}
+          role="status"
+        >
+          {toast ? toast.msg : secretFlash!.text}
+        </div>
+      )}
       <AtlasGuide open={guideOpen} onClose={closeGuide} initialTab="faq" />
       {inGame && tab === 'now' && !mapPicking && <PhaseHero pub={pub} priv={priv} />}
       {inGame && (tab !== 'now' || mapPicking) && (
@@ -1011,7 +1027,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
       {inGame && (
         <nav className="st-tabs" aria-label="화면 바꾸기">
           {TABS.map((t) => (
-            <button key={t.id} type="button" className={tab === t.id ? 'is-on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
+            <button key={t.id} type="button" className={tab === t.id ? 'is-on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => { setFocusTile(null); setTab(t.id); }}>
               <span aria-hidden>{renderTabIcon(t.id)}</span>
               {t.label}
               {t.id === 'mission' && priv.mission?.done && <i className="st-dot" />}

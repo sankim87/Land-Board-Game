@@ -15,3 +15,6 @@ it('keeps the whole brush in the visual viewport above the keyboard', () => {
     expect(p.top + 45).toBeLessThanOrEqual(v.bottom);
   }
 });
+it('falls back to the reserved header slot when the viewport is too narrow', () => {
+  expect(safeSpot(0, { top: 0, left: 0, right: 50, bottom: 568 }, [])).toBeUndefined();
+});

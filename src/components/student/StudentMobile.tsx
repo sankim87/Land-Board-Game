@@ -311,6 +311,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
       ? pub.lastResolution.movements.find((m) => m.trainId === myTrain.id) ?? null
       : null;
   const blockedStep = myMovement?.steps.find((s) => s.outcome === 'blocked');
+  const showingStop = inspectStop && !use3DBoard;
   const tailNeighbors =
     phase === 'FINALIZE' && canBuild && !myTrain?.draft.routeLocked && routeTailStationId
       ? nextStepEdges.map((e) => getOtherStation(e, routeTailStationId))
@@ -340,6 +341,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
       myTrain?.stationId,
       myTrain?.currentDestinationId,
       ...(phase === 'FINALIZE' ? routeStations : []),
+      ...(showingStop && blockedStep ? [blockedStep.fromStationId, blockedStep.toStationId] : []),
       ...tailNeighbors,
       selectedEdge?.from,
       selectedEdge?.to,
@@ -399,10 +401,10 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
         fill
         focusStationId={myTrain.stationId}
         fitStationIds={
-          inspectStop && blockedStep ? [blockedStep.fromStationId, blockedStep.toStationId] : fitStationIds
+          showingStop && blockedStep ? [blockedStep.fromStationId, blockedStep.toStationId] : fitStationIds
         }
-        stopTrace={inspectStop ? blockedStep : undefined}
-        cameraKey={`${phase}_${pub.round}_${inspectStop}`}
+        stopTrace={showingStop ? blockedStep : undefined}
+        cameraKey={`${phase}_${pub.round}_${showingStop}`}
         labelStationIds={labelStationIds}
         ghostPathEdgeIds={ghostPathEdgeIds}
         preview={boardPreview}
@@ -886,7 +888,26 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
           </button>
         </div>
         {myMovement && <TravelledRoute map={pub.map} movement={myMovement} />}
-        {blockedStep && myReceipt.stoppedReason?<button className="jx-stop-cause" type="button" aria-pressed={inspectStop} onClick={()=>{setInspectStop(!inspectStop);setReceiptOpen(false);setUse3DBoard(false)}}>{inspectStop?codeOf(blockedStep.fromStationId)+' 정차 · 점선은 미통과 · 전체 보기':'멈춘 이유 · '+myReceipt.stoppedReason+' → 지도'}</button>:<p className="jx-sheet-sub">{myReceipt.stoppedReason??myReceipt.movementSummary}</p>}
+        {blockedStep && myReceipt.stoppedReason ? (
+          <button
+            className="jx-stop-cause"
+            type="button"
+            aria-pressed={showingStop}
+            onClick={() => {
+              setInspectStop(!showingStop);
+              setReceiptOpen(false);
+              setUse3DBoard(false);
+            }}
+          >
+            {showingStop
+              ? `${codeOf(blockedStep.fromStationId)} 정차 · 점선은 미통과 · 전체 보기`
+              : `멈춘 이유 · ${myReceipt.stoppedReason} → 지도`}
+          </button>
+        ) : (
+          <p className="jx-sheet-sub">
+            {myReceipt.stoppedReason ? `✕ ${myReceipt.stoppedReason}` : myReceipt.movementSummary}
+          </p>
+        )}
         <div className="jx-chip-row is-wrap">
           {myReceipt.delivered && <span className="jx-pill is-gold">도착 +4점</span>}
           {paid > 0 && <span className="jx-pill is-red mono">통행료 −{paid}C</span>}
@@ -918,7 +939,21 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                   </div>
                   {myReceipt.stoppedReason && (
                     <div style={{ color: 'var(--accent-crimson-ink)', fontWeight: 800 }}>
-                      {blockedStep?<button type="button" className="jx-stop-cause" onClick={()=>{setUse3DBoard(false);setInspectStop(true);setReceiptOpen(false)}}>멈춘 이유 · {myReceipt.stoppedReason} → 지도 보기</button>:myReceipt.stoppedReason}
+                      {blockedStep ? (
+                        <button
+                          type="button"
+                          className="jx-stop-cause"
+                          onClick={() => {
+                            setUse3DBoard(false);
+                            setInspectStop(true);
+                            setReceiptOpen(false);
+                          }}
+                        >
+                          멈춘 이유 · {myReceipt.stoppedReason} → 지도 보기
+                        </button>
+                      ) : (
+                        `✕ 멈춘 이유: ${myReceipt.stoppedReason}`
+                      )}
                     </div>
                   )}
                   {myReceipt.delivered && (
@@ -1511,7 +1546,15 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                   <button type="button" className="jx-menu-item" aria-pressed={rulersOn} onClick={toggleRulers}>
                     <MapIcon size={17} /> 좌표 눈금 {rulersOn ? '끄기' : '켜기'}
                   </button>
-                  <button type="button" className="jx-menu-item" aria-pressed={use3DBoard} onClick={() => setUse3DBoard((v) => !v)}>
+                  <button
+                    type="button"
+                    className="jx-menu-item"
+                    aria-pressed={use3DBoard}
+                    onClick={() => {
+                      if (!use3DBoard) setInspectStop(false);
+                      setUse3DBoard((v) => !v);
+                    }}
+                  >
                     <TrainIcon size={17} /> {use3DBoard ? '2D 지도로 보기' : '3D 지도로 보기'}
                   </button>
                   <details className="jx-menu-item is-details">
