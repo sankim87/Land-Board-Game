@@ -1,3 +1,4 @@
+import { relayAction } from '../games/junction/engine/relay.js';
 import { runBotActionsForPhase, spawnBots } from '../games/junction/engine/bots.js';
 import {
   JunctionEngine,
@@ -271,6 +272,7 @@ export class RoomManager {
   }
 
   private triggerBotsIfNeeded(room: RoomRecord): boolean {
+    if (room.engine.relay) return false;
     const phaseKey = `${room.engine.isPractice ? 'P' : 'M'}_${room.engine.round}_${room.engine.phase}`;
     if (room.botActedPhaseKey === phaseKey) return false;
     if (
@@ -301,7 +303,7 @@ export class RoomManager {
           room.botActedPhaseKey = null;
         }
         const botsActed = this.triggerBotsIfNeeded(room);
-        if (res.phaseChanged || botsActed) {
+        if (res.phaseChanged || botsActed || (room.engine.relay?.stage === 'drive' && res.changed)) {
           this.broadcastRoomState(room);
         } else if (res.changed) {
           this.broadcastTimerTick(room);
@@ -343,7 +345,13 @@ export class RoomManager {
           }
         }
 
-        if (tick.phaseChanged || botsActed || hotspotTurnedOn || takeoverCrossed) {
+        if (
+          tick.phaseChanged ||
+          botsActed ||
+          hotspotTurnedOn ||
+          takeoverCrossed ||
+          (room.engine.relay?.stage === 'drive' && !room.engine.paused)
+        ) {
           this.broadcastRoomState(room);
         } else {
           this.broadcastTimerTick(room);
@@ -380,6 +388,9 @@ export class RoomManager {
     const action = typeof msg.action === 'string' ? msg.action : '';
     const actionId = typeof msg.actionId === 'string' ? msg.actionId : undefined;
     const engine = room.engine;
+    const relayStateBefore = engine.relay
+      ? `${engine.phase}:${engine.relay.stage}:${engine.relay.last}`
+      : engine.phase;
 
     let result: { ok: boolean; error?: string; notice?: string } = {
       ok: false,
@@ -387,8 +398,12 @@ export class RoomManager {
     };
 
     try {
-      // -------------------- TEACHER COMMANDS --------------------
-      if (action.startsWith('teacher:')) {
+      if (engine.relay || action === 'teacher:startRelay') {
+        result = relayAction(engine, session.role, session.playerId, action, msg);
+        if (result.ok && (action === 'teacher:startRelay' || action === 'teacher:returnToLobby')) {
+          room.botActedPhaseKey = null;
+        }
+      } else if (action.startsWith('teacher:')) {
         if (session.role !== 'teacher') {
           this.sendJson(session.ws, { type: 'error', message: '교사 권한이 필요해요.' });
           return;
@@ -491,11 +506,19 @@ export class RoomManager {
                 : engine.setTotalRounds(Math.trunc(n));
             break;
           }
+          case 'teacher:setRelayLobby':
+            if (engine.phase === 'LOBBY' && typeof msg.live === 'boolean') {
+              engine.relayLobby = msg.live;
+              const wasBriefing = engine.tutorialSync.active;
+              const syncRes = engine.setTutorialSync({ active: false, stepIdx: 0, beatIdx: 0 });
+              result = wasBriefing ? syncRes : { ok: true };
+            }
+            break;
           case 'teacher:setTutorialSync': {
             const active = typeof msg.active === 'boolean' ? msg.active : undefined;
             const stepIdx = msg.stepIdx === undefined ? undefined : parseFiniteNumber(msg.stepIdx) ?? undefined;
             const beatIdx = msg.beatIdx === undefined ? undefined : parseFiniteNumber(msg.beatIdx) ?? undefined;
-            result = engine.setTutorialSync({ active, stepIdx, beatIdx });
+            result = engine.setTutorialSync({ active, stepIdx, beatIdx, relay: engine.phase === 'LOBBY' && engine.relayLobby });
             break;
           }
           case 'teacher:returnToLobby':
@@ -577,10 +600,8 @@ export class RoomManager {
           default:
             break;
         }
-      }
-
-      // -------------------- STUDENT COMMANDS --------------------
-      if (action.startsWith('student:')) {
+      } else if (action.startsWith('student:')) {
+        // -------------------- STUDENT COMMANDS --------------------
         if (session.role !== 'student' || !session.playerId) {
           this.sendJson(session.ws, { type: 'error', message: '학생 세션이 필요해요.' });
           return;
@@ -741,7 +762,11 @@ export class RoomManager {
       ...result,
     });
 
-    if (result.ok) {
+    const relayStateAfter = engine.relay
+      ? `${engine.phase}:${engine.relay.stage}:${engine.relay.last}`
+      : engine.phase;
+
+    if (result.ok || relayStateAfter !== relayStateBefore) {
       this.broadcastRoomState(room);
     }
   }

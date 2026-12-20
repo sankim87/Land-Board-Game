@@ -1,0 +1,62 @@
+import type { QuizQuestionPublicForStudent } from './types.js';
+export type QuizOrder = 'tiered' | 'random' | 'sequence';
+export type RelayStage = 'drive' | 'plan' | 'vote' | 'reveal' | 'finish';
+export interface RelayPublic {
+  stage: RelayStage;
+  paired?: boolean;
+  signals: boolean;
+  balanced: boolean;
+  visibility: EnergyVisibility;
+  inner: string[];
+  outer: string[];
+  claimed: string[];
+  options: string[][];
+  red: string[];
+  owners: Record<string, string[]>;
+  quizOrder: QuizOrder;
+  shuffleChoices: boolean;
+  votes: number[];
+  teams: {
+    id: string;
+    energy: number | null;
+    goals: string[];
+    earned: number;
+    pending: boolean;
+    passed: boolean;
+    driver: string;
+    miners: string[];
+    drivers: string[];
+    steps: number;
+  }[];
+}
+export interface RelayPrivate {
+  id: string;
+  role: 'driver' | 'power';
+  energy: number;
+  myTurn: boolean;
+  destination?: string;
+  marks?: string[];
+  star?: boolean;
+  representative: boolean;
+  queued: string | null;
+  reroute: boolean;
+  vote: number | null;
+  question?: QuizQuestionPublicForStudent & {
+    serial: number;
+    charging: number;
+    feedback?: boolean;
+    correctAnswer?: string;
+  };
+}
+export function teamCount(n: number) {
+  return Math.min(8, Math.max(1, Math.floor(n / 2)));
+}
+
+export type EnergyVisibility = 'private' | 'meeting' | 'live';
+export const relayRates = {
+  standard: { rate: 11, bonus: 50, assist: 0 },
+  balanced: { rate: 13, bonus: 25, assist: 20 },
+} as const;
+export function departureEnergy(gap: number, assist: number) {
+  return Math.min(100, Math.max(0, gap) * assist);
+}

@@ -111,6 +111,8 @@ export const App: React.FC = () => {
   /** 교사 화면이 대기실·게임 중·결산 중 어디인지 (게임 중에는 "게임 바꾸기" 독을 숨긴다) */
   const [hostStage, setHostStage] = useState<HostStage>('lobby');
   const followingRef = useRef(false);
+  const [guideRelay, setGuideRelay] = useState(true);
+  const openRules = (relay = false) => { setGuideRelay(relay); setTutorialOpen(true); };
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [demoCtx, setDemoCtx] = useState<DemoSwitchContext | null>(null);
   const [transportMode, setTransportMode] = useState<TransportMode | null>(null);
@@ -768,10 +770,10 @@ export const App: React.FC = () => {
           roomCode={active.roomCode}
           hostToken={active.hostToken}
           onOpenDisplayWindow={openDisplayWindow}
-          onOpenTutorial={() => setTutorialOpen(true)}
+          onOpenTutorial={openRules}
           onExit={() => void exitToPortal({ clearHost: true })}
         />
-        <GuidedTutorial open={tutorialOpen} context="teacher" onClose={() => setTutorialOpen(false)} />
+        <GuidedTutorial relay={guideRelay} open={tutorialOpen} context="teacher" onClose={() => setTutorialOpen(false)} />
         {demoBar}
         {overlays}
       </>
@@ -786,10 +788,10 @@ export const App: React.FC = () => {
           roomCode={active.roomCode}
           playerId={active.playerId}
           pin={active.pin}
-          onOpenTutorial={() => setTutorialOpen(true)}
+          onOpenTutorial={openRules}
           onExit={() => void exitToPortal({ clearStudent: true })}
         />
-        <GuidedTutorial open={tutorialOpen} context="student" onClose={() => setTutorialOpen(false)} />
+        <GuidedTutorial relay={guideRelay} open={tutorialOpen} context="student" onClose={() => setTutorialOpen(false)} />
         {refreshGuard}
         {demoBar}
         {overlays}
@@ -831,7 +833,7 @@ export const App: React.FC = () => {
               {roomPeek && roomPeek !== 'NOT_FOUND' && roomPeek.game === 'color-atlas' ? '컬러 아틀라스' : '분기점'} 학생 입장
             </span>
           </div>
-          <button className="btn btn-sm btn-ghost" onClick={() => setTutorialOpen(true)}>
+          <button className="btn btn-sm btn-ghost" onClick={() => openRules(true)}>
             <BookIcon size={16} /> 규칙 보기
           </button>
         </header>
@@ -946,7 +948,7 @@ export const App: React.FC = () => {
                 type="button"
                 className="btn btn-sm btn-ghost"
                 style={{ fontSize: 13.5 }}
-                onClick={() => setTutorialOpen(true)}
+                onClick={() => openRules(true)}
               >
                 <BookIcon size={15} /> 게임 규칙 배우기
               </button>
@@ -962,7 +964,7 @@ export const App: React.FC = () => {
           </div>
         </main>
 
-        <GuidedTutorial open={tutorialOpen} context="student" onClose={() => setTutorialOpen(false)} />
+        <GuidedTutorial relay={guideRelay} open={tutorialOpen} context="student" onClose={() => setTutorialOpen(false)} />
         {overlays}
       </div>
     );
@@ -1010,7 +1012,7 @@ export const App: React.FC = () => {
           <button className="btn btn-sm btn-ghost" onClick={backToLanding}>
             ← 게임 선택
           </button>
-          <button className="btn btn-sm btn-agree" onClick={() => setTutorialOpen(true)}>
+          <button className="btn btn-sm btn-agree" onClick={() => openRules(true)}>
             <BookIcon size={16} /> 규칙 · Q&A
           </button>
         </div>
@@ -1056,7 +1058,7 @@ export const App: React.FC = () => {
           <div>
             <h1 className="portal-h1">분기점</h1>
             <p className="portal-lead">
-              통행권과 크레딧으로 노선을 여는 3D 철도 협상 보드게임
+              퀴즈로 에너지를 모으고 한 칸씩 교대 운전하는 3D 철도 배송 게임
             </p>
           </div>
 
@@ -1275,7 +1277,7 @@ export const App: React.FC = () => {
 
       </main>
 
-      <GuidedTutorial open={tutorialOpen} context="portal" onClose={() => setTutorialOpen(false)} />
+      <GuidedTutorial relay={guideRelay} open={tutorialOpen} context="portal" onClose={() => setTutorialOpen(false)} />
       {overlays}
     </div>
   );

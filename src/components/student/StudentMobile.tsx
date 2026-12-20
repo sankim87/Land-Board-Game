@@ -1,3 +1,6 @@
+import { createPortal } from 'react-dom';
+import { GuidedTutorial } from '../tutorial/GuidedTutorial.js';
+import {RelayPhone} from '../relay/Relay.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   getAdjacentEdges,
@@ -50,7 +53,7 @@ interface StudentMobileProps {
   roomCode: string;
   playerId: string;
   pin: string;
-  onOpenTutorial: () => void;
+  onOpenTutorial: (relay?: boolean) => void;
   onExit: () => void;
 }
 
@@ -108,6 +111,8 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
 
   const myTrain = view?.myTrain ?? null;
   const pub = view?.publicBoard ?? null;
+  const [lesson, setLesson] = useState<'rules' | 'practice' | null>(null);
+  useEffect(() => { setLesson(null); }, [pub?.phase, pub?.relayLobby]);
 
   // Floating +N micro-pop feedback when student's score or credit wallet increases
   useEffect(() => {
@@ -256,6 +261,8 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
       </div>
     );
   }
+
+  if (pub.relay) return <RelayPhone view={view} send={send} error={error || toast} connected={connected} />;
 
   const { me, myQuiz, myOffers, myReceipt } = view;
   const roleLabel = me.isSpectator
@@ -1270,9 +1277,11 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                 </div>
               </div>
 
-              <button className="btn btn-lg btn-agree" style={{ width: '100%' }} onClick={onOpenTutorial}>
-                <BookIcon size={17} /> 시작 전 1분 규칙 가이드 보기
+              <button className="btn btn-lg btn-agree" style={{ width: '100%' }} onClick={() => pub.relayLobby !== false ? setLesson("rules") : onOpenTutorial(false)}>
+                <BookIcon size={17} /> {pub.relayLobby !== false ? '37초 모션 규칙 보기' : '시작 전 모션 규칙 보기'}
               </button>
+              {pub.relayLobby !== false && <button className="btn btn-lg btn-outline" onClick={() => setLesson('practice')}>바로 한 칸 운전 연습</button>}
+              {lesson && createPortal(<GuidedTutorial open relay practice={lesson === 'practice'} onClose={() => setLesson(null)} />, document.body)}
             </div>
           )}
 
@@ -1486,7 +1495,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                 className="jx-menu-item"
                 onClick={() => {
                   setMenuOpen(false);
-                  onOpenTutorial();
+                  onOpenTutorial(pub.phase === 'LOBBY' && pub.relayLobby !== false);
                 }}
               >
                 <BookIcon size={17} /> 규칙·Q&amp;A
