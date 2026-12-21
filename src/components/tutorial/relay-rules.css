@@ -89,3 +89,13 @@
 
 .rt-theme-junction .rt-stage-box { overflow: clip; }
 .rt-theme-junction .rt-close:focus-visible { outline-offset: -4px; }
+.rr-work-ring {
+  fill: none;
+  stroke: #f59e0b;
+  stroke-width: 22;
+  stroke-dasharray: 34 22;
+  transition: opacity 0.4s ease;
+}
+.rr-work-ring.is-hidden {
+  opacity: 0;
+}
