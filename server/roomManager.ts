@@ -510,6 +510,7 @@ export class RoomManager {
           case 'teacher:setRelayLobby':
             if (engine.phase === 'LOBBY' && typeof msg.live === 'boolean') {
               engine.relayLobby = msg.live;
+              if (typeof msg.turns === 'boolean') engine.relayTurns = msg.turns;
               const wasBriefing = engine.tutorialSync.active;
               const syncRes = engine.setTutorialSync({ active: false, stepIdx: 0, beatIdx: 0 });
               result = wasBriefing ? syncRes : { ok: true };

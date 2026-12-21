@@ -9,12 +9,15 @@ import React, { useState } from 'react';
 import { soundEngine } from '../../../platform/audio/soundEngine.js';
 import { RulesTheater } from '../rules-theater/RulesTheater.js';
 import {relayScenes,RelayFaq} from './relayRuleScenes.js';
+import { turnScenes, TurnFaq } from './turnRuleScenes.js';
 import { buildJunctionScenes } from './junctionRuleScenes.js';
 import { BRIEFING_SCENE_BEATS, BRIEFING_SCENE_COUNT } from '../../../games/junction/shared/briefing.js';
 import '../junction/junction-polish.css';
 
 export interface GuidedTutorialProps {
   relay?: boolean;
+  /** 턴제 배송 규칙을 보여 준다 */
+  turns?: boolean;
   practice?: boolean;
   open: boolean;
   context?: 'portal' | 'teacher' | 'student' | 'display';
@@ -263,6 +266,7 @@ const FaqPanel: React.FC = () => {
 export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({
   open,
   relay = false,
+  turns = false,
   practice = false,
   projectorMode = false,
   syncedStepIdx,
@@ -270,17 +274,19 @@ export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({
   onSyncChange,
   initialTab = 'guide',
   onClose,
-}) => (
+}) => {
+  const live = turns ? turnScenes : relayScenes;
+  return (
   <RulesTheater
     open={open}
     onClose={onClose}
     theme="junction"
     brandIcon="./assets/png/locomotive-icon.png"
-    key={relay?"relay":"classic"}
-    brandName={relay?"릴레이 배송":"분기점"}
-    initialScene={relay && practice ? relayScenes.length - 1 : 0}
-    scenes={relay?relayScenes:JUNCTION_SCENES}
-    faq={relay?<RelayFaq/>:<FaqPanel />}
+    key={relay ? (turns ? "turns" : "relay") : "classic"}
+    brandName={relay ? (turns ? "턴제 배송" : "릴레이 배송") : "분기점"}
+    initialScene={relay && practice ? live.length - 1 : 0}
+    scenes={relay ? live : JUNCTION_SCENES}
+    faq={relay ? (turns ? <TurnFaq /> : <RelayFaq />) : <FaqPanel />}
     faqCount={relay?undefined:FAQ_ITEMS.length}
     initialTab={projectorMode ? 'guide' : initialTab}
     syncedScene={syncedStepIdx}
@@ -289,4 +295,5 @@ export const GuidedTutorial: React.FC<GuidedTutorialProps> = ({
     projector={projectorMode}
     onTick={() => soundEngine.playClick()}
   />
-);
+  );
+};

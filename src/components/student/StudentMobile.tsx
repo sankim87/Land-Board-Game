@@ -53,7 +53,7 @@ interface StudentMobileProps {
   roomCode: string;
   playerId: string;
   pin: string;
-  onOpenTutorial: (relay?: boolean) => void;
+  onOpenTutorial: (relay?: boolean, turns?: boolean) => void;
   onExit: () => void;
 }
 
@@ -1319,10 +1319,10 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
               </div>
 
               <button className="btn btn-lg btn-agree" style={{ width: '100%' }} onClick={() => pub.relayLobby !== false ? setLesson("rules") : onOpenTutorial(false)}>
-                <BookIcon size={17} /> {pub.relayLobby !== false ? '37초 모션 규칙 보기' : '시작 전 모션 규칙 보기'}
+                <BookIcon size={17} /> {pub.relayLobby !== false ? (pub.relayTurns !== false ? '38초 모션 규칙 보기' : '37초 모션 규칙 보기') : '시작 전 모션 규칙 보기'}
               </button>
-              {pub.relayLobby !== false && <button className="btn btn-lg btn-outline" onClick={() => setLesson('practice')}>바로 한 칸 운전 연습</button>}
-              {lesson && createPortal(<GuidedTutorial open relay practice={lesson === 'practice'} onClose={() => setLesson(null)} />, document.body)}
+              {pub.relayLobby !== false && <button className="btn btn-lg btn-outline" onClick={() => setLesson('practice')}>{pub.relayTurns !== false ? '바로 석탄 쓰기 연습' : '바로 한 칸 운전 연습'}</button>}
+              {lesson && createPortal(<GuidedTutorial open relay turns={pub.relayTurns !== false} practice={lesson === 'practice'} onClose={() => setLesson(null)} />, document.body)}
             </div>
           )}
 
@@ -1536,7 +1536,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({
                 className="jx-menu-item"
                 onClick={() => {
                   setMenuOpen(false);
-                  onOpenTutorial(pub.phase === 'LOBBY' && pub.relayLobby !== false);
+                  onOpenTutorial(pub.phase === 'LOBBY' && pub.relayLobby !== false, pub.relayTurns !== false);
                 }}
               >
                 <BookIcon size={17} /> 규칙·Q&amp;A

@@ -10,14 +10,13 @@ import {
   BREAK_COST,
   COAL,
   MAX_VIAS,
-  MINE_BONUS,
-  MINE_RATE,
   REVEAL_SECONDS,
   SETTLE_SECONDS,
   TURN_SECONDS,
   barrierBlockReason,
   barrierRails,
   dealCoal,
+  mineYield,
   planRoute,
   reopenRound,
 
@@ -290,7 +289,7 @@ export function tickTurn(e: JunctionEngine) {
       const q = r.tickets[pid];
       const here = active.includes(pid);
       // 문제를 16초 넘게 붙들고 있으면 그 학생의 곡괭이가 멈춘다.
-      if (here && r.clock - q.issued <= 16) dig(r, t, pid, MINE_RATE / active.length);
+      if (here && r.clock - q.issued <= 16) dig(r, t, pid, mineYield(e.map.rows).rate / active.length);
       if (q.next !== undefined && q.next <= r.clock) draw(r, pid, e.round);
       else if (e.participants.get(pid)?.isBot && q.feedback === undefined && r.clock - q.issued >= 6)
         answer(e, t, pid, Math.random() < 0.7);
@@ -305,7 +304,7 @@ function dig(r: RelayState, t: Team, pid: string, energy: number) {
 function answer(e: JunctionEngine, t: Team, pid: string, correct: boolean) {
   const r = e.relay!;
   const n = Math.max(1, t.miners.filter((p) => connected(e, p)).length);
-  if (correct) dig(r, t, pid, MINE_BONUS / n);
+  if (correct) dig(r, t, pid, mineYield(e.map.rows).bonus / n);
   grade(r, pid, correct);
 }
 
@@ -495,6 +494,7 @@ export function turnPrivate(e: JunctionEngine, t: Team, pid: string): TurnPrivat
     signal: !!mine?.signal,
     duties: list.map((d) => ({
       name: e.participants.get(d.pid)?.name ?? '–',
+      me: d.pid === pid,
       map: d.map,
       scout: d.scout,
       signal: d.signal,

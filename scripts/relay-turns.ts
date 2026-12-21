@@ -7,7 +7,7 @@ import { bestPath } from '../games/junction/shared/relayMap';
 import { barrierRails, planRoute, wholeCoal } from '../games/junction/shared/relayTurns';
 
 type Block = 'read' | 'random' | 'never';
-const games = Number(process.argv[2] ?? 150);
+const games = Number(process.argv[2] ?? 100);
 const size = process.argv[3] ?? '10x10';
 const per = Number(process.argv[4] ?? 3);
 let seed = 1;
@@ -52,7 +52,7 @@ function play(policy: (team: number) => Block) {
   // 담당 이름과 상관없이 모둠원이 차례로 눌러 보고 담당인 사람의 명령만 통과한다.
   const team = (i: number, action: string, more: object) =>
     r.teams[i].miners.some((p) => act(p, action, more).ok);
-  const stat = { placed: 0, landed: 0, mid: 0, meetings: 0, watch: 0, late: 0, firsts: 0, reach: 0 };
+  const stat = { placed: 0, landed: 0, mid: 0, meetings: 0, watch: 0, late: 0, firsts: 0, reach: 0, spare: 0, free: 0 };
   let key = '',
     leader: number[] = [];
   while (r.stage !== 'finish') {
@@ -94,6 +94,9 @@ twist(t.at, t.destination!);
           const coal = wholeCoal(t.energy),
             need = r.turn!.teams[t.id].route.length;
           if (coal >= need) stat.reach++;
+          // 1칸을 빼도 도착하면 길막기가 공짜나 다름없다. 이런 확정이 많으면 고민이 사라진다.
+          if (coal > need) stat.free++;
+          stat.spare += Math.max(0, coal - need);
           // 막느라 도착을 놓치면 막지 않는다.
           if (policy(i) === 'never' || coal < 1 || (coal >= need && coal - 1 < need)) return;
           let rail = pick(open);
@@ -163,6 +166,8 @@ twist(t.at, t.destination!);
     '마지막 턴 역전': win.some((i) => leader.includes(i)) ? 0 : 1,
     '길 위에서 재회의': stat.mid / stat.meetings,
     '한 턴에 도착 가능': stat.reach / 40,
+    '고민 없는 확정': stat.free / 40,
+    '도착하고 남는 칸': stat.spare / 40,
     '후착 비율': stat.late / (stat.late + stat.firsts || 1),
     '턴당 바리케이드': stat.placed / 5,
     '막은 비율': stat.placed ? stat.landed / stat.placed : 0,

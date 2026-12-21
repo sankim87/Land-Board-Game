@@ -7,3 +7,4 @@ export const BRIEFING_SCENE_BEATS: readonly number[] = [4, 6, 5, 4, 5, 7, 3, 3, 
 export const BRIEFING_SCENE_COUNT = BRIEFING_SCENE_BEATS.length;
 
 export const RELAY_SCENE_BEATS: readonly number[] = [3, 2, 3, 1, 1];
+export const TURN_SCENE_BEATS: readonly number[] = [2, 2, 2, 2, 1];

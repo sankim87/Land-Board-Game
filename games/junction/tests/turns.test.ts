@@ -153,7 +153,7 @@ describe('턴제 배송', () => {
     expect(me(e, scout).rivals).toHaveLength(3);
     expect(me(e, pilot).rivals).toHaveLength(0);
   });
-  it('모두 함께 캔다: 40초 기본 400 E, 정답 보너스, 낸 만큼 나눠 갖는다', () => {
+  it('모두 함께 캔다: 초당 8 E, 정답 100 E, 낸 만큼 나눠 갖는다', () => {
     const e = game(6);
     advance(e);
     const r = e.relay!,
@@ -162,13 +162,13 @@ describe('턴제 배송', () => {
     const ticket = r.tickets[pid];
     expect(t.miners.every((p) => e.projectStudentPrivate(p)!.relay!.question)).toBe(true);
     expect(send(e, pid, 'relayAnswer', { serial: ticket.serial, answer: r.questions[ticket.index].acceptedAnswers[0] }).ok).toBe(true);
-    expect(t.energy).toBeCloseTo(130 / t.miners.length);
+    expect(t.energy).toBeCloseTo(100 / t.miners.length);
     tick(e, 10);
-    expect(t.energy).toBeCloseTo(130 / t.miners.length + 100);
-    expect(r.teams[1].energy).toBeCloseTo(100);
+    expect(t.energy).toBeCloseTo(100 / t.miners.length + 80);
+    expect(r.teams[1].energy).toBeCloseTo(80);
     e.markDisconnected(r.teams[1].miners[0]);
     tick(e, 1);
-    expect(r.teams[1].energy).toBeCloseTo(110);
+    expect(r.teams[1].energy).toBeCloseTo(88);
     tick(e, 100);
   });
   it('캔 비율대로 1칸씩 나누고 합이 맞는다', () => {

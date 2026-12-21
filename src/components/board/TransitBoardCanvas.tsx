@@ -1,4 +1,5 @@
 import { RelayMarkers } from '../relay/RelayMarkers.js';
+import { TurnMarkers } from '../relay/TurnMarkers.js';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { BoardToolDrawer } from '../shell/BoardToolDrawer.js';
 import type {
@@ -1698,6 +1699,7 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                 </g>
               );
             })()}
+            {board.relay?.turn && <TurnMarkers under board={board} posOf={posOf} mine={highlightTrainId} me={relayRoute} />}
             {Array.from(trainsByStation.entries()).map(([stId, stationTrains]) => {
               const base = posOf(stId);
               const folded = board.relay && stationTrains.length > 1;

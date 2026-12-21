@@ -401,6 +401,8 @@ export interface TutorialSyncState {
 
 export interface PublicBoardView {
   relayLobby?: boolean;
+  /** 대기실에서 고른 진행 방식. true = 턴제, false = 실시간 운행 */
+  relayTurns?: boolean;
   relay?: import('./relay.js').RelayPublic;
   viewKind: 'public';
   roomCode: string;

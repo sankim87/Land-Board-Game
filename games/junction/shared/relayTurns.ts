@@ -17,9 +17,12 @@ export const SETTLE_SECONDS = 4;
 
 /** 석탄 1칸 = 100 E */
 export const COAL = 100;
-/** 모둠 전체가 초마다 캐는 양과 정답 하나의 보너스. 접속한 인원으로 나눈다. */
-export const MINE_RATE = 10;
-export const MINE_BONUS = 130;
+/**
+ * 모둠 전체가 초마다 캐는 양과 정답 하나의 보너스. 접속한 인원으로 나눈다.
+ * 8×8은 배송 거리가 3분의 2라서 채굴량도 그만큼 낮춘다. 많이 캐면 석탄이 남아돌아
+ * 이동과 길막기 사이의 고민이 사라진다. 수치는 scripts/relay-turns.ts로 맞췄다.
+ */
+export const mineYield = (rows: number) => (rows >= 10 ? { rate: 8, bonus: 100 } : { rate: 5, bonus: 70 });
 export const BARRIER_COST = 1;
 /** 바리케이드를 뚫는 값. 그대로 놓은 모둠이 받는다. */
 export const BREAK_COST = 2;
@@ -171,7 +174,7 @@ export interface TurnPrivate {
   map: boolean;
   scout: boolean;
   signal: boolean;
-  duties: { name: string; map: boolean; scout: boolean; signal: boolean; ready: boolean }[];
+  duties: { name: string; me: boolean; map: boolean; scout: boolean; signal: boolean; ready: boolean }[];
   route: string[];
   vias: string[];
   /** 정찰 담당에게만 보인다 */

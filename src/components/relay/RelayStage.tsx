@@ -18,6 +18,10 @@ export function competitionRank(scores: number[], score: number) {
   return 1 + scores.filter((s) => s > score).length;
 }
 
+/** 턴제는 총점이 같으면 남은 석탄 칸 수로 순위를 가른다. 석탄은 1점을 넘지 못한다. */
+export function finalScore(b: Board, t: Train) {
+  return t.score + (b.relay?.turn?.teams.find((x) => x.id === t.id)?.coal ?? 0) / 10000;
+}
 /** 각 단이 올라오는 시각(초). 효과음과 CSS 지연이 같은 표를 쓴다. */
 export const PODIUM_BEATS = { 3: 0.5, 2: 1.6, 1: 2.9, rest: 4.2 } as const;
 
@@ -47,9 +51,13 @@ const CONFETTI = Array.from({ length: 26 }, (_, i) => ({
 
 /** 최종 도착 순위 시상대. mine이 있으면 학생 폰용으로 우리 모둠을 강조한다. */
 export function RelayPodium({ b, mine }: { b: Board; mine?: string }) {
-  const trains = [...b.trains].sort((a, c) => c.score - a.score);
-  const scores = trains.map((t) => t.score);
-  const rankOf = (t: Train) => competitionRank(scores, t.score);
+  const trains = [...b.trains].sort((a, c) => finalScore(b, c) - finalScore(b, a));
+  const scores = trains.map((t) => finalScore(b, t));
+  const rankOf = (t: Train) => competitionRank(scores, finalScore(b, t));
+  const coalOf = (t: Train) =>
+    trains.some((o) => o !== t && o.score === t.score)
+      ? b.relay?.turn?.teams.find((x) => x.id === t.id)?.coal
+      : null;
   const rest = trains.filter((t) => rankOf(t) > 3);
   const me = trains.find((t) => t.id === mine);
   const myRank = me ? rankOf(me) : null;
@@ -93,6 +101,7 @@ export function RelayPodium({ b, mine }: { b: Board; mine?: string }) {
                 <span className="rl-medal">{rank}</span>
                 {group.length > 1 && <small>공동 {rank}위</small>}
                 <strong>{group[0].score}점</strong>
+                {coalOf(group[0]) != null && <small>남은 석탄 {coalOf(group[0])}칸</small>}
               </div>
             </div>
           );
@@ -290,6 +299,10 @@ export function useRelayAudio(b: Board | null, display: boolean): void {
     } else if (r.stage === 'plan') play('phase');
     else if (r.stage === 'vote') play('card-flip');
     else if (r.stage === 'reveal') play('blocked');
+    else if (r.stage === 'meet') play('phase');
+    else if (r.stage === 'mine') play('phase-big');
+    else if (r.stage === 'commit') play('card-flip');
+    else if (r.stage === 'watch') soundEngine.playWhistle();
     else if (r.stage === 'finish') {
       soundEngine.duck(6);
       play('phase-big');
@@ -301,14 +314,19 @@ export function useRelayAudio(b: Board | null, display: boolean): void {
     }
   });
   // 남은 5초: 운행과 회의 끝을 째깍 소리로 알린다.
-  const sec = b && !b.paused && r && (r.stage === 'drive' || r.stage === 'plan') ? b.timerRemainingSec : -1;
+  const sec = b && !b.paused && r && ['drive', 'plan', 'meet', 'mine', 'commit'].includes(r.stage) ? b.timerRemainingSec : -1;
   useOnChange(sec, (next) => {
     if (next > 0 && next <= 5) play(next <= 3 ? 'tick-urgent' : 'tick');
   });
   // 운행 중 어느 모둠이든 배송하면 전광판에서 팡.
   const total = b ? b.trains.reduce((a, t) => a + t.score, 0) : 0;
   useOnChange(total, (next, prev) => {
-    if (r?.stage === 'drive' && next > prev && ownerRef.current) soundEngine.playDelivery();
+    if ((r?.stage === 'drive' || r?.stage === 'watch') && next > prev && ownerRef.current) soundEngine.playDelivery();
+  });
+  // 관람 중 열차가 바리케이드에 부딪히면 쿵.
+  const crashes = r?.stage === 'watch' ? (r.turn?.log.filter((x) => x.kind !== 'deliver').length ?? 0) : 0;
+  useOnChange(crashes, (next, prev) => {
+    if (next > prev) play('blocked');
   });
   // 운행 중 역 공사 통행료가 발생하면 배송음 직후 코인 소리.
   const tollCount = (r?.works ?? []).reduce((sum, w) => sum + w.paid.length, 0);

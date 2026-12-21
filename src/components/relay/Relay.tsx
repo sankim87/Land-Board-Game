@@ -3,7 +3,7 @@ import { STAR_POINTS } from '@junction/shared/relayRoutes';
 import { routeChoices } from './routeChoices.js';
 import React, { useState, useEffect, useRef } from 'react';
 import { soundEngine } from '@platform/audio/soundEngine.js';
-import type { PublicBoardView, StudentPrivateView } from '@junction/shared/types.js';
+import type { StudentPrivateView } from '@junction/shared/types.js';
 import { getAdjacentEdges, getOtherStation } from '@junction/shared/maps.js';
 import { LazyTransitBoard3D } from '../board/LazyTransitBoard3D.js';
 import {
@@ -17,7 +17,7 @@ import {
 } from '@junction/shared/relay.js';
 import { bestPath } from '@junction/shared/relayMap.js';
 import { TransitBoardCanvas } from '../board/TransitBoardCanvas.js';
-import { FlameIcon, DriverCapIcon, BoltIcon, FlagIcon, ClockIcon } from '../icons/GameIcons.js';
+import { DriverCapIcon, BoltIcon, FlagIcon } from '../icons/GameIcons.js';
 import { useRankFlip, useScoreDeltas } from '../display/DisplayEffects.js';
 import { AudioControls } from '../../audio/AudioControls.js';
 import { createPortal } from 'react-dom';
@@ -25,16 +25,12 @@ import { GuidedTutorial } from '../tutorial/GuidedTutorial.js';
 import { WORK_COST, WORK_LEADER_COST, WORK_TOLL } from '@junction/shared/relayWorks.js';
 import { WorkPlanner, WorkChips, WorkToast } from './RelayWorks.js';
 import { competitionRank, RelayPodium, RoundReport, RegroupCard, useRelayAudio } from './RelayStage.js';
+import { Clock, headings, type Board, type Send } from './RelayParts.js';
+import { RelayQuiz } from './RelayQuiz.js';
+import { TurnPhone } from './TurnPhone.js';
+import { TurnFeed, TurnNotice, TurnScores, TurnSteps } from './TurnHost.js';
 import './relay.css';
-type Send = (action: string, payload?: Record<string, unknown>) => void;
-type Board = PublicBoardView;
-const headings = {
-  drive: '배송 운행',
-  plan: '모둠 작전 회의',
-  vote: '빨간불 투표',
-  reveal: '신호 발표',
-  finish: '최종 도착 순위',
-};
+import './turns.css';
 const img = (name: string) => <img src={'./assets/png/' + name + '.png'} alt="" />;
 function Scope({ value, change }: { value: EnergyVisibility; change: (v: EnergyVisibility) => void }) {
   return (
@@ -48,7 +44,20 @@ function Scope({ value, change }: { value: EnergyVisibility; change: (v: EnergyV
     </label>
   );
 }
-export function RelayLaunch({ send, count, pack }: { send: Send; count: number; pack: string }) {
+export function RelayLaunch({
+  send,
+  count,
+  pack,
+  turns,
+  setTurns,
+}: {
+  send: Send;
+  count: number;
+  pack: string;
+  /** 진행 방식은 전광판 브리핑과 학생 규칙도 따라가야 해서 방 상태에 둔다. */
+  turns: boolean;
+  setTurns: (turns: boolean) => void;
+}) {
   const [size, set] = useState('10x10'),
     [balanced, setBalanced] = useState(true),
     [visibility, setScope] = useState<EnergyVisibility>('private'),
@@ -62,10 +71,28 @@ export function RelayLaunch({ send, count, pack }: { send: Send; count: number; 
   const scopeText = { private: '비공개', meeting: '회의만 공개', live: '항상 공개' }[visibility];
   return (
     <div className="rl-launch">
-      <strong>동력은 퀴즈로, 운전은 한 칸씩 교대로</strong>
-      <div className="rl-launch-meta">60초 × 4라운드 · 선착 5점 / 이후 3점 · 매 라운드 역할 교대</div>
+      <div className="rl-picks" role="group" aria-label="진행 방식">
+        <button
+          aria-pressed={turns}
+          onClick={() => {
+            setTurns(true);
+            if (size === '6x6') set('8x8');
+          }}
+        >
+          턴제 · 작전형
+        </button>
+        <button aria-pressed={!turns} onClick={() => setTurns(false)}>
+          실시간 · 속도형
+        </button>
+      </div>
+      <strong>{turns ? '회의 → 채굴 → 확정 → 관람을 5턴 반복해요' : '동력은 퀴즈로, 운전은 한 칸씩 교대로'}</strong>
+      <div className="rl-launch-meta">
+        {turns
+          ? '한 턴 약 1분 50초 · 전체 약 9분 · 선착 5점 / 이후 3점'
+          : '60초 × 4라운드 · 선착 5점 / 이후 3점 · 매 라운드 역할 교대'}
+      </div>
       <div className="rl-picks">
-        {['6x6', '8x8', '10x10'].map((s) => (
+        {(turns ? ['8x8', '10x10'] : ['6x6', '8x8', '10x10']).map((s) => (
           <button key={s} aria-pressed={s === size} onClick={() => set(s)}>
             {s.replace('x', ' × ')}
           </button>
@@ -86,7 +113,7 @@ export function RelayLaunch({ send, count, pack }: { send: Send; count: number; 
             <small>1점 차마다 +20 E · ★길 +{STAR_POINTS}점</small>
           </span>
         </label>
-        <label className={'rl-launch-rule' + (roadworks ? ' is-on' : '')}>
+        {!turns && <><label className={'rl-launch-rule' + (roadworks ? ' is-on' : '')}>
           <input type="checkbox" checked={roadworks} onChange={(e) => setWorks(e.target.checked)} />
           <span>
             <strong>역 공사</strong>
@@ -99,7 +126,7 @@ export function RelayLaunch({ send, count, pack }: { send: Send; count: number; 
             <strong>빨간불 투표</strong>
             <small>2R 뒤 선착 무료 · 뒤따르면 −1점</small>
           </span>
-        </label>
+        </label></>}
       </div>
       <details className="rl-launch-more">
         <summary>
@@ -129,6 +156,7 @@ export function RelayLaunch({ send, count, pack }: { send: Send; count: number; 
         disabled={count < 2}
         onClick={() =>
           send('teacher:startRelay', {
+            mode: turns ? 'turns' : 'drive',
             size,
             signals,
             roadworks,
@@ -143,19 +171,6 @@ export function RelayLaunch({ send, count, pack }: { send: Send; count: number; 
         {count < 2 ? '2명부터 출발 가능' : teamCount(count) + '모둠 출발하기 →'}
       </button>
     </div>
-  );
-}
-function Clock({ b }: { b: Board }) {
-  const sec = Math.max(0, Math.floor(b.timerRemainingSec));
-  return (
-    <strong className={'rl-clock' + (!b.paused && sec > 0 && sec <= 10 ? ' rl-last' : '')}>
-      <ClockIcon />
-      {b.paused && b.relay!.stage !== 'finish'
-        ? '정지 ' + sec + '초'
-        : b.relay!.stage === 'finish'
-          ? '완료'
-          : Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0')}
-    </strong>
   );
 }
 /** 공사 구간을 놓을 수 있는 회의인가 (마지막 운행 뒤에는 없다) */
@@ -315,10 +330,11 @@ export function RelayHost({
       <header>
         {img(done ? 'trophy-train' : 'locomotive-icon')}
         <div>
-          <small>분기점　/　릴레이 배송　·　방 {b.roomCode}</small>
+          <small>분기점　/　{r.turn ? '턴제 배송' : '릴레이 배송'}　·　방 {b.roomCode}</small>
           <h1 key={b.round + r.stage}>{regroupSeconds(b) ? '숨 고르기' : headings[r.stage]}</h1>
         </div>
         <span className="rl-fill" />
+        {r.turn && !done && <TurnSteps b={b} />}
         {!done && (
           <div className="rl-view" role="group" aria-label="지도 보기">
             <button aria-pressed={three} onClick={() => setThree(true)}>
@@ -331,7 +347,7 @@ export function RelayHost({
         )}
         <AudioControls buttonClassName="rl-audio-btn" iconSize={18} />
         <b>
-          {b.round} / {b.totalRounds} 라운드
+          {b.round} / {b.totalRounds} {r.turn ? '턴' : '라운드'}
         </b>
         <Clock b={b} />
       </header>
@@ -348,6 +364,7 @@ export function RelayHost({
           <section className="rl-sheet rl-map">
             <RoundReport b={b} />
             <WorkToast b={b} />
+            {r.turn && <TurnFeed b={b} />}
             {three ? (
               <LazyTransitBoard3D board={b} />
             ) : (
@@ -359,10 +376,14 @@ export function RelayHost({
           <section className="rl-sheet">
             <h2>
               <FlagIcon /> 모둠별 운행 기록 <span className="rl-fill" />
-              <small>{r.teams[0]?.energy == null ? '에너지 비공개' : '에너지 공개'}</small>
+              <small>
+                {r.turn ? '석탄 ' : '에너지 '}
+                {r.teams[0]?.energy == null ? '비공개' : '공개'}
+              </small>
             </h2>
-            <Scores b={b} />
+            {r.turn ? <TurnScores b={b} /> : <Scores b={b} />}
           </section>
+          {r.turn ? <TurnNotice b={b} /> : (
           <section className="rl-info">
             <b>
               {r.stage === 'plan'
@@ -388,6 +409,7 @@ export function RelayHost({
               )}
             <WorkChips b={b} />
           </section>
+          )}
         </aside>
       </div>
       {send && (
@@ -410,7 +432,7 @@ export function RelayHost({
               <button onClick={() => send('teacher:togglePause')}>
                 {b.paused ? '계속하기' : '일시 정지'}
               </button>
-              {[-15, 15].map((deltaSec) => (
+              {r.stage !== 'watch' && [-15, 15].map((deltaSec) => (
                 <button
                   key={deltaSec}
                   className="rl-time"
@@ -426,7 +448,7 @@ export function RelayHost({
                 disabled={b.totalRounds >= RELAY_ROUND_LIMIT}
                 onClick={() => send('teacher:setTotalRounds', { totalRounds: b.totalRounds + 1 })}
               >
-                {b.totalRounds >= RELAY_ROUND_LIMIT ? '최대 12R' : '라운드 +1'}
+                {b.totalRounds >= RELAY_ROUND_LIMIT ? '최대 12' : r.turn ? '턴 +1' : '라운드 +1'}
               </button>
               <button onClick={() => send('teacher:advancePhase')}>다음 단계 →</button>
             </>
@@ -443,42 +465,37 @@ export function RelayHost({
       )}
       {guide &&
         b.paused &&
-        createPortal(<GuidedTutorial relay open onClose={() => setGuide(false)} />, document.body)}
+        createPortal(<GuidedTutorial relay turns={!!r.turn} open onClose={() => setGuide(false)} />, document.body)}
     </main>
   );
 }
-export function RelayPhone({
-  view,
-  send,
-  error,
-  connected = true,
-}: {
+type PhoneProps = {
   view: StudentPrivateView;
   send: Send;
   error?: string | null;
   connected?: boolean;
-}) {
+};
+export function RelayPhone(props: PhoneProps) {
+  return props.view.relay?.turn ? <TurnPhone {...props} /> : <DrivePhone {...props} />;
+}
+function DrivePhone({
+  view,
+  send,
+  error,
+  connected = true,
+}: PhoneProps) {
   const b = view.publicBoard,
     r = b.relay!,
     me = view.relay,
     t = b.trains.find((t) => t.id === me?.id),
     team = r.teams.find((x) => x.id === me?.id);
   const [guide, setGuide] = useState(false);
-  const [pendingSerial, setPendingSerial] = useState<number | null>(null);
   const [pendingDestSteps, setPendingDestSteps] = useState<number | null>(null);
   const page = useRef<HTMLElement>(null);
   useEffect(() => {
     page.current?.scrollTo(0, 0);
     setGuide(false);
   }, [r.stage, b.round, b.paused]);
-  useEffect(() => {
-    setPendingSerial(null);
-  }, [me?.question?.serial, me?.question?.feedback, error]);
-  useEffect(() => {
-    if (pendingSerial === null) return undefined;
-    const timer = window.setTimeout(() => setPendingSerial(null), 2500);
-    return () => window.clearTimeout(timer);
-  }, [pendingSerial]);
   useEffect(() => {
     setPendingDestSteps(null);
   }, [me?.destination, team?.steps, b.round, error]);
@@ -531,13 +548,6 @@ export function RelayPhone({
       steps: team.steps,
       acceptRed: !!edge && blocked.includes(edge),
     });
-  const answer = (a: string) => {
-    if (!q || b.paused || pendingSerial === q.serial) return;
-    const trimmed = a.trim();
-    if (!trimmed) return;
-    setPendingSerial(q.serial);
-    send('student:relayAnswer', { answer: trimmed, serial: q.serial, round: b.round });
-  };
   const chooseDestination = (station: string) => {
     if (!canAct || pendingDestSteps === team.steps) return;
     setPendingDestSteps(team.steps);
@@ -751,58 +761,16 @@ export function RelayPhone({
             <>
               {power && !me.myTurn && location}
               {q && (
-                <section className="rl-sheet rl-quiz" key={q.serial}>
-                  <div className="rl-sub">
-                    <FlameIcon /> {q.category || '퀴즈'}
-                    <span className="rl-fill" />
-                    {q.feedback !== undefined
-                      ? '다음 문제 준비 중'
-                      : q.charging
-                        ? '자동 충전 ' + q.charging + '초'
-                        : '충전 멈춤'}
-                  </div>
-                  {!q.charging && q.feedback === undefined && (
-                    <div role="status" className="rl-warn">
-                      답을 보내면 다음 문제에서 다시 충전돼요.
-                    </div>
-                  )}
-                  <h2>{q.question}</h2>
-                  {q.feedback !== undefined ? (
-                    <div className={'rl-feedback ' + (q.feedback ? '' : 'wrong')} role="status">
-                      {q.feedback
-                        ? '정답! 에너지를 더 채웠어요.'
-                        : '정답은 ' + q.correctAnswer + '예요.'}
-                    </div>
-                  ) : q.type === 'short' ? (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        answer(String(new FormData(e.currentTarget).get('answer') ?? ''));
-                      }}
-                    >
-                      <input
-                        name="answer"
-                        aria-label="정답"
-                        placeholder="답 입력"
-                        required
-                        maxLength={512}
-                        disabled={b.paused || pendingSerial === q.serial}
-                      />
-                      <button disabled={b.paused || pendingSerial === q.serial}>보내기</button>
-                    </form>
-                  ) : (
-                    q.choices.map((c, i) => (
-                      <button
-                        key={i}
-                        disabled={b.paused || pendingSerial === q.serial}
-                        onClick={() => answer(c)}
-                      >
-                        <span>{i + 1}</span>
-                        {c}
-                      </button>
-                    ))
-                  )}
-                </section>
+                <RelayQuiz
+                  q={q}
+                  paused={b.paused}
+                  error={error}
+                  right="정답! 에너지를 더 채웠어요."
+                  charging="자동 충전"
+                  onAnswer={(answer, serial) =>
+                    send('student:relayAnswer', { answer, serial, round: b.round })
+                  }
+                />
               )}
               {(!power || me.myTurn) && (
                 <>

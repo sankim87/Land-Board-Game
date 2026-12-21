@@ -1,4 +1,5 @@
 import { useHops } from '../relay/useHops';
+import { laneOf } from '../relay/TurnMarkers.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BoardToolDrawer } from '../shell/BoardToolDrawer.js';
 import * as THREE from 'three';
@@ -299,8 +300,8 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
   const relayHeadingRef = useRef(new Map<string, number>());
   const relayPosRef = useRef(new Map<string, THREE.Vector3>());
   const fleetKey = relay ? trains.map(t => t.stationId).join('|') : '';
-  const routeKey = relay ? JSON.stringify([relay.red, relay.owners, relay.options, relay.works]) : '';
-  const scoreKey = relay?.claimed.join('|');
+  const routeKey = relay ? JSON.stringify([relay.red, relay.owners, relay.options, relay.works, relay.turn?.barriers.map(x => [x.edge, x.teams, x.brokenAt]), relay.turn?.teams.map(x => x.route)]) : '';
+  const scoreKey = relay && [relay.claimed.join('|'), relay.turn?.teams.map(x => x.destination).join('|'), relay.turn?.events.length, relay.turn?.log.length, relay.stage].join('/');
   const dynamicSceneKey = useMemo(() => {
     const edgeSig = Object.values(map.edges)
       .map((e) => `${e.id}:${e.kind}:${e.ownerTrainId ?? ''}`)
@@ -433,6 +434,37 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
             subTextColor: owner?.textOnColor ?? '#fff',
             accent: true,
           } : {}),
+          // 턴제: 이 역을 노리는 모둠을 모두에게 보여 준다.
+          ...(relay.turn && relay.stage !== 'watch' && relay.turn.teams.some(x => x.destination === id) ? {
+            subText: '← ' + relay.turn.teams.filter(x => x.destination === id)
+              .map(x => curTrains.find(t => t.id === x.id)?.numberLabel).join('·') + '호',
+            subColor: '#143849',
+            subTextColor: '#fff',
+          } : {}),
+        });
+      }
+      const railMid = (edgeId: string, y: number) => {
+        const edge = curMap.edges[edgeId];
+        return curStationWorld(edge.from, y).lerp(curStationWorld(edge.to, y), 0.5);
+      };
+      for (const x of relay.turn?.barriers ?? []) {
+        const owner = curTrains.find(t => t.id === x.teams[0]);
+        // 배송역 이름표를 가리지 않도록 반대쪽 역으로 붙인다.
+        const { from, to } = curMap.edges[x.edge];
+        const lean = deliverySet.has(from) ? 0.85 : deliverySet.has(to) ? 0.15 : 0.5;
+        list.push({
+          id: 'wall-' + x.edge, kind: 'relayMarker',
+          worldPos: curStationWorld(from, 0.7).lerp(curStationWorld(to, 0.7), lean),
+          text: (x.brokenAt === undefined ? '🚧 ' : '돌파 ') + x.teams.map(id => curTrains.find(t => t.id === id)?.numberLabel).join('·') + '호',
+          color: owner?.color ?? '#ff9f1c', textColor: owner?.textOnColor ?? '#fff', accent: true,
+        });
+      }
+      for (const ev of relay.turn?.events ?? []) {
+        list.push({
+          id: 'event-' + ev.team, kind: 'relayMarker',
+          worldPos: ev.kind === 'deliver' ? curStationWorld(ev.station, 1.7) : railMid(ev.edge, 1.7),
+          text: ev.kind === 'deliver' ? '+' + ev.points + '점!' : ev.kind === 'break' ? '−2칸!' : '멈춤!',
+          color: ev.kind === 'deliver' ? '#00695c' : '#c52f22', textColor: '#fff', accent: true,
         });
       }
       for (const w of relay.works ?? []) {
@@ -2113,6 +2145,33 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
         stripe.position.y = 0.16;
         stripe.scale.set(len * 0.74, 0.06, 0.38);
         railGroup.add(stripe);
+      }
+      // 관람: 공개된 동선을 모둠 색 띠로 나란히 깐다.
+      for (const x of relay?.turn?.teams ?? []) {
+        if (!x.route.includes(edge.id)) continue;
+        const band = new THREE.Mesh(unitBox, getEnamelMat(trainById.get(x.id)?.color ?? '#ffffff', true));
+        // 선로 방향이 달라도 줄 순서가 섞이지 않도록 가로·세로 모두 같은 쪽으로 민다.
+        band.position.set(0, 0.17, laneOf(relay!.turn!.teams, x.id, edge.id) * 0.13);
+        band.scale.set(len * 0.92, 0.05, 0.1);
+        railGroup.add(band);
+      }
+      const wall = relay?.turn?.barriers.find(x => x.edge === edge.id);
+      if (wall) {
+        const broken = wall.brokenAt !== undefined;
+        for (let i = 0; i < 5; i += 1) {
+          const plank = new THREE.Mesh(unitBox, getEnamelMat(i % 2 ? '#1d1d1d' : '#ffb01f', true));
+          plank.scale.set(0.12, 0.2, 0.17);
+          // 뚫리면 양옆으로 넘어진다.
+          plank.position.set(broken ? 0.12 * (i - 2) : 0, broken ? 0.1 : 0.46, (i - 2) * (broken ? 0.3 : 0.17));
+          if (broken) plank.rotation.set(1.2, i, 0.4);
+          railGroup.add(plank);
+        }
+        if (!broken) for (const z of [-0.38, 0.38]) {
+          const post = new THREE.Mesh(unitBox, getEnamelMat('#3b3b3b', true));
+          post.scale.set(0.08, 0.46, 0.08);
+          post.position.set(0, 0.23, z);
+          railGroup.add(post);
+        }
       }
 
       const isSelected = selectedEdgeId === edge.id;

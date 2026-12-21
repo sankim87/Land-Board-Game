@@ -1,10 +1,19 @@
 import { useHops } from './useHops';
+import { TurnMarkers } from './TurnMarkers.js';
 import { STAR_POINTS } from '@junction/shared/relayRoutes';
 import { WORK_TOLL } from '@junction/shared/relayWorks';
 import type { RelayPrivate } from '@junction/shared/relay';
 import { routeChoices } from './routeChoices.js';
 import type { PublicBoardView } from '@junction/shared/types';
-export function RelayMarkers({
+type Props = Parameters<typeof DriveMarkers>[0];
+export function RelayMarkers(props: Props) {
+  return props.board.relay!.turn ? (
+    <TurnMarkers board={props.board} posOf={props.posOf} mine={props.mine} me={props.route} />
+  ) : (
+    <DriveMarkers {...props} />
+  );
+}
+function DriveMarkers({
   board,
   posOf,
   mine,
