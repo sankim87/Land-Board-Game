@@ -76,6 +76,8 @@ export interface RelayState {
   roadworks?: boolean;
   /** 작전 회의에서 놓고 다음 운행 동안 유지되는 공사 구간 */
   works?: RelayWork[];
+  /** 직전 운행에서 통행료가 발생한 역 공사 결산 */
+  lastWorks?: { station: string; team: string; paid: string[] }[];
   packName: string;
   questions: CsvQuestion[];
   tickets: Record<string, Ticket>;
@@ -221,6 +223,7 @@ function setStage(e: JunctionEngine, stage: RelayStage, duration: number) {
   e.timerEndsAt = duration && !e.paused ? r.last + duration * 1000 : null;
   if (stage === 'finish') e.phase = 'DEBRIEF';
   if (stage === 'drive') {
+    r.lastWorks = [];
     if (e.round === 3) r.claimed = {};
     if (e.round !== 3) r.red = [];
     for (const t of r.teams) {
@@ -244,6 +247,9 @@ function advance(e: JunctionEngine) {
   switch (r.stage) {
     case 'drive':
       r.tickets = {};
+      r.lastWorks = (r.works ?? [])
+        .filter((w) => w.paid.length > 0)
+        .map((w) => ({ station: w.station, team: w.team, paid: [...w.paid] }));
       r.works = [];
       r.red = [];
       r.crossings = {};
@@ -569,6 +575,7 @@ export function relayPublic(e: JunctionEngine): RelayPublic {
     signals: r.signals,
     roadworks: !!r.roadworks,
     works: (r.works ?? []).map((w) => ({ station: w.station, team: w.team, paid: [...w.paid] })),
+    lastWorks: (r.lastWorks ?? []).map((w) => ({ station: w.station, team: w.team, paid: [...w.paid] })),
     claimed: Object.keys(r.claimed),
     options: r.stage === 'vote' || r.stage === 'plan' ? r.options : [],
     red: r.red,
@@ -583,7 +590,7 @@ export function relayPublic(e: JunctionEngine): RelayPublic {
       earned: t.earned,
       pending: !!t.pending,
       passed: t.passed,
-      driver: name(r.stage === 'vote' ? representative(e, t) : driver(e, t)),
+      driver: name(r.stage === 'vote' || r.stage === 'plan' ? representative(e, t) : driver(e, t)),
       miners: t.miners.map(name),
       drivers: t.drivers.map(name),
       steps: t.steps,

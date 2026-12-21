@@ -48,14 +48,14 @@ function WorksScene() {
       <Tag x={800} y={115} size={58}>
         선생님이 켜면 쓰는 규칙
       </Tag>
-      <Tag x={1370} y={300} size={55} tone="warn">
+      <Tag x={1255} y={265} size={50} tone="warn">
         🚧 D5 · 02호 공사
       </Tag>
-      <Tag x={800} y={790} size={52} tone="light">
+      <Tag x={800} y={805} size={50} tone="light">
         공사비 60 E · 1등 모둠은 90 E
       </Tag>
-      <Pop x={820} y={330} size={60} tone="gold" text="01호 +5점" delay={1.6} />
-      <Pop x={800} y={620} size={58} tone="loss" text="01호 −1점 → 02호 +1점" delay={2.6} />
+      <Pop x={660} y={300} size={58} tone="gold" text="01호 배송 +5점" delay={1.4} />
+      <Pop x={800} y={670} size={56} tone="loss" text="통행료 −1점 → 02호 +1점" delay={2.35} />
     </>
   );
 }

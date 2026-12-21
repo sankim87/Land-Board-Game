@@ -817,6 +817,23 @@ describe('역 공사', () => {
     expect(owner.score).toBe(before + WORK_TOLL);
     tick(e, 60);
     expect(r.works).toEqual([]);
+    expect(r.lastWorks).toEqual([{ station: goal, team: owner.id, paid: [rival.id] }]);
+    expect(e.projectPublicBoard().relay!.lastWorks).toEqual([{ station: goal, team: owner.id, paid: [rival.id] }]);
+    advance(e); // → 3라운드 운행
+    expect(r.stage).toBe('drive');
+    expect(r.lastWorks).toEqual([]);
+    expect(e.projectPublicBoard().relay!.lastWorks).toEqual([]);
+  });
+
+  it('reports the human representative name during plan when the queued driver is a bot', () => {
+    const e = start();
+    const t = e.relay!.teams[0];
+    const botPid = t.drivers[0];
+    const humanPid = t.miners[0];
+    e.participants.get(botPid)!.isBot = true;
+    advance(e); // → 숨 고르기 / 작전 회의(plan)
+    expect(e.relay!.stage).toBe('plan');
+    expect(e.projectPublicBoard().relay!.teams[0].driver).toBe(e.participants.get(humanPid)!.name);
   });
 
   it('stays off unless the teacher turns it on', () => {

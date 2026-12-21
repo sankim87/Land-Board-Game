@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { soundEngine, type SfxCue } from '@platform/audio/soundEngine.js';
 import type { PublicBoardView } from '@junction/shared/types.js';
 import { regroupSeconds } from '@junction/shared/relay.js';
+import { WORK_TOLL } from '@junction/shared/relayWorks.js';
 import { useAudioSnapshot, useOnChange } from '../../audio/useAudio.js';
 
 type Board = PublicBoardView;
@@ -149,6 +150,20 @@ export function roundHighlights(b: Board): Highlight[] {
       trains: b.trains.filter((t) => climb(t) === bestClimb),
       value: '▲ ' + bestClimb + '계단',
     });
+  const workEarned = new Map<string, number>();
+  for (const w of r.lastWorks ?? []) {
+    if (w.paid.length > 0) {
+      workEarned.set(w.team, (workEarned.get(w.team) ?? 0) + w.paid.length * WORK_TOLL);
+    }
+  }
+  const bestWork = Math.max(0, ...workEarned.values());
+  if (bestWork > 0)
+    out.push({
+      key: 'work',
+      label: '역 공사 수확',
+      trains: b.trains.filter((t) => (workEarned.get(t.id) ?? 0) === bestWork),
+      value: '🚧 +' + bestWork + '점',
+    });
   const top = Math.max(...now);
   out.push({
     key: 'lead',
@@ -211,6 +226,9 @@ export function RegroupCard({ b, mine }: { b: Board; mine: string }) {
   const scores = b.trains.map((x) => x.score);
   const rank = competitionRank(scores, t.score);
   const top = Math.max(...scores);
+  const workGain = (b.relay!.lastWorks ?? [])
+    .filter((w) => w.team === mine)
+    .reduce((sum, w) => sum + w.paid.length * WORK_TOLL, 0);
   return (
     <section className="rl-regroup" aria-label="우리 모둠 라운드 결과">
       <div className="rl-regroup-head">
@@ -235,6 +253,11 @@ export function RegroupCard({ b, mine }: { b: Board; mine: string }) {
           <strong>{b.map.stations[t.stationId]?.code ?? '-'}</strong>
         </div>
       </div>
+      {workGain > 0 && (
+        <div className="rl-regroup-work">
+          🚧 우리 역 공사로 통행료 +{workGain}점 수확!
+        </div>
+      )}
       <p>
         {top > t.score ? '선두와 ' + (top - t.score) + '점 차이예요. ' : '지금 선두예요. '}
         폰을 내려놓고 전광판에서 <b style={{ background: t.color, color: t.textOnColor }}>{t.numberLabel}호</b> 열차를 찾아보세요.
@@ -286,5 +309,17 @@ export function useRelayAudio(b: Board | null, display: boolean): void {
   const total = b ? b.trains.reduce((a, t) => a + t.score, 0) : 0;
   useOnChange(total, (next, prev) => {
     if (r?.stage === 'drive' && next > prev && ownerRef.current) soundEngine.playDelivery();
+  });
+  // 운행 중 역 공사 통행료가 발생하면 배송음 직후 코인 소리.
+  const tollCount = (r?.works ?? []).reduce((sum, w) => sum + w.paid.length, 0);
+  useOnChange(tollCount, (next, prev) => {
+    if (r?.stage === 'drive' && next > prev) play('coin', 0.24);
+  });
+  // 작전 회의 중 공사가 새로 놓이거나 옮겨지면 가벼운 상자 소리.
+  const workPlanSig = r?.stage === 'plan'
+    ? (r.works ?? []).map((w) => w.team + ':' + w.station).join('|')
+    : '';
+  useOnChange(workPlanSig, (next, prev) => {
+    if (r?.stage === 'plan' && next && next !== prev) play('crate');
   });
 }

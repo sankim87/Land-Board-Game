@@ -61,6 +61,9 @@ interface LabelAnchor {
   color?: string;
   textColor?: string;
   borderColor?: string;
+  subText?: string;
+  subColor?: string;
+  subTextColor?: string;
   accent?: boolean;
   posting?: PublicPosting;
 }
@@ -414,21 +417,31 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
     const list: LabelAnchor[] = [];
 
     if (relay) {
-      for (const id of [...relay.inner, ...relay.outer]) {
+      const deliveryIds = [...relay.inner, ...relay.outer];
+      const deliverySet = new Set(deliveryIds);
+      for (const id of deliveryIds) {
         const claimed = relay.claimed.includes(id);
+        const w = (relay.works ?? []).find(x => x.station === id);
+        const owner = w ? curTrains.find(t => t.id === w.team) : undefined;
         list.push({
-          id: 'goal-' + id, kind: 'relayMarker', worldPos: curStationWorld(id, 0.38),
+          id: 'goal-' + id, kind: 'relayMarker', worldPos: curStationWorld(id, w ? 0.52 : 0.38),
           text: curMap.stations[id].code + ' · ' + (claimed ? 3 : 5),
           color: claimed ? '#9aebd7' : '#ffcf61', textColor: '#143849',
+          ...(w ? {
+            subText: '🚧 ' + (owner?.numberLabel ?? '') + '호' + (w.paid.length ? ' +' + w.paid.length : ''),
+            subColor: owner?.color ?? '#ff9f1c',
+            subTextColor: owner?.textOnColor ?? '#fff',
+            accent: true,
+          } : {}),
         });
       }
       for (const w of relay.works ?? []) {
+        if (deliverySet.has(w.station) || !curMap.stations[w.station]) continue;
         const owner = curTrains.find(t => t.id === w.team);
-        if (!curMap.stations[w.station]) continue;
         list.push({
           id: 'work-' + w.station, kind: 'relayMarker',
-          worldPos: curStationWorld(w.station, 0.75),
-          text: '🚧 ' + curMap.stations[w.station].code + ' 공사 ' + (owner?.numberLabel ?? '') + '호',
+          worldPos: curStationWorld(w.station, 0.72),
+          text: '🚧 ' + curMap.stations[w.station].code + ' ' + (owner?.numberLabel ?? '') + '호',
           color: owner?.color ?? '#ff9f1c', textColor: owner?.textOnColor ?? '#fff', accent: true,
         });
       }
@@ -872,7 +885,11 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
           el.style.opacity = '0';
           continue;
         }
-        const w = Math.max(24, el.offsetWidth || anchor.text.length * 8 + 14);
+        const w = Math.max(
+          24,
+          el.offsetWidth ||
+            (anchor.text.length + (anchor.subText?.length ?? 0)) * 8 + (anchor.subText ? 26 : 14),
+        );
         const h = Math.max(18, el.offsetHeight || 22);
         const prio =
           anchor.kind === 'stationCode' && anchor.accent
@@ -1873,6 +1890,88 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
       }
     }
 
+    // 2.2 역 공사 3D 해저드 링 + 미니 안전콘 2개
+    if (relay?.works?.length) {
+      const segCount = 10;
+      const segArc = (Math.PI * 2) / segCount;
+      const segGeom = new THREE.TorusGeometry(0.46, 0.042, 6, 6, segArc * 0.86);
+      const amberMat = new THREE.MeshStandardMaterial({
+        color: 0xff9f1c,
+        emissive: 0xc26c00,
+        emissiveIntensity: 0.55,
+        roughness: 0.35,
+      });
+      const darkMat = new THREE.MeshStandardMaterial({ color: 0x1d1d1d, roughness: 0.7 });
+      const coneBaseGeom = new THREE.BoxGeometry(0.16, 0.035, 0.16);
+      const coneBodyGeom = new THREE.ConeGeometry(0.068, 0.22, 10);
+      const coneBandGeom = new THREE.CylinderGeometry(0.036, 0.052, 0.055, 10);
+      const coneOrangeMat = new THREE.MeshStandardMaterial({
+        color: 0xff6b00,
+        emissive: 0x993300,
+        emissiveIntensity: 0.35,
+        roughness: 0.4,
+      });
+      const coneWhiteMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        emissive: 0x444444,
+        emissiveIntensity: 0.2,
+        roughness: 0.3,
+      });
+      const ownerRingGeom = new THREE.RingGeometry(0.35, 0.42, 24);
+      const coneOffsets: Array<[number, number]> = [
+        [0.44, 0.36],
+        [-0.44, -0.34],
+      ];
+
+      for (const w of relay.works) {
+        const st = map.stations[w.station];
+        if (!st) continue;
+        const p = worldOf(st.col, st.row, 0);
+        const owner = trainById.get(w.team);
+        const wGroup = new THREE.Group();
+        wGroup.position.set(p.x, 0, p.z);
+
+        const ownerRing = new THREE.Mesh(
+          ownerRingGeom,
+          new THREE.MeshBasicMaterial({
+            color: new THREE.Color(owner?.color ?? '#ff9f1c'),
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.78,
+          }),
+        );
+        ownerRing.rotation.x = -Math.PI / 2;
+        ownerRing.position.y = 0.085;
+        wGroup.add(ownerRing);
+
+        for (let s = 0; s < segCount; s += 1) {
+          const arc = new THREE.Mesh(segGeom, s % 2 === 0 ? amberMat : darkMat);
+          arc.rotation.x = Math.PI / 2;
+          arc.rotation.z = s * segArc;
+          arc.position.y = 0.125;
+          wGroup.add(arc);
+        }
+
+        for (const [cx, cz] of coneOffsets) {
+          const cone = new THREE.Group();
+          cone.position.set(cx, 0.06, cz);
+          const base = new THREE.Mesh(coneBaseGeom, darkMat);
+          base.position.y = 0.017;
+          cone.add(base);
+          const body = new THREE.Mesh(coneBodyGeom, coneOrangeMat);
+          body.position.y = 0.14;
+          body.castShadow = true;
+          cone.add(body);
+          const band = new THREE.Mesh(coneBandGeom, coneWhiteMat);
+          band.position.y = 0.135;
+          cone.add(band);
+          wGroup.add(cone);
+        }
+
+        group.add(wGroup);
+      }
+    }
+
     // 2.5 물음표 상자: 역 옆에 떠 있는 보라색 큐브(네 옆면에 "?")
     const boxes = map.mysteryBoxes ?? [];
     if (boxes.length > 0) {
@@ -2525,8 +2624,21 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
           }
 
           if (a.kind === 'relayMarker') {
-            return <div key={a.id} ref={bindRef} className="b3d-tag rl-marker"
-              style={{ background: a.color, color: a.textColor }}>{a.text}</div>;
+            return (
+              <div
+                key={a.id}
+                ref={bindRef}
+                className={`b3d-tag rl-marker${a.subText ? ' has-work' : ''}`}
+                style={{ background: a.color, color: a.textColor }}
+              >
+                <span>{a.text}</span>
+                {a.subText && (
+                  <b className="rl-marker-work" style={{ background: a.subColor, color: a.subTextColor }}>
+                    {a.subText}
+                  </b>
+                )}
+              </div>
+            );
           }
           if (a.kind === 'train') {
             return (

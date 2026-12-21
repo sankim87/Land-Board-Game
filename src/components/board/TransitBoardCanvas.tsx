@@ -49,6 +49,12 @@ interface TransitBoardCanvasProps {
   routeArrows?: boolean;
   /** 좌표 눈금을 밖에서 켜고 끈다(주면 보기 도구 서랍의 단추보다 우선). */
   rulers?: boolean;
+  /** 역 직접 탭 선택 콜백 (역 공사 고르기 등) */
+  onStationClick?: (stationId: string) => void;
+  /** 직접 탭해 고를 수 있는 역 집합 */
+  pickableStationIds?: Set<string>;
+  /** 현재 선택 강조할 역 */
+  pickedStationId?: string | null;
 }
 
 export interface BoardPreview {
@@ -109,6 +115,9 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
   ghostPathEdgeIds,
   routeArrows = false,
   rulers,
+  onStationClick,
+  pickableStationIds,
+  pickedStationId = null,
 }) => {
   const uid = useId().replace(/:/g, '');
   const [tilted, setTilted] = useState(!compact && defaultTilted);
@@ -1986,6 +1995,48 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
 
             {/* 8.75 폰 경로 고르기: 다음 칸 후보마다 누를 수 있는 큰 화살표 단추 + 통행 조건 */}
             {board.relay && <RelayMarkers board={board} posOf={posOf} mine={highlightTrainId} route={relayRoute} arrows={routeArrows?routeOptionEdgeIds:undefined}/>}
+            {onStationClick && pickableStationIds && pickableStationIds.size > 0 && (
+              <g className="jx-station-picks">
+                {Array.from(pickableStationIds).map((sid) => {
+                  const st = map.stations[sid];
+                  if (!st) return null;
+                  const p = posOf(sid);
+                  const picked = pickedStationId === sid;
+                  return (
+                    <g
+                      key={`pick_${sid}`}
+                      transform={`translate(${p.x}, ${p.y})`}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`${st.code}역 선택`}
+                      aria-pressed={picked}
+                      style={{ cursor: 'pointer' }}
+                      onClick={(ev) => {
+                        if (suppressClickRef.current) return;
+                        ev.stopPropagation();
+                        onStationClick(sid);
+                      }}
+                      onKeyDown={(ev) => {
+                        if (ev.key === 'Enter' || ev.key === ' ') {
+                          ev.preventDefault();
+                          onStationClick(sid);
+                        }
+                      }}
+                    >
+                      {picked && (
+                        <circle
+                          r={42}
+                          fill="#ff9f1c33"
+                          stroke="#ff9f1c"
+                          strokeWidth={6}
+                        />
+                      )}
+                      <circle r={42} fill="transparent" />
+                    </g>
+                  );
+                })}
+              </g>
+            )}
             {routeArrows && routeOptionEdgeIds && routeOptionEdgeIds.size > 0 && routeTailId && (
               <g className="jx-route-arrows">
                 {Array.from(routeOptionEdgeIds).map((eid) => {
@@ -2016,11 +2067,23 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
                         ? relayRoute.destination === to
                         : relayTeam?.goals.includes(to)),
                   );
+                  const relayWork = Boolean(
+                    board.relay &&
+                      relayGoal &&
+                      relayTeam &&
+                      board.relay.works?.some(
+                        (w) =>
+                          w.station === to &&
+                          w.team !== relayTeam.id &&
+                          !w.paid.includes(relayTeam.id),
+                      ),
+                  );
                   const tag = board.relay
                     ? {
                         text:
                           map.stations[to].code +
                           (relayGoal ? '⚑' : '') +
+                          (relayWork ? '🚧' : '') +
                           (relayStar ? '★' : '') +
                           (relayBlocked
                             ? ' −1'

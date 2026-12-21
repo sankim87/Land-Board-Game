@@ -22,6 +22,8 @@ export interface RelayPublic {
   roadworks?: boolean;
   /** 지금 걸린 역 공사. paid = 이미 통행료를 낸 모둠 */
   works?: { station: string; team: string; paid: string[] }[];
+  /** 직전 운행에서 통행료가 발생한 역 공사 결산 */
+  lastWorks?: { station: string; team: string; paid: string[] }[];
   balanced: boolean;
   visibility: EnergyVisibility;
   inner: string[];

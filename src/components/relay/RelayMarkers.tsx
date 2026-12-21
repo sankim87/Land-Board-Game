@@ -1,5 +1,6 @@
 import { useHops } from './useHops';
 import { STAR_POINTS } from '@junction/shared/relayRoutes';
+import { WORK_TOLL } from '@junction/shared/relayWorks';
 import type { RelayPrivate } from '@junction/shared/relay';
 import { routeChoices } from './routeChoices.js';
 import type { PublicBoardView } from '@junction/shared/types';
@@ -22,6 +23,48 @@ export function RelayMarkers({
   const { direct, detour } = routeChoices(board, mine, route?.destination);
   const current = board.trains.find((t) => t.id === mine)?.stationId;
   const groups = r.red.length ? [r.red] : r.options;
+  const works = r.works ?? [];
+  const workByStation = new Map(works.map((w) => [w.station, w]));
+  const arrowTouches = (id: string) =>
+    Boolean(
+      current &&
+        [...(arrows ?? [])].some((edgeId) => {
+          const e = board.map.edges[edgeId];
+          return Boolean(e && (e.from === id || e.to === id));
+        }),
+    );
+  const goalIds = route?.destination ? [route.destination] : (team?.goals ?? [...r.inner, ...r.outer]);
+  const visibleGoals = goalIds.filter((id) => !arrowTouches(id));
+  const goalSet = new Set(visibleGoals);
+  const renderWorkPill = (w: (typeof works)[number], yOffset: number) => {
+    const owner = board.trains.find((t) => t.id === w.team);
+    const own = mine === w.team;
+    const paid = !!mine && w.paid.includes(mine);
+    const text = own
+      ? '🚧 우리'
+      : !mine
+        ? '🚧 ' + (owner?.numberLabel ?? '') + '호'
+        : paid
+          ? '🚧 ✓'
+          : '🚧 −' + WORK_TOLL;
+    return (
+      <g transform={`translate(0 ${yOffset})`}>
+        <rect
+          x={-42}
+          y={-12}
+          width={84}
+          height={24}
+          rx={8}
+          fill={owner?.color ?? '#1d1d1d'}
+          stroke="#ffffff"
+          strokeWidth={2.5}
+        />
+        <text y={5.5} fill={owner?.textOnColor ?? 'white'} fontSize={15}>
+          {text}
+        </text>
+      </g>
+    );
+  };
   return (
     <g pointerEvents="none" fontWeight="900" textAnchor="middle">
       {current && route && (
@@ -147,44 +190,49 @@ export function RelayMarkers({
             );
           }),
       )}
-      {(r.works ?? []).map((w) => {
+      {works.map((w) => {
         if (!board.map.stations[w.station]) return null;
-        const p = posOf(w.station),
-          owner = board.trains.find((t) => t.id === w.team),
-          own = mine === w.team,
-          paid = !!mine && w.paid.includes(mine);
+        const p = posOf(w.station);
+        const occupied = board.trains.some((t) => t.stationId === w.station);
+        const standalone = !goalSet.has(w.station) && !arrowTouches(w.station);
         return (
-          <g key={'work-' + w.station} className="rl-work-mark" transform={'translate(' + p.x + ' ' + p.y + ')'}>
-            <circle r={46} fill="none" stroke="#1d1d1d" strokeWidth={14} />
-            <circle r={46} fill="none" stroke="#ff9f1c" strokeWidth={14} strokeDasharray="14 12" />
-            <g transform="translate(44 34)">
-              <rect x={-34} y={-20} width={68} height={38} rx={10} fill={owner?.color ?? '#333'} stroke="white" strokeWidth={4} />
-              <path d="M-26 10 L-18 -12 L-10 10 Z" fill="#ff9f1c" stroke="#1d1d1d" strokeWidth={2.5} />
-              <text x={10} y={8} fill={owner?.textOnColor ?? 'white'} fontSize={21}>
-                {own ? '우리' : !mine ? owner?.numberLabel : paid ? '✓' : '−1'}
-              </text>
-            </g>
+          <g key={'work-' + w.station} className="rl-work-mark" transform={`translate(${p.x} ${p.y})`}>
+            <circle r={33} fill="none" stroke="#1d1d1d" strokeWidth={8} />
+            <circle r={33} fill="none" stroke="#ff9f1c" strokeWidth={8} strokeDasharray="12 10" />
+            {standalone && renderWorkPill(w, occupied ? 34 : 0)}
           </g>
         );
       })}
-      {(route?.destination ? [route.destination] : (team?.goals ?? [...r.inner, ...r.outer])).map(
-        (id) => {
-          if (
-            current &&
-            [...(arrows ?? [])].some((edgeId) => {
-              const e = board.map.edges[edgeId];
-              return Boolean(e && (e.from === id || e.to === id));
-            })
-          )
-            return null;
-          const p = posOf(id),
-            claimed = r.claimed.includes(id),
-            occupied = board.trains.some((t) => t.stationId === id);
-          return (
-            <g key={id} transform={'translate(' + p.x + ' ' + (p.y - (occupied ? 39 : 0)) + ')'}>
+      {visibleGoals.map((id) => {
+        const p = posOf(id),
+          claimed = r.claimed.includes(id),
+          occupied = board.trains.some((t) => t.stationId === id),
+          work = workByStation.get(id),
+          toll = mine && work && work.team !== mine && !work.paid.includes(mine) ? WORK_TOLL : 0,
+          pts = Math.max(0, (claimed ? 3 : 5) - Number(!!team?.pending) - toll + (route?.star ? STAR_POINTS : 0));
+        const topRowClip = Boolean(route && p.y < 115);
+        const plaqueY = work
+          ? occupied
+            ? -38
+            : -11
+          : occupied
+            ? topRowClip
+              ? 38
+              : -38
+            : 0;
+        const plaqueH = work && !occupied ? 34 : 40;
+        const plaqueRx = work && !occupied ? 10 : 12;
+        const textY = work && !occupied ? 7 : 8;
+        return (
+          <g key={id} transform={`translate(${p.x} ${p.y})`}>
+            <g transform={`translate(0 ${plaqueY})`}>
               {route && (
                 <path
-                  d="M-27 -19 V-58 H22 L10 -44 L22 -30 H-27"
+                  d={
+                    work && !occupied
+                      ? 'M-27 -16 V-50 H20 L8 -38 L20 -26 H-27'
+                      : 'M-27 -19 V-58 H22 L10 -44 L22 -30 H-27'
+                  }
                   fill="#ffc43d"
                   stroke="#183c49"
                   strokeWidth={4}
@@ -192,22 +240,22 @@ export function RelayMarkers({
               )}
               <rect
                 x={-42}
-                y={-20}
+                y={-plaqueH / 2}
                 width={84}
-                height={40}
-                rx={12}
+                height={plaqueH}
+                rx={plaqueRx}
                 fill={claimed ? '#9aebd7' : '#ffcc54'}
                 stroke="#183c49"
                 strokeWidth={3}
               />
-              <text fontSize={24} y={8} fill="#112f40">
-                {board.map.stations[id].code}·
-                {(claimed ? 3 : 5) - Number(!!team?.pending) + (route?.star ? STAR_POINTS : 0)}
+              <text fontSize={work && !occupied ? 22 : 24} y={textY} fill="#112f40">
+                {board.map.stations[id].code}·{pts}
               </text>
             </g>
-          );
-        },
-      )}
+            {work && renderWorkPill(work, occupied ? 34 : 17)}
+          </g>
+        );
+      })}
     </g>
   );
 }
