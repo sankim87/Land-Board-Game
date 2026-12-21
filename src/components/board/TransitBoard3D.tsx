@@ -296,7 +296,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
   const relayHeadingRef = useRef(new Map<string, number>());
   const relayPosRef = useRef(new Map<string, THREE.Vector3>());
   const fleetKey = relay ? trains.map(t => t.stationId).join('|') : '';
-  const routeKey = relay ? JSON.stringify([relay.red, relay.owners, relay.options]) : '';
+  const routeKey = relay ? JSON.stringify([relay.red, relay.owners, relay.options, relay.works]) : '';
   const scoreKey = relay?.claimed.join('|');
   const dynamicSceneKey = useMemo(() => {
     const edgeSig = Object.values(map.edges)
@@ -420,6 +420,16 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
           id: 'goal-' + id, kind: 'relayMarker', worldPos: curStationWorld(id, 0.38),
           text: curMap.stations[id].code + ' · ' + (claimed ? 3 : 5),
           color: claimed ? '#9aebd7' : '#ffcf61', textColor: '#143849',
+        });
+      }
+      for (const w of relay.works ?? []) {
+        const owner = curTrains.find(t => t.id === w.team);
+        if (!curMap.stations[w.station]) continue;
+        list.push({
+          id: 'work-' + w.station, kind: 'relayMarker',
+          worldPos: curStationWorld(w.station, 0.75),
+          text: '🚧 ' + curMap.stations[w.station].code + ' 공사 ' + (owner?.numberLabel ?? '') + '호',
+          color: owner?.color ?? '#ff9f1c', textColor: owner?.textOnColor ?? '#fff', accent: true,
         });
       }
       const bundles = relay.red.length ? [relay.red] : relay.options;

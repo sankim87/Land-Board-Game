@@ -18,6 +18,10 @@ export interface RelayPublic {
   stage: RelayStage;
   paired?: boolean;
   signals: boolean;
+  /** 공사 구간 켜짐 */
+  roadworks?: boolean;
+  /** 지금 걸린 역 공사. paid = 이미 통행료를 낸 모둠 */
+  works?: { station: string; team: string; paid: string[] }[];
   balanced: boolean;
   visibility: EnergyVisibility;
   inner: string[];

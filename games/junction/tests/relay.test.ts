@@ -1,4 +1,5 @@
-import { regroupSeconds } from '../shared/relay';
+import { regroupSeconds, REGROUP_SECONDS } from '../shared/relay';
+import { workBlockReason, workCost, WORK_COST, WORK_LEADER_COST, WORK_TOLL } from '../shared/relayWorks';
 import { describe, it, expect } from 'vitest';
 import { JunctionEngine } from '../engine/junctionEngine';
 import { relayAction, syncRelay } from '../engine/relay';
@@ -705,5 +706,124 @@ describe('relay classroom pacing', () => {
     advance(e);
     expect(e.relay!.stage).toBe('finish');
     expect(add(6).ok).toBe(false);
+  });
+});
+
+describe('역 공사', () => {
+  const start = (roadworks = true) => {
+    const e = new JunctionEngine('123456', 'teacher');
+    for (let i = 0; i < 6; i++) e.joinParticipant('학생' + i);
+    expect(
+      relayAction(e, 'teacher', undefined, 'teacher:startRelay', { size: '8x8', roadworks, balanced: true }).ok,
+    ).toBe(true);
+    return e;
+  };
+  const toMeeting = (e: JunctionEngine) => {
+    advance(e);
+    e.relay!.clock = REGROUP_SECONDS;
+  };
+  const rep = (e: JunctionEngine, i: number) => e.relay!.teams[i].drivers[0];
+  const place = (e: JunctionEngine, i: number, station: string | null) =>
+    relayAction(e, 'student', rep(e, i), 'student:relayWork', { station, round: e.round });
+  const free = (e: JunctionEngine, team = 0, skip: string[] = []) => {
+    const r = e.relay!;
+    return [...r.inner, ...r.outer].find(
+      (id) =>
+        !skip.includes(id) &&
+        !workBlockReason(id, [...r.inner, ...r.outer], r.teams.map((t) => t.at), r.works ?? [], r.teams[team].id),
+    )!;
+  };
+
+  it('opens only after the regroup, charges energy once, moves for free and refunds on cancel', () => {
+    const e = start();
+    const t = e.relay!.teams[0];
+    t.energy = 70;
+    expect(place(e, 0, free(e)).ok).toBe(false); // 운행 중
+    advance(e);
+    expect(place(e, 0, free(e)).ok).toBe(false); // 숨 고르기 중
+    e.relay!.clock = REGROUP_SECONDS;
+    const first = free(e);
+    expect(place(e, 0, first).ok).toBe(true);
+    expect(t.energy).toBe(70 - WORK_COST);
+    const second = free(e, 0, [first]);
+    expect(place(e, 0, second).ok).toBe(true);
+    expect(t.energy).toBe(70 - WORK_COST);
+    expect(e.relay!.works).toEqual([{ station: second, team: t.id, cost: WORK_COST, paid: [] }]);
+    expect(e.projectPublicBoard().relay!.works).toEqual([{ station: second, team: t.id, paid: [] }]);
+    expect(place(e, 0, null).ok).toBe(true);
+    expect(t.energy).toBe(70);
+    expect(e.relay!.works).toEqual([]);
+  });
+
+  it('rejects non-delivery and occupied stations, taken stations, short energy and non-representatives; leaders pay more', () => {
+    const e = start();
+    toMeeting(e);
+    const r = e.relay!;
+    const [a, b] = r.teams;
+    a.energy = b.energy = 200;
+    const plain = Object.keys(e.map.stations).find((id) => ![...r.inner, ...r.outer].includes(id))!;
+    expect(place(e, 0, plain).ok).toBe(false);
+    b.at = r.inner[0];
+    expect(place(e, 0, r.inner[0]).ok).toBe(false);
+    const target = free(e);
+    expect(place(e, 0, target).ok).toBe(true);
+    expect(place(e, 1, target).ok).toBe(false);
+    b.score = 4;
+    expect(workCost(r.teams, b.id)).toBe(WORK_LEADER_COST);
+    b.energy = WORK_LEADER_COST - 1;
+    expect(place(e, 1, free(e, 1)).ok).toBe(false);
+    b.energy = WORK_LEADER_COST;
+    expect(place(e, 1, free(e, 1)).ok).toBe(true);
+    expect(b.energy).toBe(0);
+    const c = r.teams[2];
+    c.energy = 200;
+    expect(
+      relayAction(e, 'student', c.miners[0], 'student:relayWork', { station: free(e, 2), round: e.round }).ok,
+    ).toBe(false);
+  });
+
+  it('moves one point to the owner when a rival delivers there, once per rival, after the delivery score', () => {
+    const e = start();
+    toMeeting(e);
+    const r = e.relay!;
+    const [owner, rival] = r.teams;
+    owner.energy = 100;
+    const goal = r.inner[0];
+    expect(place(e, 0, goal).ok).toBe(true);
+    advance(e); // → 2라운드 운행
+    expect(r.stage).toBe('drive');
+    const edge = getAdjacentEdges(e.map, goal)[0];
+    rival.at = getOtherStation(edge, goal);
+    rival.goals = [goal, r.outer[0]];
+    rival.destination = goal;
+    rival.energy = 500;
+    rival.ready = 0;
+    rival.queued = edge.id;
+    rival.score = 0;
+    const before = owner.score;
+    tick(e, 1);
+    expect(rival.at).toBe(goal);
+    expect(rival.deliveries).toBe(1);
+    // 0점이던 모둠도 배송 점수를 먼저 받고 그중 1점을 낸다.
+    expect(owner.score).toBe(before + WORK_TOLL);
+    expect(rival.score).toBe(5 - WORK_TOLL);
+    expect(r.works![0].paid).toEqual([rival.id]);
+    // 나갔다가 다시 들어와도(배송 아님) 더 내지 않는다.
+    rival.queued = edge.id;
+    tick(e, 3);
+    rival.queued = edge.id;
+    tick(e, 3);
+    expect(rival.at).toBe(goal);
+    expect(owner.score).toBe(before + WORK_TOLL);
+    tick(e, 60);
+    expect(r.works).toEqual([]);
+  });
+
+  it('stays off unless the teacher turns it on', () => {
+    const e = start(false);
+    toMeeting(e);
+    e.relay!.teams[0].energy = 200;
+    expect(place(e, 0, free(e)).ok).toBe(false);
+    expect(e.projectPublicBoard().relay!.roadworks).toBe(false);
   });
 });

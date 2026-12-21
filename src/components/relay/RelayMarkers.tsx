@@ -147,6 +147,26 @@ export function RelayMarkers({
             );
           }),
       )}
+      {(r.works ?? []).map((w) => {
+        if (!board.map.stations[w.station]) return null;
+        const p = posOf(w.station),
+          owner = board.trains.find((t) => t.id === w.team),
+          own = mine === w.team,
+          paid = !!mine && w.paid.includes(mine);
+        return (
+          <g key={'work-' + w.station} className="rl-work-mark" transform={'translate(' + p.x + ' ' + p.y + ')'}>
+            <circle r={46} fill="none" stroke="#1d1d1d" strokeWidth={14} />
+            <circle r={46} fill="none" stroke="#ff9f1c" strokeWidth={14} strokeDasharray="14 12" />
+            <g transform="translate(44 34)">
+              <rect x={-34} y={-20} width={68} height={38} rx={10} fill={owner?.color ?? '#333'} stroke="white" strokeWidth={4} />
+              <path d="M-26 10 L-18 -12 L-10 10 Z" fill="#ff9f1c" stroke="#1d1d1d" strokeWidth={2.5} />
+              <text x={10} y={8} fill={owner?.textOnColor ?? 'white'} fontSize={21}>
+                {own ? '우리' : !mine ? owner?.numberLabel : paid ? '✓' : '−1'}
+              </text>
+            </g>
+          </g>
+        );
+      })}
       {(route?.destination ? [route.destination] : (team?.goals ?? [...r.inner, ...r.outer])).map(
         (id) => {
           if (

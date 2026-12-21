@@ -1650,3 +1650,132 @@
   padding: 0 5px;
   border-radius: 6px;
 }
+
+/* ---------- 공사 구간 (작전 회의) ---------- */
+.rl-works {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 3px solid #ff9f1c;
+  background: repeating-linear-gradient(135deg, #fff8ea 0 14px, #fff1d6 14px 28px);
+}
+.rl-works-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 16px;
+}
+.rl-works-head > span:last-child {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #1d1d1d;
+  color: #ffd27a;
+  font-weight: 800;
+  font-size: 14px;
+}
+.rl-works-help {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #3c2a10;
+}
+.rl-works-help b {
+  padding: 0 4px;
+  border-radius: 5px;
+  background: #ff9f1c;
+  color: #1d1d1d;
+}
+.rl-works-confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 14px;
+}
+.rl-works-confirm > span {
+  flex: 1 1 140px;
+}
+.rl-works-confirm button {
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 2px solid #1d1d1d;
+  border-radius: 10px;
+  background: white;
+  font: inherit;
+  font-weight: 800;
+}
+.rl-works-confirm button.is-go {
+  background: #ff9f1c;
+}
+.rl-works-map {
+  position: relative;
+  height: min(62vw, 300px);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.rl-work-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.rl-work-chips span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px 3px 5px;
+  border-radius: 999px;
+  background: #1d1d1d;
+  color: #ffd27a;
+  font-size: 14px;
+  font-weight: 800;
+}
+.rl-work-chips span.is-mine {
+  outline: 3px solid #ff9f1c;
+}
+.rl-work-chips b {
+  padding: 0 6px;
+  border-radius: 7px;
+}
+.rl-work-chips em {
+  font-style: normal;
+  color: white;
+  opacity: 0.85;
+}
+.rl-works-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.rl-works-grid button {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  min-height: 52px;
+  padding: 5px 2px;
+  border: 2px solid #1d1d1d;
+  border-radius: 10px;
+  background: white;
+  color: #1d1d1d;
+  font: inherit;
+}
+.rl-works-grid button strong {
+  font-size: 17px;
+  font-weight: 900;
+}
+.rl-works-grid button span {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.rl-works-grid button.is-pick {
+  background: #ff9f1c;
+  box-shadow: 0 0 0 3px #1d1d1d inset;
+}
+.rl-works-grid button.is-mine {
+  background: #1d1d1d;
+  color: #ffd27a;
+}
+.rl-works-grid button:disabled:not(.is-mine) {
+  opacity: 0.45;
+}

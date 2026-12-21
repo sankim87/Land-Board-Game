@@ -22,6 +22,8 @@ import { useRankFlip, useScoreDeltas } from '../display/DisplayEffects.js';
 import { AudioControls } from '../../audio/AudioControls.js';
 import { createPortal } from 'react-dom';
 import { GuidedTutorial } from '../tutorial/GuidedTutorial.js';
+import { WORK_COST, WORK_LEADER_COST, WORK_TOLL } from '@junction/shared/relayWorks.js';
+import { WorkPlanner, WorkChips } from './RelayWorks.js';
 import { competitionRank, RelayPodium, RoundReport, RegroupCard, useRelayAudio } from './RelayStage.js';
 import './relay.css';
 type Send = (action: string, payload?: Record<string, unknown>) => void;
@@ -53,7 +55,8 @@ export function RelayLaunch({ send, count, pack }: { send: Send; count: number; 
     [signals, toggle] = useState(false),
     [mixed, change] = useState(false),
     [quizOrder, setOrder] = useState<QuizOrder>('tiered'),
-    [shuffleChoices, setShuffle] = useState(true);
+    [shuffleChoices, setShuffle] = useState(true),
+    [roadworks, setWorks] = useState(true);
   useEffect(() => change(false), [pack]);
   return (
     <div className="rl-launch">
@@ -109,6 +112,16 @@ export function RelayLaunch({ send, count, pack }: { send: Send; count: number; 
           먼저 지나면 무료예요. 뒤따라가면 다음 배송 −1점, 우회하면 그대로예요. 열차당 한 번만 적용해요.
         </div>
       )}
+      <label>
+        <input type="checkbox" checked={roadworks} onChange={(e) => setWorks(e.target.checked)} /> 역 공사 ·
+        작전 회의 때 남은 에너지로 배송역 1곳 견제
+      </label>
+      {roadworks && (
+        <div>
+          모둠당 {WORK_COST} E, 선두는 {WORK_LEADER_COST} E예요. 다음 운행에 다른 모둠이 그 역에 배송하면 {WORK_TOLL}점을
+          가져와요. 길은 막지 않아요.
+        </div>
+      )}
       <button
         className="rl-go"
         disabled={count < 2}
@@ -116,6 +129,7 @@ export function RelayLaunch({ send, count, pack }: { send: Send; count: number; 
           send('teacher:startRelay', {
             size,
             signals,
+            roadworks,
             mixed,
             quizOrder,
             shuffleChoices,
@@ -141,6 +155,10 @@ function Clock({ b }: { b: Board }) {
           : Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0')}
     </strong>
   );
+}
+/** 공사 구간을 놓을 수 있는 회의인가 (마지막 운행 뒤에는 없다) */
+function worksOpen(b: Board) {
+  return b.round < b.totalRounds;
 }
 function signalList(b: Board, ids: string[]) {
   return ids
@@ -362,6 +380,7 @@ export function RelayHost({
                   </div>
                 ) : null,
               )}
+            <WorkChips b={b} />
           </section>
         </aside>
       </div>
@@ -688,8 +707,11 @@ export function RelayPhone({
               )}
               {r.stage === 'finish' && <RelayPodium b={b} mine={me.id} />}
               {regroupSeconds(b) > 0 && <RegroupCard b={b} mine={me.id} />}
+              {!regroupSeconds(b) && r.stage === 'plan' && r.roadworks && worksOpen(b) && (
+                <WorkPlanner b={b} me={me} send={send} />
+              )}
               <Scores b={b} mine={me.id} />
-              {!regroupSeconds(b) && r.stage !== 'finish' && r.paired && (
+              {!regroupSeconds(b) && r.stage !== 'finish' && r.paired && !(r.stage === 'plan' && r.roadworks && worksOpen(b)) && (
                 <div className="rl-sheet rl-track">
                   <div className="rl-location">우리 모둠 작전 지도</div>
                   <TransitBoardCanvas
