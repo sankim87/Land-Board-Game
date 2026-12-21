@@ -1,3 +1,4 @@
+import { FINALE_BEATS } from '../components/color-atlas/atlasFinaleBeats.js';
 import { useEffect } from 'react';
 import { soundEngine, type MusicTrack, type SfxCue } from '../../platform/audio/soundEngine.js';
 import type { AtlasPhase, AtlasPrivateView, AtlasPublicView } from '../../games/color-atlas/engine/atlasGame.js';
@@ -23,16 +24,19 @@ const PHASE_CUE: Partial<Record<AtlasPhase, () => void>> = {
     soundEngine.duck(1.6);
     soundEngine.play('phase-big');
   },
+  // 엔딩 시퀀스(AtlasFinale) 박자에 맞춘다: 막대가 차오를 때 북소리, 우승 공개 때 팡파르.
   RESULT: () => {
-    soundEngine.duck(3.5);
+    soundEngine.duck(FINALE_BEATS.end);
     soundEngine.play('result');
-    soundEngine.play('confetti', { delay: 0.6 });
-    soundEngine.play('applause', { delay: 1.1 });
+    for (let i = 0; i < 5; i++) soundEngine.play('coin', { delay: FINALE_BEATS.bars + i * FINALE_BEATS.barGap + 0.5, gain: 0.6 });
+    soundEngine.play('fanfare', { delay: FINALE_BEATS.winner });
+    soundEngine.play('confetti', { delay: FINALE_BEATS.winner + 0.3 });
+    soundEngine.play('applause', { delay: FINALE_BEATS.winner + 0.7 });
   },
 };
 
 const HOST_SFX: SfxCue[] = [
-  'ui-tap', 'ui-toggle', 'phase', 'phase-big', 'lightning', 'result', 'confetti', 'applause',
+  'ui-tap', 'ui-toggle', 'phase', 'phase-big', 'lightning', 'result', 'confetti', 'applause', 'coin', 'fanfare',
   'join', 'leave', 'capture', 'card-flip', 'crate', 'tick', 'tick-urgent', 'time-up',
 ];
 const STUDENT_SFX: SfxCue[] = [

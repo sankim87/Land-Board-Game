@@ -39,6 +39,7 @@ import './atlas.css';
 import { ConfirmDialog } from '../shell/ConfirmDialog.js';
 import { LiveJoinDock } from '../shell/LiveJoinDock.js';
 import { StageFlair } from '../shell/StageFlair.js';
+import { AtlasFinale } from './AtlasFinale.js';
 import { useAnnounceHostStage } from '../shell/hostPhase.js';
 import { friendlyError } from '../shell/friendlyError.js';
 
@@ -119,6 +120,20 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
   const [endAsk, setEndAsk] = useState(false);
   // 언더독 상자 배너는 CRATE_BANNER_MS 동안만 보이고 사라진다 (단계가 끝날 때까지 남던 버그)
   const [crateShownFor, setCrateShownFor] = useState<number | null>(null);
+  // 엔딩 시퀀스: 이 화면에서 게임이 끝나는 순간을 본 경우에만 한 번 보여 준다 (새로고침·재입장 때는 바로 리포트).
+  const sawPlayRef = React.useRef(false);
+  const [finale, setFinale] = useState<'idle' | 'show' | 'done'>('idle');
+  useEffect(() => {
+    if (!pub) return;
+    if (pub.phase !== 'RESULT' && pub.phase !== 'LOBBY') {
+      sawPlayRef.current = true;
+      setFinale('idle');
+    } else if (pub.phase === 'RESULT' && finale === 'idle') {
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      setFinale(sawPlayRef.current && !reduced ? 'show' : 'done');
+    }
+  }, [pub?.phase, finale]);
+  const endFinale = useCallback(() => setFinale('done'), []);
   const camRef = React.useRef<HTMLDivElement | null>(null);
   const reveal = currentReveal(pub);
   const contestedCapture = reveal?.clashes?.find(c => reveal.capturedKeys.includes(c.key));
@@ -358,7 +373,8 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
     const podium = [aw.mvpTop3[1], aw.mvpTop3[0], aw.mvpTop3[2]];
     return (
       <div className="atlas-shell atlas-result">
-        <StageFlair sec={null} burstKey="result" burstOnMount burstColors={[winner?.main ?? '#F59E0B', '#FACC15', '#FFFFFF']} />
+        {finale === 'show' && <AtlasFinale pub={pub} onDone={endFinale} />}
+        {finale !== 'show' && <StageFlair sec={null} burstKey="result" burstOnMount burstColors={[winner?.main ?? '#F59E0B', '#FACC15', '#FFFFFF']} />}
         <header className="atlas-topbar">
           <div className="atlas-brand">
             <img onError={svgFallback} src={atlasAsset('ui-trophy')} alt="" />

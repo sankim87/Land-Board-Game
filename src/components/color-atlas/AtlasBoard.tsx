@@ -37,6 +37,8 @@ export interface AtlasBoardProps {
   markers?: BoardMarker[];
   ink?: Ink[];
   freezeCamera?: boolean;
+  /** 3D 보기에서 조작이 없을 때 자동 회전을 시작하기까지 기다리는 시간(ms). 기본 6000. */
+  orbitDelayMs?: number;
   capturedKeys?: string[];
   flippedKeys?: string[];
   anchorKeys?: string[];
