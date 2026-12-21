@@ -563,3 +563,25 @@
 .ca-card-in b { font-size: 30px; font-weight: 900; }
 .ca-card-in strong { font-size: 30px; font-weight: 900; color: var(--tone); }
 .ca-card-in small { font-size: 17px; font-weight: 700; color: #475569; line-height: 1.35; }
+.ca-score-chip {
+  position: absolute;
+  top: 709px;
+  width: 178px;
+  padding: 14px 6px;
+  text-align: center;
+  color: #ffecb1;
+  background: #153b51;
+  border-radius: 20px;
+  font-size: 22px;
+  font-weight: 800;
+}
+.ca-score-chip b {
+  display: block;
+  color: white;
+  font-size: 32px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ca-score-chip {
+    animation: rt-caption-in 0.4s ease-out both;
+  }
+}

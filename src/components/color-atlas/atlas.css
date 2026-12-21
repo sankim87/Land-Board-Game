@@ -994,3 +994,73 @@
     grid-template-columns: minmax(0, 1fr) auto;
   }
 }
+.atlas-ink-pin {
+  position: absolute;
+  inset: 0 auto auto 0;
+  visibility: hidden;
+  aspect-ratio: 1;
+  pointer-events: none;
+}
+.atlas-ink {
+  pointer-events: none;
+  display: block;
+  overflow: visible;
+}
+.ink-spread,
+.ink-duel {
+  transform-origin: center;
+  transform-box: view-box;
+  animation: ink-flood 1.2s cubic-bezier(0.18, 0.82, 0.27, 1) both;
+}
+.ink-duel {
+  animation: ink-duel 0.78s ease-in-out both;
+}
+.ink-spread.is-contested {
+  animation-delay: 0.62s;
+}
+@keyframes ink-duel {
+  0% {
+    transform: translateX(-45px) scale(0.4);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  50% {
+    transform: translateX(8px) scale(0.8, 1.35);
+  }
+  70% {
+    transform: translateX(-6px);
+  }
+  90% {
+    opacity: 1;
+    transform: translateX(9px) scale(1.2);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes ink-flood {
+  0% {
+    transform: scale(0) rotate(-25deg);
+    opacity: 0;
+  }
+  24% {
+    transform: scale(1.28);
+    opacity: 1;
+  }
+  48%,
+  72% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.18);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .atlas-ink {
+    display: none;
+  }
+}

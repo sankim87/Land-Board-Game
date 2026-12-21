@@ -1,3 +1,4 @@
+import { regroupSeconds } from '../shared/relay';
 import { describe, it, expect } from 'vitest';
 import { JunctionEngine } from '../engine/junctionEngine';
 import { relayAction, syncRelay } from '../engine/relay';
@@ -48,6 +49,9 @@ describe('릴레이 배송', () => {
       tick(e, 60);
       expect(r.stage).toBe('plan');
       const energy = r.teams[0].energy;
+      expect(regroupSeconds(e.projectPublicBoard())).toBe(15);
+      tick(e, 15);
+      expect(regroupSeconds(e.projectPublicBoard())).toBe(0);
       tick(e, 30);
       expect(r.teams[0].energy).toBe(energy);
       expect(r.teams[0].drivers.sort()).toEqual(before.sort());
@@ -273,10 +277,10 @@ describe('릴레이 배송', () => {
     expect(e.timerRemainingSec).toBe(60);
     const restored = JunctionEngine.fromSnapshot(structuredClone(e.exportSnapshot()));
     relayAction(restored, 'teacher', undefined, 'teacher:togglePause', {});
-    tick(restored, 205);
+    tick(restored, 2 * (60 + 45) + 15 + 10);
     expect(restored.round).toBe(3);
     expect(restored.relay!.red).toEqual([]);
-    tick(restored, 150);
+    tick(restored, 60 + 45 + 60);
     expect(restored.phase).toBe('DEBRIEF');
     restored.returnToLobby();
     expect(restored.relay).toBeUndefined();
@@ -667,3 +671,39 @@ describe('릴레이 방 연동 및 경계 조건 회귀 검증', () => {
   });
 });
 
+describe('relay classroom pacing', () => {
+  it('adjusts the active clock, preserves pause and rejects late or non-teacher commands', () => {
+    const e = game();
+    const change = (deltaSec: number, stage = 'drive') =>
+      relayAction(e, 'teacher', undefined, 'teacher:adjustTimer', { stage, round: 1, deltaSec });
+    expect(change(15).ok).toBe(true);
+    expect(e.timerRemainingSec).toBe(75);
+    expect(e.timerEndsAt).toBe(e.relay!.last + 75000);
+    relayAction(e, 'teacher', undefined, 'teacher:togglePause', {});
+    expect(change(-15).ok).toBe(true);
+    expect(e.timerRemainingSec).toBe(60);
+    expect(e.timerEndsAt).toBeNull();
+    advance(e);
+    expect(change(-15).ok).toBe(false);
+    expect(change(-15, 'plan').ok).toBe(true);
+    expect(e.timerRemainingSec).toBe(30);
+    expect(relayAction(e, 'student', undefined, 'teacher:adjustTimer', { deltaSec: 15 }).ok).toBe(false);
+  });
+  it('adds one round, persists it, and only finishes after the added drive', () => {
+    const e = game(8, false);
+    const add = (totalRounds: number) =>
+      relayAction(e, 'teacher', undefined, 'teacher:setTotalRounds', { totalRounds });
+    for (let n = 0; n < 6; n++) advance(e);
+    expect(add(5).ok).toBe(true);
+    expect(add(5).ok).toBe(false);
+    advance(e);
+    advance(e);
+    const restored = JunctionEngine.fromSnapshot(structuredClone(e.exportSnapshot()));
+    expect(restored.projectPublicBoard().totalRounds).toBe(5);
+    expect(e.round).toBe(5);
+    expect(e.relay!.stage).toBe('drive');
+    advance(e);
+    expect(e.relay!.stage).toBe('finish');
+    expect(add(6).ok).toBe(false);
+  });
+});

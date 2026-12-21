@@ -120,7 +120,7 @@ export const relayScenes: TheaterScene[] = [
         <Train path={line} at={b ? 3 : 0} no={1} />
         <Train path={line} at={b === 2 ? 3 : 1} no={2} dy={138} />
         <Tag x={550} y={130} size={60}>
-          4라운드 · 총점 1위 우승
+          기본 4라운드 · 총점 1위 우승
         </Tag>
         <Tag x={1370} y={790} size={55} tone="light">
           D5 · {b ? 3 : 5}점

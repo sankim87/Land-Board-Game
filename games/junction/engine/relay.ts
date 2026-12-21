@@ -9,6 +9,8 @@ import { bestPath, targets, relayMap, signalOptions, type Journey } from '../sha
 import { dispatchPair, starRails, STAR_POINTS } from '../shared/relayRoutes.js';
 import { crossSignal, type Crossings } from '../shared/signalRace.js';
 import {
+  REGROUP_SECONDS,
+  RELAY_ROUND_LIMIT,
   teamCount,
   departureEnergy,
   relayRates,
@@ -88,7 +90,7 @@ function shuffled<T>(items: T[]) {
 function draw(r: RelayState, pid: string, round: number) {
   const seen = (r.seen[pid] ??= []);
   const last = seen.slice(-3);
-  const level = ['easy', 'medium', 'medium', 'hard'][round - 1];
+  const level = ['easy', 'medium', 'medium', 'hard'][Math.min(round, 4) - 1];
   const all = r.questions.map((q, i) => ({ q, i })),
     fresh = all.filter((x) => !last.includes(x.i));
   const choices = fresh.length ? fresh : all.filter((x) => x.i !== seen.at(-1));
@@ -238,7 +240,7 @@ function advance(e: JunctionEngine) {
       r.red = [];
       r.crossings = {};
       r.options = [];
-      if (r.teams[0]?.goals && r.balanced && e.round < 4) {
+      if (r.teams[0]?.goals && r.balanced && e.round < e.totalRounds) {
         for (const t of r.teams) t.marks = starRails(r.teams, t.score);
       }
       for (const t of r.teams) {
@@ -247,7 +249,7 @@ function advance(e: JunctionEngine) {
         t.reroute = false;
         t.acceptedRed = false;
       }
-      if (e.round === 4) return setStage(e, 'finish', 0);
+      if (e.round >= e.totalRounds) return setStage(e, 'finish', 0);
       if (e.round === 2 && r.signals) {
         r.options = signalOptions(
           e.map,
@@ -255,7 +257,7 @@ function advance(e: JunctionEngine) {
           Math.random,
         );
       }
-      return setStage(e, 'plan', 30);
+      return setStage(e, 'plan', REGROUP_SECONDS + 30);
     case 'plan':
       if (r.options[0]?.length) return setStage(e, 'vote', 15);
       break;
@@ -424,9 +426,18 @@ export function relayAction(
     if (action === 'teacher:togglePause') {
       e.paused = !e.paused;
       r.last = Date.now();
-    } else if (action === 'teacher:adjustTimer' && r.stage === 'plan') {
-      e.phaseDurationSec += 15;
-      e.timerRemainingSec += 15;
+    } else if (action === 'teacher:setTotalRounds') {
+      if (m.totalRounds !== e.totalRounds + 1 || e.totalRounds >= RELAY_ROUND_LIMIT)
+        return fail('라운드 수를 다시 확인해 주세요.');
+      e.totalRounds++;
+    } else if (action === 'teacher:adjustTimer') {
+      if (synced.phaseChanged || (m.stage && m.stage !== r.stage) || (m.round && m.round !== e.round))
+        return fail('단계가 바뀌었어요. 남은 시간을 확인해 주세요.');
+      const delta = m.deltaSec ?? 15;
+      if (delta !== 15 && delta !== -15) return fail('15초씩 조정해 주세요.');
+      const remaining = Math.max(1, Math.min(600, e.timerRemainingSec + delta));
+      e.phaseDurationSec += remaining - e.timerRemainingSec;
+      e.timerRemainingSec = remaining;
     } else return fail('사용할 수 없는 명령이에요.');
     e.timerEndsAt = e.paused || !e.timerRemainingSec ? null : r.last + e.timerRemainingSec * 1000;
     return ok;

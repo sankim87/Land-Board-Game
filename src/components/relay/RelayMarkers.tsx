@@ -24,6 +24,18 @@ export function RelayMarkers({
   const groups = r.red.length ? [r.red] : r.options;
   return (
     <g pointerEvents="none" fontWeight="900" textAnchor="middle">
+      {current && route && (
+        <g transform={`translate(${posOf(current).x} ${posOf(current).y})`}>
+          <circle r={38} fill="none" stroke="#fff" strokeWidth={10} />
+          <circle r={38} fill="none" stroke="#124f66" strokeWidth={5} />
+          <g transform="translate(-40 38)">
+            <circle r={22} fill="#124f66" stroke="white" strokeWidth={3} />
+            <text y={9} fontSize={26} fill="white">
+              나
+            </text>
+          </g>
+        </g>
+      )}
       {hops.map((h) => {
         const a = posOf(h.from),
           b = posOf(h.at);
@@ -150,6 +162,14 @@ export function RelayMarkers({
             occupied = board.trains.some((t) => t.stationId === id);
           return (
             <g key={id} transform={'translate(' + p.x + ' ' + (p.y - (occupied ? 39 : 0)) + ')'}>
+              {route && (
+                <path
+                  d="M-27 -19 V-58 H22 L10 -44 L22 -30 H-27"
+                  fill="#ffc43d"
+                  stroke="#183c49"
+                  strokeWidth={4}
+                />
+              )}
               <rect
                 x={-42}
                 y={-20}

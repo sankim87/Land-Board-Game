@@ -205,11 +205,9 @@ function SceneGoal(beat: number) {
           />
         );
       })}
-      {beat >= 1 && beat < 4 && (
+      {beat >= 1 && beat < 3 && (
         <>
-          <Pop x={axial(-1, 0, s, cx, cy).x} y={axial(-1, 0, s, cx, cy).y - 70} text={`+${pts('LANDMARK')}`} float trigger={`g1-${beat}`} />
-          <Pop x={axial(1, -2, s, cx, cy).x} y={axial(1, -2, s, cx, cy).y - 70} text={`+${pts('CRYSTAL')}`} float delay={0.3} trigger={`g2-${beat}`} />
-          <Pop x={axial(1, 1, s, cx, cy).x} y={axial(1, 1, s, cx, cy).y - 70} text={`+${pts('MEADOW')}`} float delay={0.6} trigger={`g3-${beat}`} />
+          <Tag x={1290} y={745} tone="light" size={25}>점령한 땅의 점수를 더해요</Tag>
         </>
       )}
       {/* 오른쪽 팀 점수판 */}
@@ -272,8 +270,8 @@ function SceneTerrain(beat: number) {
           <React.Fragment key={g.t}>
             <Hex
               x={on && !all ? 800 : x}
-              y={on && !all ? 370 : all ? 250 : 220}
-              s={on && !all ? 150 : 78}
+              y={on && !all ? 402 : all ? 220 : 120}
+              s={on && !all ? 128 : 65}
               terrain={g.t}
               team={g.t === 'BASE' ? 'coral' : null}
               dim={!seen}
@@ -281,13 +279,13 @@ function SceneTerrain(beat: number) {
               z={on ? 30 : 5}
             />
             {/* 작은 줄: 지나간 땅은 점수를 단다 */}
-            {!all && seen && i !== beat && <Tag x={x} y={300} tone="light" size={26}>{p}점</Tag>}
+            {!all && seen && i !== beat && <Tag x={x} y={223} tone="light" size={26}>{p}점</Tag>}
             {all && (
               <>
                 <div className="ca-bar" style={{ left: x - 50, top: 820 - (p / MAX_PTS) * 320, height: (p / MAX_PTS) * 320, ['--d' as string]: `${i * 0.08}s` }}>
                   <b>{p}점</b>
                 </div>
-                <div className="ca-bar-label" style={{ left: x, top: 345 }}>
+                <div className="ca-bar-label" style={{ left: x, top: 305 }}>
                   {TERRAIN_META[g.t].label}
                   {min !== null ? <em>최소 물감 {min}</em> : <em className="is-lock">공격 불가</em>}
                 </div>
@@ -312,7 +310,6 @@ function SceneTerrain(beat: number) {
             </div>
             <p>{GALLERY[beat].note}</p>
           </div>
-          <Pop x={800} y={150} text={`${pts(GALLERY[beat].t)}점`} tone="gold" size={60} trigger={`t-${beat}`} />
         </>
       )}
     </>
@@ -701,7 +698,11 @@ function SceneScore(beat: number) {
         return (
           <React.Fragment key={`${q},${r}`}>
             <Hex x={p.x} y={p.y} s={s} terrain={terrain} team="gold" show={showCluster} ring={beat === 1 && terrain === 'LANDMARK' ? 'glow' : null} />
-            <Pop x={p.x} y={p.y - 90} text={`+${pts(terrain)}`} show={beat === 0} delay={i * 0.35} trigger={`sc-${i}`} />
+            {beat === 0 && (
+              <div className="ca-score-chip" style={{ left: 90 + i * 190, animationDelay: `${i * 0.28}s` }}>
+                {TERRAIN_META[terrain].label}<b>+{pts(terrain)}점</b>
+              </div>
+            )}
           </React.Fragment>
         );
       })}
@@ -710,7 +711,7 @@ function SceneScore(beat: number) {
           <path d={`M ${lm1.x} ${lm1.y} L ${P(0, 0).x} ${P(0, 0).y} L ${P(1, -1).x} ${P(1, -1).y} L ${lm2.x} ${lm2.y}`} pathLength={1} className="rt-draw" fill="none" stroke="#FDE047" strokeWidth={16} strokeLinecap="round" strokeLinejoin="round" />
         </StageSvg>
       )}
-      <Pop x={P(0.5, -0.5).x} y={P(0.5, -0.5).y - 160} text={`랜드마크 노선 +${ROUTE2}`} tone="gold" show={beat === 1} size={40} delay={0.9} trigger="route" />
+      <Pop x={P(0.5, -0.5).x} y={145} text={`랜드마크 노선 +${ROUTE2}`} tone="gold" show={beat === 1} size={40} delay={0.9} trigger="route" />
       <div className={`ca-route-table${beat === 1 ? ' is-on' : ''}`} style={{ left: 200, top: 760 }}>
         <span>
           2곳 <b>+{ROUTE2}</b>
