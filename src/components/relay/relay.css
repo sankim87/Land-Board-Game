@@ -982,3 +982,213 @@
 .rl-mobile .rl-choice span {
   font-size: clamp(14px, 3.8vw, 15px);
 }
+
+/* Keep actions outside the board and allow short teacher windows to scroll. */
+.rl-host > header,
+.rl-host > footer {
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.rl-host > footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 12;
+  padding-bottom: max(9px, env(safe-area-inset-bottom));
+}
+.rl-host footer button {
+  padding: 7px 12px;
+  white-space: nowrap;
+}
+.rl-host footer .rl-time {
+  background: #ffdf87;
+  border-color: #ffdf87;
+  color: #143544;
+  font-weight: 900;
+}
+.rl-host .rl-layout {
+  flex: 1 0 auto;
+  min-height: 460px;
+  grid-template-rows: minmax(min-content, 1fr);
+}
+.rl-host .rl-layout aside > .rl-sheet {
+  flex: 1 0 auto;
+}
+.rl-host .rl-layout .rl-scores {
+  flex: 1 0 auto;
+}
+.rl-host .rl-row {
+  padding-block: 2px;
+}
+@media (max-width: 1450px), (max-height: 740px) {
+  .rl-quiz-mode {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  .rl-host .rl-map {
+    aspect-ratio: auto;
+    flex: none;
+    height: clamp(290px, 58dvh, 600px);
+  }
+  .rl-host .rl-layout {
+    flex: none;
+  }
+  .rl-host footer {
+    font-size: 14px;
+    gap: 6px;
+  }
+}
+@media (max-height: 500px), (max-width: 600px) {
+  .rl-host footer {
+    position: static;
+  }
+}
+.rl-track button.rl-location {
+  z-index: 3;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 0 5px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  border-radius: 6px;
+}
+.rl-locator {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 15px;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+.rl-locator b,
+.rl-locator span {
+  padding: 2px 5px;
+  border-radius: 6px;
+  font-weight: 900;
+}
+.rl-locator b {
+  background: #124f66;
+  color: white;
+}
+.rl-locator span {
+  background: #ffe199;
+  color: #432c0c;
+}
+.rl-body > .rl-locator {
+  justify-content: center;
+}
+@media (max-width: 370px) {
+  .rl-locator {
+    font-size: 13px;
+    gap: 3px;
+  }
+  .rl-locator b,
+  .rl-locator span {
+    padding: 2px 3px;
+  }
+}
+.rl-podium {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6%;
+  border-radius: 20px;
+  color: white;
+  text-align: center;
+  background: radial-gradient(
+    ellipse at 50% 0%,
+    #406074 0%,
+    #133545 55%,
+    #102332
+  );
+  min-width: 0;
+  min-height: 310px;
+  overflow: hidden;
+  padding: 5%;
+}
+.rl-cup {
+  display: grid;
+  justify-items: center;
+  font-size: clamp(18px, 2vw, 32px);
+  font-weight: 900;
+  color: #ffe6a6;
+}
+.rl-cup img {
+  width: clamp(76px, 10vw, 154px);
+  height: clamp(60px, 8vw, 110px);
+  object-fit: contain;
+}
+.rl-steps {
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 18px;
+}
+.rl-place {
+  width: 32%;
+  max-width: 250px;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  font-size: clamp(16px, 1.65vw, 34px);
+}
+.rl-winners {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.rl-winners b {
+  border: 2px solid white;
+  border-radius: 12px;
+  padding: 4px 9px;
+}
+.rl-place > div:last-child {
+  width: 100%;
+  height: clamp(74px, 12vh, 140px);
+  padding-top: 12px;
+  background: linear-gradient(#f4fcff, #9bb5cc);
+  color: #19394a;
+  border-radius: 12px 12px 2px 2px;
+  font-weight: 900;
+  box-shadow: inset 0 5px #ffffff70;
+}
+.rl-place.place-1 > div:last-child {
+  height: clamp(102px, 17vh, 200px);
+  background: linear-gradient(#ffeb96, #edac32);
+  color: #533700;
+}
+.rl-place.place-3 > div:last-child {
+  height: clamp(52px, 8vh, 90px);
+  background: linear-gradient(#ffc699, #da8c60);
+  color: #592c19;
+}
+.rl-mobile .rl-cup img {
+  height: 54px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rl-place {
+    animation: rl-rise 0.68s 0.24s cubic-bezier(0.2, 0.77, 0.3, 1.12) both;
+  }
+  .rl-place.place-3 {
+    animation-delay: 0s;
+  }
+  .rl-place.place-1 {
+    animation-delay: 0.53s;
+  }
+  @keyframes rl-rise {
+    from {
+      opacity: 0;
+      transform: translateY(65%);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import { PaintBurst } from './PaintBurst.js';
 // ============================================================================
 // 컬러 아틀라스 3D 보드: 하늘에 떠 있는 섬 디오라마 (San 선택 시안 B, 2026-12-09).
 // - 게임 타일(반경 R)은 높이가 다른 육각 기둥이다. 지형마다 높이가 다르다.
@@ -74,7 +75,7 @@ const TERRAIN_TOP: Record<string, string> = {
  * 3. 2D 보드·점수판 색은 바꾸지 않는다.
  */
 export const TEAM_3D_COLOR: Record<string, { top: string; rim: string }> = {
-  emerald: { top: '#14D9A8', rim: '#0F766E' },
+  emerald: { top: '#009D83', rim: '#003F49' },
   gold: { top: '#FFC21A', rim: '#B45309' },
 };
 const team3d = (o: { id: string; main: string; border: string }) => TEAM_3D_COLOR[o.id] ?? { top: o.main, rim: o.border };
@@ -833,6 +834,8 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
   highlightKeys = [],
   trapKeys = [],
   markers = [],
+  ink = [],
+  freezeCamera = false,
   capturedKeys = [],
   flippedKeys = [],
   anchorKeys = [],
@@ -848,6 +851,10 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const labelLayerRef = useRef<HTMLDivElement | null>(null);
+  const inkEls = useRef(new Map<string, HTMLDivElement>());
+  const [orbit, setOrbit] = useState(() => !prefersReducedMotion());
+  const idle = useRef({ enabled: false, since: 0, dragging: false });
+  idle.current.enabled = orbit && !freezeCamera && !onTileClick && !selectedKey && !capturedKeys.length && !flippedKeys.length && !ink.length;
   const [zoomPct, setZoomPct] = useState(100);
   const selectedKeyRef = useRef<string | null | undefined>(selectedKey);
   selectedKeyRef.current = selectedKey;
@@ -1091,6 +1098,12 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       R.dirty = true;
     };
     controls.addEventListener('change', onControlsChange);
+    const idleStart = () => { idle.current.dragging = true; };
+    const idleEnd = () => { idle.current.dragging = false; idle.current.since = performance.now(); };
+    idleEnd();
+    controls.addEventListener('start', idleStart);
+    controls.addEventListener('end', idleEnd);
+    let orbitAt = performance.now();
     R.dirty = true;
 
     const loop = () => {
@@ -1118,7 +1131,16 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         if (k >= 1) R.camTween = undefined;
         R.dirty = true;
       }
-      controls.update();
+      const motion = idle.current;
+      if (!motion.enabled || motion.dragging || tw) motion.since = now;
+      const idleMs = now - motion.since - 6000;
+      const spinning = !reduced && idleMs > 0;
+      if (!spinning || now - orbitAt >= 40) {
+        controls.autoRotate = spinning;
+        controls.autoRotateSpeed = 0.34 * Math.min(1, Math.max(0, idleMs / 1600));
+        controls.update(Math.min(0.1, (now - orbitAt) / 1000));
+        orbitAt = now;
+      }
 
       // 타일 애니메이션 (점령: 위에서 떨어져 튕김, 포위 뒤집기: 한 바퀴 뒤집힘)
       let animating = false;
@@ -1217,7 +1239,8 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
             pin.style.visibility = p0.z < 1 ? 'visible' : 'hidden';
           }
           const el = R.labelEls.get(tr.key);
-          if (!el) continue;
+          const splash = inkEls.current.get(tr.key);
+          if (!el && !splash) continue;
           tr.group.getWorldPosition(v);
           v.y += tr.top;
           p0.copy(v).project(camera);
@@ -1225,6 +1248,12 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
           const pxPerUnit = Math.abs(p1.x - p0.x) * (w / 2);
           const x = (p0.x * 0.5 + 0.5) * w;
           const y = (-p0.y * 0.5 + 0.5) * h + pxPerUnit * 0.42;
+          if (splash) {
+            splash.style.width = Math.max(54, pxPerUnit * 2.7) + 'px';
+            splash.style.transform = `translate(${x}px, ${y - pxPerUnit * 0.42}px) translate(-50%, -50%)`;
+            splash.style.visibility = p0.z < 1 ? 'visible' : 'hidden';
+          }
+          if (!el) continue;
           const fs = Math.max(13, Math.min(26, pxPerUnit * 0.34));
           el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
           el.style.fontSize = `${fs.toFixed(1)}px`;
@@ -1265,6 +1294,8 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       document.removeEventListener('visibilitychange', onVisibility);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       controls.removeEventListener('change', onControlsChange);
+      controls.removeEventListener('start', idleStart);
+      controls.removeEventListener('end', idleEnd);
       ro.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onDown);
       renderer.domElement.removeEventListener('pointerup', onUp);
@@ -1306,7 +1337,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     compact,
     lakeKey,
   ]);
-  const overlayKey = JSON.stringify([showLabels, pings, capturedKeys, flippedKeys]);
+  const overlayKey = JSON.stringify([showLabels, pings, capturedKeys, flippedKeys, ink]);
   useEffect(() => {
     rt.current.labelsDirty = true;
     rt.current.dirty = true;
@@ -1538,7 +1569,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       const look = owner ? team3d(owner) : null;
       const topKey = owner ? `team-${owner.id}-${look!.top}` : bio ? `biome-${bio.biome}` : `terrain-${t.terrain}`;
       const top = owner
-        ? genSurf(topKey, () => paintedTopTexture(look!.top, owner.border, PATTERN_BY_TEAM[owner.id]))
+        ? genSurf(topKey, () => paintedTopTexture(look!.top, look!.rim, PATTERN_BY_TEAM[owner.id]))
         : bio
           ? genSurf(topKey, () => biomeTopTexture(bio.biome))
           : genSurf(topKey, () => terrainTopTexture(t.terrain, TERRAIN_TOP[t.terrain] ?? '#A7DB7A'));
@@ -1553,6 +1584,8 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
           map: top.map,
           bumpMap: top.bump,
           bumpScale: owner ? 1.4 : 2.4,
+          emissive: look?.top ?? '#000000',
+          emissiveIntensity: 0.17,
           roughness: t.terrain === 'CRYSTAL' ? 0.32 : owner ? 0.56 : 0.82,
           metalness: t.terrain === 'CAPITAL' && !owner ? 0.18 : 0.02,
         }),
@@ -1575,6 +1608,13 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       collar.position.y = height - 0.015;
       collar.receiveShadow = true;
       g.add(collar);
+      if (owner && look) {
+        // A high-contrast enamel band keeps the player colour legible in shadow.
+        const band = new THREE.Mesh(ringSelInner, getMat('owner-' + owner.id, () =>
+          new THREE.MeshBasicMaterial({ color: look.top, side: THREE.DoubleSide, toneMapped: false })));
+        band.position.y = height + 0.012;
+        g.add(band);
+      }
 
       // 지형별 입체 3D 미니어처 디테일 (공유 지오메트리·재질 재사용)
       if (t.terrain === 'CAPITAL') {
@@ -1806,11 +1846,11 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         const chest = new THREE.Group();
         // 나노바나나 보물 상자 그림 (2026-12-10 교체: 예전 상자 도형은 어설프다는 의견)
         const chestUrl = atlasAsset('item-treasure');
-        const chestMat = getMat(`sp-${chestUrl}`, () => new THREE.SpriteMaterial({ map: tex(chestUrl), transparent: true, alphaTest: 0.08 }));
+        const chestMat = getMat(`sp-${chestUrl}`, () => new THREE.SpriteMaterial({ map: tex(chestUrl), transparent: true, alphaTest: 0.08, depthTest: false, depthWrite: false, toneMapped: false }));
         const chestSp = new THREE.Sprite(chestMat);
         chestSp.scale.set(1.05, 1.05, 1);
         chestSp.center.set(0.5, 0.16);
-        chestSp.renderOrder = 5;
+        chestSp.renderOrder = 15;
         chest.add(chestSp);
         let qTex = R.textures.get('treasure-q');
         if (!qTex) {
@@ -1840,11 +1880,11 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         const q = new THREE.Sprite(qMat);
         q.scale.set(0.2, 0.2, 1);
         q.position.set(0.34, 0.82, 0);
-        q.renderOrder = 6;
+        q.renderOrder = 16;
         chest.add(q);
-        chest.position.set(0.34, height, -0.18);
+        chest.position.set(0, height + 0.18, 0);
         g.add(chest);
-        groundShadow(g, 0.34, height, -0.14, 0.78);
+        groundShadow(g, 0, height, 0, 0.78);
         // 상자는 칸 위에 그대로 앉아 있고, 물음표만 살짝 떠다닌다.
         R.animatedDecor.push({ obj: q, kind: 'chest', baseY: q.position.y, phase: t.q * 0.7 + t.r });
       }
@@ -1885,7 +1925,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       if (img) {
         const spMat = getMat(`sp-${img}`, () => new THREE.SpriteMaterial({ map: tex(img), transparent: true, alphaTest: 0.08 }));
         const sp = new THREE.Sprite(spMat);
-        const size = t.base || t.terrain === 'CAPITAL' ? 1.95 : 1.7;
+        const size = t.base || t.terrain === 'CAPITAL' ? 1.95 : owner ? 1.35 : 1.7;
         sp.scale.set(size, size, 1);
         sp.center.set(0.5, 0.16);
         sp.position.set(0, height + (t.terrain === 'CAPITAL' ? 0.1 : 0), -0.12);
@@ -1968,11 +2008,19 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       className={`atlas-board atlas-island ${compact ? 'is-compact' : ''} ${onTileClick ? 'is-clickable' : ''} ${className ?? ''}`}
       tabIndex={0}
       onKeyDown={onKeyDown}
+      onPointerDownCapture={() => { idle.current.since = performance.now(); }}
+      onKeyDownCapture={() => { idle.current.since = performance.now(); }}
       role="application"
       aria-label="떠 있는 섬 3D 보드. 끌어서 돌리기, 휠로 확대, 오른쪽 버튼으로 끌어 이동"
     >
       <div className="atlas-island-sky" aria-hidden />
       <div ref={labelLayerRef} className="atlas-island-labels" aria-hidden>
+        {ink.map(effect => (
+          <div key={effect.key} className="atlas-ink-pin" ref={el => {
+            if (el) inkEls.current.set(effect.key, el);
+            else inkEls.current.delete(effect.key);
+          }}><PaintBurst ink={effect} /></div>
+        ))}
         {tiles.map((t) => {
           const change = flippedKeys.includes(t.key) ? 'is-flipped' : capturedKeys.includes(t.key) ? 'is-captured' : '';
           if (!showLabels && !change) return null;
@@ -2026,6 +2074,8 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         <button type="button" onClick={() => zoomBy(1.2)} aria-label="확대">＋</button>
         <button type="button" onClick={() => zoomBy(1 / 1.2)} aria-label="축소">－</button>
         <span className="atlas-cam-sep" />
+        {!onTileClick && !prefersReducedMotion() && <button type="button" className={'atlas-cam-coord' + (orbit ? ' is-on' : '')}
+          aria-pressed={orbit} onClick={() => setOrbit(!orbit)}>자동 회전</button>}
         <button type="button" onClick={() => rotateBy(-30)} aria-label="왼쪽으로 30도 돌리기">⟲</button>
         <button type="button" onClick={() => rotateBy(30)} aria-label="오른쪽으로 30도 돌리기">⟳</button>
         <button type="button" onClick={topView} aria-label="위에서 내려다보기">위</button>

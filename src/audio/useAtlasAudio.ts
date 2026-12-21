@@ -75,8 +75,8 @@ export function useAtlasHostAudio(pub: AtlasPublicView | null): void {
   useOnChange(pub?.phase ?? null, (phase, prev) => {
     const result = pub?.lastReveal;
     if (!prev || phase !== 'REVEAL' || !result || result.round !== pub?.round) return;
-    if (result.capturedKeys.length) soundEngine.play('capture', { delay: 0.12 });
-    if (result.spotlight) soundEngine.play('card-flip', { delay: 0.85 });
+    if (result.capturedKeys.length) soundEngine.play('capture', { delay: result.clashes?.length ? 0.65 : 0.12 });
+    if (result.spotlight) soundEngine.play('card-flip', { delay: result.clashes?.length ? 1.5 : 0.85 });
     else if (result.flippedKeys.length) soundEngine.play('card-flip', { delay: 0.12 });
   });
 

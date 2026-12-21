@@ -1112,7 +1112,7 @@ export class JunctionEngine {
       return { ok: false, error: '올바른 시간 조정 값이 아니에요.' };
     }
     const clampedDelta = Math.max(-300, Math.min(300, Math.trunc(deltaSec)));
-    this.timerRemainingSec = Math.max(5, Math.min(600, this.timerRemainingSec + clampedDelta));
+    this.timerRemainingSec = Math.max(Math.min(5, this.timerRemainingSec), Math.min(600, this.timerRemainingSec + clampedDelta));
     if (this.timerRemainingSec > this.phaseDurationSec) {
       this.phaseDurationSec = this.timerRemainingSec;
     }

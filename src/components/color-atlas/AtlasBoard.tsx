@@ -1,3 +1,4 @@
+import { PaintBurst, type Ink } from './PaintBurst.js';
 // ============================================================================
 // 컬러 아틀라스 육각 보드 (SVG). 확대·축소·이동·회전·기울이기를 지원한다.
 // - 마우스: 끌어서 이동, 휠 확대/축소, Shift+휠 회전
@@ -34,6 +35,8 @@ export interface AtlasBoardProps {
   highlightKeys?: string[];
   trapKeys?: string[];
   markers?: BoardMarker[];
+  ink?: Ink[];
+  freezeCamera?: boolean;
   capturedKeys?: string[];
   flippedKeys?: string[];
   anchorKeys?: string[];
@@ -113,7 +116,7 @@ const GroundShadow: React.FC<{ cx?: number; cy: number; rx: number; ry?: number 
 );
 
 const TreasureMark: React.FC = () => (
-  <g className="atlas-treasure" transform={`translate(${SIZE * 0.4} ${SIZE * 0.12})`} style={{ pointerEvents: 'none' }} aria-label="보물 상자">
+  <g className="atlas-treasure" transform={`translate(0 -4)`} style={{ pointerEvents: 'none' }} aria-label="보물 상자">
     <GroundShadow cy={7} rx={24} ry={7} />
     <image onError={svgFallback} href={atlasAsset('item-treasure')} x={-30} y={-41} width={60} height={60} />
     <g className="atlas-treasure-bob">
@@ -188,6 +191,7 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
   highlightKeys = [],
   trapKeys = [],
   markers = [],
+  ink = [],
   capturedKeys = [],
   flippedKeys = [],
   anchorKeys = [],
@@ -526,7 +530,7 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
                     {t.shield && (
                       <image onError={svgFallback} href={atlasAsset('action-shield')} x={SIZE * 0.22} y={-SIZE * 0.82} width={30} height={30} />
                     )}
-                    {t.treasure && <TreasureMark />}
+
                     {traps.has(t.key) && (
                       <image onError={svgFallback} href={atlasAsset('action-ink-trap')} x={-SIZE * 0.82} y={-SIZE * 0.82} width={30} height={30} />
                     )}
@@ -557,6 +561,16 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
                   </g>
                 </g>
               );
+            })}
+            {tiles.filter(t => t.treasure).map(t => {
+              const pos = toXY(t.q, t.r);
+              return <g key={'chest-' + t.key} transform={`translate(${pos.x} ${pos.y}) rotate(${-cam.rot})`} pointerEvents="none"><TreasureMark /></g>;
+            })}
+            {ink.map(effect => {
+              const tile = tiles.find(t => t.key === effect.key);
+              if (!tile) return null;
+              const pos = toXY(tile.q, tile.r);
+              return <svg key={effect.key} x={pos.x - 60} y={pos.y - 60} width={120} height={120} pointerEvents="none"><PaintBurst ink={effect} /></svg>;
             })}
             {/* 고른 칸: 이웃 칸보다 위에 육각형 테두리를 한 번 더 그려 칸 모양 그대로 또렷하게 보이게 한다 */}
             {selectedTile && (() => {

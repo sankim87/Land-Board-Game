@@ -261,6 +261,7 @@ export interface RevealSummary {
   round: number;
   lines: string[];
   events: any[];
+  clashes?: { key: string; teams: TeamId[] }[];
   capturedKeys: string[];
   flippedKeys: string[];
   anchorKeys: string[];
@@ -1522,6 +1523,7 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
     maxPaintByTeam: undefined,
   }) as { events: any[] };
 
+  const clashes: NonNullable<RevealSummary['clashes']> = [];
   const capturedKeys: string[] = [];
   const flippedKeys: string[] = [];
   const anchorKeys: string[] = [];
@@ -1551,6 +1553,10 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
           }
         }
         if (e.type === 'CONFLICT_RESOLVED') {
+          // Publish only the team colours already named in the public verdict.
+          if (tiles.get(e.tileKey)?.ownerTeamId === e.winnerTeamId) {
+            clashes.push({ key: e.tileKey, teams: e.contenders.map((c: { teamId: string }) => c.teamId) });
+          }
           const vs = e.contenders.map((c: any) => `${teamName(s, c.teamId)} ${c.power}`).join(' vs ');
           lines.push(`${e.tileLabel} 충돌: ${vs} → ${changed ? `${teamName(s, e.winnerTeamId)} 점령` : '변화 없음'}`);
         } else if (changed) {
@@ -1725,7 +1731,7 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
   const newlyDone = checkMissions(s, now);
   if (lines.length === 0) lines.push('이번 라운드는 판세 변화가 없어요.');
   const spotlight = revealSpotlight(events, capturedKeys);
-  s.lastReveal = { round: s.round, lines, events, spotlight, capturedKeys, flippedKeys, anchorKeys, routeGains, bountyGains, missionsCompleted: newlyDone, treasures };
+  s.lastReveal = { round: s.round, lines, events, spotlight, clashes, capturedKeys, flippedKeys, anchorKeys, routeGains, bountyGains, missionsCompleted: newlyDone, treasures };
   for (const l of lines.slice(0, 6)) pushLog(s, now, l);
 }
 

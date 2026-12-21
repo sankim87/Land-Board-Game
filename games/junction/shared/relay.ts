@@ -1,6 +1,19 @@
 import type { QuizQuestionPublicForStudent } from './types.js';
 export type QuizOrder = 'tiered' | 'random' | 'sequence';
 export type RelayStage = 'drive' | 'plan' | 'vote' | 'reveal' | 'finish';
+export const RELAY_ROUND_LIMIT = 12;
+export const REGROUP_SECONDS = 15;
+// Timer-only packets update remaining time without refreshing the relay snapshot.
+export function regroupSeconds(board: {
+  relay?: { stage: RelayStage };
+  phaseDurationSec: number;
+  timerRemainingSec: number;
+}) {
+  const elapsed = board.phaseDurationSec - board.timerRemainingSec;
+  return board.relay?.stage === 'plan'
+    ? Math.max(0, Math.min(board.timerRemainingSec, REGROUP_SECONDS - elapsed))
+    : 0;
+}
 export interface RelayPublic {
   stage: RelayStage;
   paired?: boolean;

@@ -6,6 +6,7 @@ import {
   addPlayer,
   competitionRanks,
   recomputeScores,
+  resolveRound,
   setConnected,
   advancePhase,
   applyAction,
@@ -52,6 +53,28 @@ describe('color atlas game flow', () => {
     expect(pub.awards?.winnerTeamId).toBeTruthy();
     const totalOwned = pub.tiles.filter((t) => t.owner && !t.base).length;
     expect(totalOwned).toBeGreaterThan(0);
+  });
+
+  it('only exposes actual contest colours after resolution, without private actions', () => {
+    const g = createAtlasGame(questions);
+    addBots(g, 12, 0);
+    startGame(g, 0, seeded());
+    const tile = Object.values(g.tiles).find(t => t.terrain === 'MEADOW' && !t.isBase)!;
+    const teams = g.teams.slice(0, 2).map(t => t.id);
+    for (const [i, id] of teams.entries()) {
+      const player = Object.values(g.players).find(p => p.teamId === id)!;
+      player.paint = 20;
+      player.deployment = {
+        action: 'CAPTURE', tileKey: tile.key, paint: 10 + 5 * i,
+        gateQuestionId: null, gateCorrect: null, updatedAt: 10,
+      };
+    }
+    expect(projectPublic(g, 10).lastReveal).toBeNull();
+    resolveRound(g, 20, seeded());
+    const result = projectPublic(g, 20).lastReveal!;
+    expect(result.events).toEqual([]);
+    expect(result.clashes).toEqual([{ key: tile.key, teams: expect.arrayContaining(teams) }]);
+    expect(g.tiles[tile.key].ownerTeamId).toBe(teams[1]);
   });
 
   it('rejects invalid paint and late actions', () => {

@@ -7,6 +7,8 @@ import type { PublicBoardView, StudentPrivateView } from '@junction/shared/types
 import { getAdjacentEdges, getOtherStation } from '@junction/shared/maps.js';
 import { LazyTransitBoard3D } from '../board/LazyTransitBoard3D.js';
 import {
+  regroupSeconds,
+  RELAY_ROUND_LIMIT,
   teamCount,
   departureEnergy,
   relayRates,
@@ -56,7 +58,7 @@ export function RelayLaunch({ send, count, pack }: { send: Send; count: number; 
     <div className="rl-launch">
       <strong>동력은 퀴즈로, 운전은 한 칸씩 교대로</strong>
       <div>두 역 중 하나를 골라 100 E마다 한 칸씩 운전해요. 먼저 도착하면 5점, 이후에는 3점이에요.</div>
-      <div>60초 운행 × 4회 · 작전 회의 30초 · 매번 역할 교대</div>
+      <div>기본 60초 × 4회 · 정리 15초 + 회의 30초 · 매번 역할 교대</div>
       <div className="rl-picks">
         {['6x6', '8x8', '10x10'].map((s) => (
           <button key={s} aria-pressed={s === size} onClick={() => set(s)}>
@@ -131,8 +133,8 @@ function Clock({ b }: { b: Board }) {
   return (
     <strong className={'rl-clock' + (!b.paused && sec > 0 && sec <= 10 ? ' rl-last' : '')}>
       <ClockIcon />
-      {b.paused
-        ? '일시 정지'
+      {b.paused && b.relay!.stage !== 'finish'
+        ? '정지 ' + sec + '초'
         : b.relay!.stage === 'finish'
           ? '완료'
           : Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0')}
@@ -153,12 +155,13 @@ function Notice({ b }: { b: Board }) {
     const top = Math.max(...b.trains.map((t) => t.score));
     return (
       <>
-        우승 열차　
+        {'우승 열차 · '}
         {b.trains
           .filter((t) => t.score === top)
           .map((t) => t.numberLabel + '호')
           .join(' · ')}
-        　{top}점
+        {' · '}
+        {top}점
       </>
     );
   }
@@ -173,6 +176,13 @@ function Notice({ b }: { b: Board }) {
     return (
       <>
         A {r.votes[0]}표　B {r.votes[1]}표 · {r.red.length ? signalList(b, r.red) : '동점으로 신호 없음'}
+      </>
+    );
+  if (regroupSeconds(b))
+    return (
+      <>
+        {b.round}라운드 종료 · 폰을 내려놓고 우리 열차의 위치와 점수를 확인해요. {regroupSeconds(b)}초 뒤
+        작전 회의
       </>
     );
   if (r.stage === 'plan')
@@ -209,7 +219,7 @@ function Notice({ b }: { b: Board }) {
         예약하고 동력은 문제를 풀어요.
       </>
     );
-  if (b.round === 4) return <>마지막 운행이에요. 총점이 같으면 함께 우승해요.</>;
+  if (b.round === b.totalRounds) return <>마지막 운행이에요. 총점이 같으면 함께 우승해요.</>;
   return <>도착하면 중앙과 외곽이 바뀌어요. 3점 역도 배송할 수 있어요.</>;
 }
 function Scores({ b, mine }: { b: Board; mine?: string }) {
@@ -254,6 +264,37 @@ function Scores({ b, mine }: { b: Board; mine?: string }) {
     </div>
   );
 }
+function Podium({ b }: { b: Board }) {
+  const trains = [...b.trains].sort((a, c) => c.score - a.score);
+  return (
+    <section className="rl-podium" aria-label="최종 총점 시상대">
+      <div className="rl-cup">{img('trophy-train')} 최종 도착 순위</div>
+      <div className="rl-steps">
+        {[2, 1, 3].map((rank) => {
+          const group = trains.filter((t) => trains.findIndex((x) => x.score === t.score) + 1 === rank);
+          if (!group.length) return null;
+          return (
+            <div key={rank} className={'rl-place place-' + rank}>
+              <div className="rl-winners">
+                {group.map((t) => (
+                  <b style={{ background: t.color, color: t.textOnColor }} key={t.id}>
+                    {t.numberLabel}호
+                  </b>
+                ))}
+              </div>
+              <strong>{group[0].score}점</strong>
+              <div>
+                {group.length > 1 && '공동 '}
+                {rank}위
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 export function RelayHost({
   b,
   send,
@@ -280,19 +321,23 @@ export function RelayHost({
         {img(done ? 'trophy-train' : 'locomotive-icon')}
         <div>
           <small>분기점　/　릴레이 배송　·　방 {b.roomCode}</small>
-          <h1 key={b.round + r.stage}>{headings[r.stage]}</h1>
+          <h1 key={b.round + r.stage}>{regroupSeconds(b) ? '숨 고르기' : headings[r.stage]}</h1>
         </div>
         <span className="rl-fill" />
-        <div className="rl-view" role="group" aria-label="지도 보기">
-          <button aria-pressed={three} onClick={() => setThree(true)}>
-            3D
-          </button>
-          <button aria-pressed={!three} onClick={() => setThree(false)}>
-            평면
-          </button>
-        </div>
+        {!done && (
+          <div className="rl-view" role="group" aria-label="지도 보기">
+            <button aria-pressed={three} onClick={() => setThree(true)}>
+              3D
+            </button>
+            <button aria-pressed={!three} onClick={() => setThree(false)}>
+              평면
+            </button>
+          </div>
+        )}
         <AudioControls buttonClassName="rl-audio-btn" iconSize={18} />
-        <b>{b.round} / 4 라운드</b>
+        <b>
+          {b.round} / {b.totalRounds} 라운드
+        </b>
         <Clock b={b} />
       </header>
       {!connected && (
@@ -302,13 +347,17 @@ export function RelayHost({
       )}
       {error && <div role="alert">{error}</div>}
       <div className="rl-layout">
-        <section className="rl-sheet rl-map">
-          {three ? (
-            <LazyTransitBoard3D board={b} />
-          ) : (
-            <TransitBoardCanvas board={b} fill phone rulers={false} defaultTilted={false} />
-          )}
-        </section>
+        {done ? (
+          <Podium b={b} />
+        ) : (
+          <section className="rl-sheet rl-map">
+            {three ? (
+              <LazyTransitBoard3D board={b} />
+            ) : (
+              <TransitBoardCanvas board={b} fill phone rulers={false} defaultTilted={false} />
+            )}
+          </section>
+        )}
         <aside>
           <section className="rl-sheet">
             <h2>
@@ -327,17 +376,19 @@ export function RelayHost({
             </b>
             <div key={b.round + r.stage}>
               <Notice b={b} />
-              {r.stage === 'plan' &&
+              {!regroupSeconds(b) &&
+                r.stage === 'plan' &&
                 r.balanced &&
                 ' 다음 출발 때 선두와 1점 차마다 20 E씩, 최대 100 E를 더 받아요.'}
             </div>
-            {r.options.map((g, i) =>
-              g.length ? (
-                <div key={i} className={'rl-option opt' + i}>
-                  {i ? 'B' : 'A'}　{signalList(b, g)}
-                </div>
-              ) : null,
-            )}
+            {!regroupSeconds(b) &&
+              r.options.map((g, i) =>
+                g.length ? (
+                  <div key={i} className={'rl-option opt' + i}>
+                    {i ? 'B' : 'A'}　{signalList(b, g)}
+                  </div>
+                ) : null,
+              )}
           </section>
         </aside>
       </div>
@@ -361,9 +412,24 @@ export function RelayHost({
               <button onClick={() => send('teacher:togglePause')}>
                 {b.paused ? '계속하기' : '일시 정지'}
               </button>
-              {r.stage === 'plan' && (
-                <button onClick={() => send('teacher:adjustTimer')}>회의 +15초</button>
-              )}
+              {[-15, 15].map((deltaSec) => (
+                <button
+                  key={deltaSec}
+                  className="rl-time"
+                  disabled={deltaSec < 0 ? b.timerRemainingSec <= 1 : b.timerRemainingSec >= 600}
+                  onClick={() =>
+                    send('teacher:adjustTimer', { deltaSec, round: b.round, stage: r.stage })
+                  }
+                >
+                  {deltaSec < 0 ? '−15초' : '+15초'}
+                </button>
+              ))}
+              <button
+                disabled={b.totalRounds >= RELAY_ROUND_LIMIT}
+                onClick={() => send('teacher:setTotalRounds', { totalRounds: b.totalRounds + 1 })}
+              >
+                {b.totalRounds >= RELAY_ROUND_LIMIT ? '최대 12R' : '라운드 +1'}
+              </button>
               <button onClick={() => send('teacher:advancePhase')}>다음 단계 →</button>
             </>
           )}
@@ -424,6 +490,7 @@ export function RelayPhone({
     return () => window.clearTimeout(timer);
   }, [pendingDestSteps]);
 
+  const [refit, setRefit] = useState(0);
   const hop = useHops(b).find((h) => h.id === me?.id);
   const prev = useRef({ steps: team?.steps, score: t?.score });
   useEffect(() => {
@@ -512,6 +579,24 @@ export function RelayPhone({
             relayRates.balanced.assist,
           )
         : 0;
+  const goal = me.destination ? b.map.stations[me.destination] : null;
+  const bearing = goal
+    ? ['↖', '↑', '↗', '←', '•', '→', '↙', '↓', '↘'][
+        4 + 3 * Math.sign(goal.row - at.row) + Math.sign(goal.col - at.col)
+      ]
+    : '';
+  const location = (
+    <div className="rl-locator">
+      <b>현재 {at.code}</b>
+      {goal ? (
+        <span>
+          ⚑ {goal.code} {bearing} · {goals[0].dist}칸
+        </span>
+      ) : (
+        <span>{nearby}</span>
+      )}
+    </div>
+  );
   const power = me.role === 'power';
   return (
     <main ref={page} className="rl rl-mobile">
@@ -520,9 +605,19 @@ export function RelayPhone({
       <div className="rl-device">
         <header>
           <b style={{ background: t.color, color: t.textOnColor }}>{t.numberLabel}호</b>
-          <strong>{playing ? (power ? '동력 담당' : '운전 담당') : headings[r.stage]}</strong>
+          <strong>
+            {playing
+              ? power
+                ? '동력 담당'
+                : '운전 담당'
+              : regroupSeconds(b)
+                ? '숨 고르기'
+                : headings[r.stage]}
+          </strong>
           <span className="rl-fill" />
-          <span>{b.round}/4</span>
+          <span>
+            {b.round}/{b.totalRounds}
+          </span>
           <Clock b={b} />
         </header>
         {!connected && (
@@ -536,7 +631,7 @@ export function RelayPhone({
             <button onClick={() => setGuide(true)}>모션 규칙 다시 보기</button>
           )}
 
-          {r.stage !== 'finish' && (
+          {!regroupSeconds(b) && r.stage !== 'finish' && (
             <div className={'rl-meter ' + (energy >= 100 ? 'rl-ready' : '')}>
               <div>
                 <strong>
@@ -546,7 +641,8 @@ export function RelayPhone({
                 <span>
                   {hop ? (
                     <b className="rl-hop" role="status" key={hop.steps}>
-                      {hop.number}호 · {b.map.stations[hop.from]?.code ?? hop.from} → {b.map.stations[hop.at]?.code ?? at.code}
+                      {hop.number}호 · {b.map.stations[hop.from]?.code ?? hop.from} →{' '}
+                      {b.map.stations[hop.at]?.code ?? at.code}
                       {hop.gain > 0 && ' · 배송 +' + hop.gain + '점'}
                     </b>
                   ) : !playing ? (
@@ -582,7 +678,7 @@ export function RelayPhone({
               <div className="rl-info">
                 <Notice b={b} />
               </div>
-              {r.stage !== 'finish' && (
+              {!regroupSeconds(b) && r.stage !== 'finish' && (
                 <section className="rl-sheet rl-plan">
                   <h2>다음은 {power ? '운전' : '동력'} 담당</h2>
                   <p>
@@ -601,23 +697,25 @@ export function RelayPhone({
                         : team.driver + ' 님이 투표해요'}
                     </b>
                   )}
-                  {r.options.map((g, i) =>
-                    g.length ? (
-                      <button
-                        className={'rl-option opt' + i}
-                        key={i}
-                        disabled={b.paused || !me.representative || r.stage !== 'vote'}
-                        onClick={() => send('student:relayVote', { vote: i, round: b.round })}
-                      >
-                        {me.vote === i ? '✓ ' : ''}
-                        {i ? 'B' : 'A'}　{signalList(b, g)}
-                      </button>
-                    ) : null,
-                  )}
+                  {!regroupSeconds(b) &&
+                    r.options.map((g, i) =>
+                      g.length ? (
+                        <button
+                          className={'rl-option opt' + i}
+                          key={i}
+                          disabled={b.paused || !me.representative || r.stage !== 'vote'}
+                          onClick={() => send('student:relayVote', { vote: i, round: b.round })}
+                        >
+                          {me.vote === i ? '✓ ' : ''}
+                          {i ? 'B' : 'A'}　{signalList(b, g)}
+                        </button>
+                      ) : null,
+                    )}
                 </section>
               )}
+              {r.stage === 'finish' && <Podium b={b} />}
               <Scores b={b} mine={me.id} />
-              {r.stage !== 'finish' && r.paired && (
+              {!regroupSeconds(b) && r.stage !== 'finish' && r.paired && (
                 <div className="rl-sheet rl-track">
                   <div className="rl-location">우리 모둠 작전 지도</div>
                   <TransitBoardCanvas
@@ -634,6 +732,7 @@ export function RelayPhone({
             </>
           ) : (
             <>
+              {power && !me.myTurn && location}
               {q && (
                 <section className="rl-sheet rl-quiz" key={q.serial}>
                   <div className="rl-sub">
@@ -726,26 +825,22 @@ export function RelayPhone({
                     )
                   )}
                   <div className="rl-sheet rl-track">
-                    <div className="rl-location">
-                      <FlagIcon />
-                      <div>
-                        <b>
-                          {at.code} → {me.destination ? b.map.stations[me.destination].code : zone}
-                          {me.destination && ' · ' + goals[0].dist + '칸'}
-                        </b>
-                        <small>
-                          {me.star
-                            ? '★ 배송 +' + STAR_POINTS + '점 확보'
-                            : marks.length
-                              ? '★길 지나면 배송 +' + STAR_POINTS + '점'
-                              : me.destination
-                                ? (r.claimed.includes(me.destination) ? '도착 시 ' : '선착 ') +
-                                  points(me.destination) +
-                                  '점'
-                                : nearby}
-                        </small>
-                      </div>
-                    </div>
+                    <button
+                      type="button"
+                      className="rl-location"
+                      aria-label={'현재 ' + at.code + ' · ' + nearby + ' · 지도 다시 맞추기'}
+                      onClick={() => setRefit((n) => n + 1)}
+                    >
+                      {location}
+                      <small>
+                        {me.star
+                          ? '★ +' + STAR_POINTS + '점 확보'
+                          : goal
+                            ? (r.claimed.includes(goal.id) ? '도착 ' : '선착 ') + points(goal.id) + '점'
+                            : '목적지 후보'}{' '}
+                        · 다시 찾기
+                      </small>
+                    </button>
                     <TransitBoardCanvas
                       board={b}
                       relayRoute={me}
@@ -759,7 +854,15 @@ export function RelayPhone({
                         ...goals.map((g) => g.id),
                         ...edges.map((e) => getOtherStation(e, at.id)),
                       ]}
-                      cameraKey={b.round + ':' + t.deliveriesCompleted + ':' + (me.destination ?? '')}
+                      cameraKey={
+                        refit +
+                        ':' +
+                        b.round +
+                        ':' +
+                        t.deliveriesCompleted +
+                        ':' +
+                        (me.destination ?? '')
+                      }
                       routeArrows
                       routeStartStationId={at.id}
                       routeOptionEdgeIds={new Set(driving ? edges.map((e) => e.id) : [])}

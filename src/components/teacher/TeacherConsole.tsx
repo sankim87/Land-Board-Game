@@ -649,16 +649,16 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
                     <button
                       type="button"
                       className="jx-cmd-btn mono"
-                      onClick={() => send('teacher:adjustTimer', { deltaSec: -30 })}
+                      onClick={() => send('teacher:adjustTimer', { deltaSec: -15 })}
                     >
-                      -30초
+                      −15초
                     </button>
                     <button
                       type="button"
                       className="jx-cmd-btn mono"
-                      onClick={() => send('teacher:adjustTimer', { deltaSec: 30 })}
+                      onClick={() => send('teacher:adjustTimer', { deltaSec: 15 })}
                     >
-                      +30초
+                      +15초
                     </button>
                     <button
                       type="button"

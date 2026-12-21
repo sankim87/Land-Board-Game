@@ -121,11 +121,15 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
   const [crateShownFor, setCrateShownFor] = useState<number | null>(null);
   const camRef = React.useRef<HTMLDivElement | null>(null);
   const reveal = currentReveal(pub);
-  const anchor = reveal?.spotlight?.anchor ?? reveal?.capturedKeys[0];
+  const contestedCapture = reveal?.clashes?.find(c => reveal.capturedKeys.includes(c.key));
+  const anchor = reveal?.spotlight?.anchor ?? contestedCapture?.key ?? reveal?.capturedKeys[0];
   const flipped = reveal?.spotlight?.flipped ?? EMPTY_KEYS;
+  const [painting, setPainting] = useState(false);
+  const contested = Boolean(reveal?.clashes?.length);
   const [beat, setBeat] = useState(2);
   const hadNonRevealRef = React.useRef(false);
   React.useLayoutEffect(() => {
+    setPainting(false);
     if (!pub) return undefined;
     if (pub.phase !== 'REVEAL') {
       hadNonRevealRef.current = true;
@@ -134,20 +138,23 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
     }
     if (
       !reveal ||
-      !anchor ||
+      (!anchor && !contested) ||
       !hadNonRevealRef.current ||
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     ) {
       setBeat(2);
       return undefined;
     }
+    setPainting(true);
     setBeat(0);
-    const timers =
-      flipped.length > 0
-        ? [window.setTimeout(() => setBeat(1), 850), window.setTimeout(() => setBeat(2), 1750)]
-        : [window.setTimeout(() => setBeat(2), 850)];
+    const delay = contested ? 1500 : 850;
+    const timers = [
+      window.setTimeout(() => setBeat(flipped.length ? 1 : 2), delay),
+      window.setTimeout(() => setPainting(false), 2000),
+    ];
+    if (flipped.length) timers.push(window.setTimeout(() => setBeat(2), delay + 900));
     return () => timers.forEach((id) => window.clearTimeout(id));
-  }, [pub?.phase, reveal?.round, anchor, flipped.length]);
+  }, [pub?.phase, reveal?.round, anchor, flipped.length, contested]);
   useCameraShot(camRef, `${pub?.round ?? 0}-${pub?.phase ?? ''}`);
   const crateRound = pub?.lastCrate && pub.lastCrate.round === pub.round && pub.phase === 'CHARGE' ? pub.lastCrate.round : null;
   useEffect(() => {
@@ -186,6 +193,21 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
     return <div className="atlas-shell atlas-center"><div className="atlas-spinner" aria-label="방 여는 중" /></div>;
   }
 
+  const winningTile = pub.tiles.find(t => t.key === anchor);
+  const tileWinner = pub.teams.find(t => t.id === winningTile?.owner);
+  const duel = reveal?.clashes?.find(c => c.key === anchor);
+  const changes = reveal ? new Set([...reveal.capturedKeys, ...(reveal.clashes ?? []).map(c => c.key)]) : new Set<string>();
+  const ink = painting && reveal ? [...changes].flatMap(key => {
+    const tile = pub.tiles.find(t => t.key === key);
+    const owner = pub.teams.find(t => t.id === tile?.owner);
+    if (reveal.flippedKeys.includes(key)) return [];
+    const clash = reveal.clashes?.find(c => c.key === key);
+    const challengers = clash?.teams.flatMap(id => {
+      const team = pub.teams.find(t => t.id === id);
+      return team ? [team.main] : [];
+    }) ?? [];
+    return [{ key, color: owner?.main, challengers }];
+  }) : [];
   const teamsForBoard = pub.teams.map((t) => ({ id: t.id, name: t.name, main: t.main, border: t.border }));
   const rankedTeams = pub.teams.slice().sort((a, b) => a.rank - b.rank);
   // 블라인드 구간(4~5라운드)에는 순위 순서도 숨기고 고정 팀 순서로 보여 준다.
@@ -522,7 +544,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               </ul>
             )}
             {reveal && <div className="atlas-story" role="status">
-              {anchor ? <><b>{pub.tiles.find((t) => t.key === anchor)?.label ?? anchor} 점령</b>
+              {anchor ? <><b>{winningTile?.label ?? anchor} · {duel && beat === 0 ? '물감 대결' : (tileWinner?.name ?? '') + ' 점령'}</b>
               {beat >= 1 && flipped.length > 0 && <span>→ {flipped.map((k) => pub.tiles.find((t) => t.key === k)?.label ?? k).slice(0, 4).join(' · ')}{flipped.length > 4 ? ' 외' : ''}</span>}
               {beat === 2 && <strong>{flipped.length ? '포위 ' + flipped.length + '칸' : '점령 1칸'}</strong>}</> : <b>{reveal.flippedKeys.length ? '포위 ' + reveal.flippedKeys.length + '칸' : '이번에는 소유권 변화가 없어요'}</b>}
             </div>}
@@ -541,6 +563,8 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               tiles={pub.tiles}
               lakeKeys={pub.lakes}
               teams={teamsForBoard}
+              ink={ink}
+              freezeCamera={Boolean(reveal || pub.paused)}
               capturedKeys={anchor ? [anchor] : EMPTY_KEYS}
               flippedKeys={beat >= 1 ? (anchor ? flipped : (reveal?.flippedKeys ?? EMPTY_KEYS)) : EMPTY_KEYS}
               anchorKeys={anchor && flipped.length ? [anchor] : EMPTY_KEYS}
