@@ -39,6 +39,7 @@ import './atlas.css';
 import { ConfirmDialog } from '../shell/ConfirmDialog.js';
 import { LiveJoinDock } from '../shell/LiveJoinDock.js';
 import { StageFlair } from '../shell/StageFlair.js';
+import { AtlasFinale } from './AtlasFinale.js';
 import { useAnnounceHostStage } from '../shell/hostPhase.js';
 import { friendlyError } from '../shell/friendlyError.js';
 
@@ -119,6 +120,12 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
   const [endAsk, setEndAsk] = useState(false);
   // 언더독 상자 배너는 CRATE_BANNER_MS 동안만 보이고 사라진다 (단계가 끝날 때까지 남던 버그)
   const [crateShownFor, setCrateShownFor] = useState<number | null>(null);
+  // 엔딩 시퀀스: 이 화면에서 게임이 끝나는 순간을 본 경우에만 한 번 보여 준다 (새로고침·재입장 때는 바로 리포트).
+  const [finaleArmed, setFinaleArmed] = useState(false);
+  useEffect(() => {
+    if (pub && pub.phase !== 'RESULT') setFinaleArmed(pub.phase !== 'LOBBY');
+  }, [pub?.phase]);
+  const endFinale = useCallback(() => setFinaleArmed(false), []);
   const camRef = React.useRef<HTMLDivElement | null>(null);
   const reveal = currentReveal(pub);
   const contestedCapture = reveal?.clashes?.find(c => reveal.capturedKeys.includes(c.key));
@@ -352,17 +359,20 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
 
   // ------------------------------------------------------------------ 결산 (3관왕: 우승 팀 · MVP TOP 3 · 학급 어워드 6종)
   if (pub.phase === 'RESULT' && pub.awards) {
+    if (finaleArmed && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+      return <div className="atlas-shell atlas-result"><AtlasFinale pub={pub} onDone={endFinale} /></div>;
     const aw = pub.awards;
+    const champions = pub.teams.filter(t => t.rank === 1);
     const winner = pub.teams.find((t) => t.id === aw.winnerTeamId);
     const teamOf = (id: string) => pub.teams.find((t) => t.id === id);
     const podium = [aw.mvpTop3[1], aw.mvpTop3[0], aw.mvpTop3[2]];
     return (
       <div className="atlas-shell atlas-result">
-        <StageFlair sec={null} burstKey="result" burstOnMount burstColors={[winner?.main ?? '#F59E0B', '#FACC15', '#FFFFFF']} />
+        <StageFlair sec={null} burstKey="result" burstOnMount burstColors={['#FACC15', '#FFFFFF', ...champions.map(t => t.main)]} />
         <header className="atlas-topbar">
           <div className="atlas-brand">
             <img onError={svgFallback} src={atlasAsset('ui-trophy')} alt="" />
-            <div><strong>아틀라스 리포트</strong><span>{pub.maxRounds}라운드 종료</span></div>
+            <div><strong>아틀라스 리포트</strong><span>{pub.round}라운드 종료</span></div>
           </div>
           <div className="atlas-row">
             <AudioControls buttonClassName="atlas-btn is-ghost" iconSize={18} />
@@ -374,9 +384,18 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
           <section className="atlas-card atlas-winner" style={{ ['--team' as string]: winner?.main ?? '#F59E0B' }}>
             <span className="atlas-crown-tag"><TrophyIcon size={16} /> 대륙 패권</span>
             <div className="atlas-winner-rays" aria-hidden />
-            {winner && <img onError={svgFallback} src={emblemAsset(winner.id)} alt="" />}
-            <h1>{winner?.name ?? '-'} 우승!</h1>
-            <p>{winner?.score.total ?? 0}점 · 영토 {winner?.score.tiles ?? 0}칸</p>
+            {champions.length > 1 ? (
+              <div className="atlas-joint">
+                <h1>공동 우승!</h1>
+                {champions.map(t => <div key={t.id}><img onError={svgFallback} src={emblemAsset(t.id)} alt="" />{t.name} · {t.score.total}점</div>)}
+              </div>
+            ) : (
+              <>
+                {winner && <img onError={svgFallback} src={emblemAsset(winner.id)} alt="" />}
+                <h1>{winner?.name ?? '-'} 우승!</h1>
+                <p>{winner?.score.total ?? 0}점 · 영토 {winner?.score.tiles ?? 0}칸</p>
+              </>
+            )}
             <ol className="atlas-final is-compact">
               {rankedTeams.map((t) => (
                 <li key={t.id} style={{ ['--team' as string]: t.main }}>

@@ -1,3 +1,4 @@
+import { FINALE_BEATS } from '../components/color-atlas/atlasFinaleBeats.js';
 import { useEffect } from 'react';
 import { soundEngine, type MusicTrack, type SfxCue } from '../../platform/audio/soundEngine.js';
 import type { AtlasPhase, AtlasPrivateView, AtlasPublicView } from '../../games/color-atlas/engine/atlasGame.js';
@@ -23,16 +24,31 @@ const PHASE_CUE: Partial<Record<AtlasPhase, () => void>> = {
     soundEngine.duck(1.6);
     soundEngine.play('phase-big');
   },
-  RESULT: () => {
-    soundEngine.duck(3.5);
-    soundEngine.play('result');
-    soundEngine.play('confetti', { delay: 0.6 });
-    soundEngine.play('applause', { delay: 1.1 });
-  },
+  RESULT: () => soundEngine.play('result'),
 };
 
+// Only schedule cues while the finale is actually visible. Skipping it cancels future beats.
+export function useFinaleAudio(teamCount: number) {
+  useEffect(() => {
+    soundEngine.duck(FINALE_BEATS.end);
+    const timers: number[] = [];
+    const cue = (name: SfxCue, at: number, gain = 1) => {
+      timers.push(window.setTimeout(() => soundEngine.play(name, { gain }), at * 1000));
+    };
+    for (let i = 0; i < teamCount; i++)
+      cue('coin', FINALE_BEATS.bars + i * FINALE_BEATS.barGap + 0.5, 0.6);
+    cue('fanfare', FINALE_BEATS.winner);
+    cue('confetti', FINALE_BEATS.winner + 0.3);
+    cue('applause', FINALE_BEATS.winner + 0.7);
+    return () => {
+      timers.forEach(id => window.clearTimeout(id));
+      soundEngine.duck(0.12, 1);
+    };
+  }, [teamCount]);
+}
+
 const HOST_SFX: SfxCue[] = [
-  'ui-tap', 'ui-toggle', 'phase', 'phase-big', 'lightning', 'result', 'confetti', 'applause',
+  'ui-tap', 'ui-toggle', 'phase', 'phase-big', 'lightning', 'result', 'confetti', 'applause', 'coin', 'fanfare',
   'join', 'leave', 'capture', 'card-flip', 'crate', 'tick', 'tick-urgent', 'time-up',
 ];
 const STUDENT_SFX: SfxCue[] = [

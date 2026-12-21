@@ -836,6 +836,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
   markers = [],
   ink = [],
   freezeCamera = false,
+  orbitDelayMs = 6000,
   capturedKeys = [],
   flippedKeys = [],
   anchorKeys = [],
@@ -853,7 +854,8 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
   const labelLayerRef = useRef<HTMLDivElement | null>(null);
   const inkEls = useRef(new Map<string, HTMLDivElement>());
   const [orbit, setOrbit] = useState(() => !prefersReducedMotion());
-  const idle = useRef({ enabled: false, since: 0, dragging: false });
+  const idle = useRef({ enabled: false, since: 0, dragging: false, delay: 6000 });
+  idle.current.delay = orbitDelayMs;
   idle.current.enabled = orbit && !freezeCamera && !onTileClick && !selectedKey && !capturedKeys.length && !flippedKeys.length && !ink.length;
   const [zoomPct, setZoomPct] = useState(100);
   const selectedKeyRef = useRef<string | null | undefined>(selectedKey);
@@ -1133,7 +1135,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       }
       const motion = idle.current;
       if (!motion.enabled || motion.dragging || tw) motion.since = now;
-      const idleMs = now - motion.since - 6000;
+      const idleMs = now - motion.since - motion.delay;
       const spinning = !reduced && idleMs > 0;
       if (!spinning || now - orbitAt >= 40) {
         controls.autoRotate = spinning;

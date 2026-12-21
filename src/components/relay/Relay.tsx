@@ -22,6 +22,7 @@ import { useRankFlip, useScoreDeltas } from '../display/DisplayEffects.js';
 import { AudioControls } from '../../audio/AudioControls.js';
 import { createPortal } from 'react-dom';
 import { GuidedTutorial } from '../tutorial/GuidedTutorial.js';
+import { competitionRank, RelayPodium, RoundReport, RegroupCard, useRelayAudio } from './RelayStage.js';
 import './relay.css';
 type Send = (action: string, payload?: Record<string, unknown>) => void;
 type Board = PublicBoardView;
@@ -227,6 +228,7 @@ function Scores({ b, mine }: { b: Board; mine?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useRankFlip(ref, sorted.map((t) => t.id).join('|'));
   const delta = useScoreDeltas(sorted.map((t) => ({ trainId: t.id, score: t.score })));
+  const scores = sorted.map(t => t.score);
   const publicEnergy = b.relay!.teams[0]?.energy != null;
   return (
     <div ref={ref} className="rl-scores">
@@ -248,7 +250,7 @@ function Scores({ b, mine }: { b: Board; mine?: string }) {
             className={'rl-row ' + (mine === t.id ? 'rl-mine ' : '') + (delta[t.id] ? 'rl-gain' : '')}
             key={t.id}
           >
-            <b>{1 + sorted.findIndex((x) => x.score === t.score)}</b>
+            <b>{competitionRank(scores, t.score)}</b>
             <strong style={{ background: t.color, color: t.textOnColor }}>{t.numberLabel}호</strong>
             <b>{b.map.stations[t.stationId].code}</b>
             <span>
@@ -264,37 +266,6 @@ function Scores({ b, mine }: { b: Board; mine?: string }) {
     </div>
   );
 }
-function Podium({ b }: { b: Board }) {
-  const trains = [...b.trains].sort((a, c) => c.score - a.score);
-  return (
-    <section className="rl-podium" aria-label="최종 총점 시상대">
-      <div className="rl-cup">{img('trophy-train')} 최종 도착 순위</div>
-      <div className="rl-steps">
-        {[2, 1, 3].map((rank) => {
-          const group = trains.filter((t) => trains.findIndex((x) => x.score === t.score) + 1 === rank);
-          if (!group.length) return null;
-          return (
-            <div key={rank} className={'rl-place place-' + rank}>
-              <div className="rl-winners">
-                {group.map((t) => (
-                  <b style={{ background: t.color, color: t.textOnColor }} key={t.id}>
-                    {t.numberLabel}호
-                  </b>
-                ))}
-              </div>
-              <strong>{group[0].score}점</strong>
-              <div>
-                {group.length > 1 && '공동 '}
-                {rank}위
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
 export function RelayHost({
   b,
   send,
@@ -315,8 +286,9 @@ export function RelayHost({
   }, [b.paused]);
   const r = b.relay!,
     done = r.stage === 'finish';
+  useRelayAudio(b, !send);
   return (
-    <main className="rl rl-host">
+    <main className={'rl rl-host' + (done ? ' is-finish' : '')}>
       <header>
         {img(done ? 'trophy-train' : 'locomotive-icon')}
         <div>
@@ -348,9 +320,10 @@ export function RelayHost({
       {error && <div role="alert">{error}</div>}
       <div className="rl-layout">
         {done ? (
-          <Podium b={b} />
+          <RelayPodium b={b} />
         ) : (
           <section className="rl-sheet rl-map">
+            <RoundReport b={b} />
             {three ? (
               <LazyTransitBoard3D board={b} />
             ) : (
@@ -599,7 +572,7 @@ export function RelayPhone({
   );
   const power = me.role === 'power';
   return (
-    <main ref={page} className="rl rl-mobile">
+    <main ref={page} className={'rl rl-mobile' + (r.stage === 'finish' ? ' is-finish' : '')}>
       {guide &&
         createPortal(<GuidedTutorial relay open onClose={() => setGuide(false)} />, document.body)}
       <div className="rl-device">
@@ -713,7 +686,8 @@ export function RelayPhone({
                     )}
                 </section>
               )}
-              {r.stage === 'finish' && <Podium b={b} />}
+              {r.stage === 'finish' && <RelayPodium b={b} mine={me.id} />}
+              {regroupSeconds(b) > 0 && <RegroupCard b={b} mine={me.id} />}
               <Scores b={b} mine={me.id} />
               {!regroupSeconds(b) && r.stage !== 'finish' && r.paired && (
                 <div className="rl-sheet rl-track">

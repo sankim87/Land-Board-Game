@@ -38,7 +38,8 @@ export function useJunctionAudio(view: PublicBoardView | null, priority: number)
   // 결과 발표: 축하 효과음 + 음악 살짝 줄이기 (전광판 우선 창에서만)
   useOnChange(view?.phase ?? null, (next, prev) => {
     // 창을 새로 열거나 다시 연결한 순간(null → 첫 단계)에는 울리지 않는다
-    if (priority < 2 || prev === null) return;
+    // 릴레이 배송은 시상대 순서에 맞춘 효과음을 useRelayAudio가 낸다.
+    if (priority < 2 || prev === null || view?.relay) return;
     if (next === 'DEBRIEF') {
       soundEngine.duck(3);
       soundEngine.play('confetti', { delay: 0.5 });
