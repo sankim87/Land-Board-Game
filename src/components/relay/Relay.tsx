@@ -22,7 +22,7 @@ import { useRankFlip, useScoreDeltas } from '../display/DisplayEffects.js';
 import { AudioControls } from '../../audio/AudioControls.js';
 import { createPortal } from 'react-dom';
 import { GuidedTutorial } from '../tutorial/GuidedTutorial.js';
-import { RelayPodium, RoundReport, RegroupCard, useRelayAudio } from './RelayStage.js';
+import { competitionRank, RelayPodium, RoundReport, RegroupCard, useRelayAudio } from './RelayStage.js';
 import './relay.css';
 type Send = (action: string, payload?: Record<string, unknown>) => void;
 type Board = PublicBoardView;
@@ -228,6 +228,7 @@ function Scores({ b, mine }: { b: Board; mine?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useRankFlip(ref, sorted.map((t) => t.id).join('|'));
   const delta = useScoreDeltas(sorted.map((t) => ({ trainId: t.id, score: t.score })));
+  const scores = sorted.map(t => t.score);
   const publicEnergy = b.relay!.teams[0]?.energy != null;
   return (
     <div ref={ref} className="rl-scores">
@@ -249,7 +250,7 @@ function Scores({ b, mine }: { b: Board; mine?: string }) {
             className={'rl-row ' + (mine === t.id ? 'rl-mine ' : '') + (delta[t.id] ? 'rl-gain' : '')}
             key={t.id}
           >
-            <b>{1 + sorted.findIndex((x) => x.score === t.score)}</b>
+            <b>{competitionRank(scores, t.score)}</b>
             <strong style={{ background: t.color, color: t.textOnColor }}>{t.numberLabel}호</strong>
             <b>{b.map.stations[t.stationId].code}</b>
             <span>

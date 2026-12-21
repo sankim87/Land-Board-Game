@@ -1306,3 +1306,18 @@
     grid-column: 1;
   }
 }
+
+.atlas-joint > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 900;
+}
+.atlas-winner .atlas-joint img { width: 42px; height: 42px; }
+.af-emblems img:not(:only-child) { width: min(14vw, 20vh); }
+.af-winner:has(.af-emblems img:nth-child(3)) strong {
+  max-width: 88vw;
+  font-size: clamp(24px, 4vw, 56px);
+  word-break: keep-all;
+}

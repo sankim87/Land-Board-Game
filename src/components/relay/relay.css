@@ -1143,7 +1143,7 @@
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: 1fr 1.12fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr) minmax(0, 1fr);
   align-items: end;
   gap: 6px;
   margin-top: clamp(120px, 24%, 220px);
@@ -1155,6 +1155,8 @@
   min-width: 0;
 }
 .rl-winners {
+  max-width: 100%;
+  min-width: 0;
   display: flex;
   justify-content: center;
   align-items: end;
@@ -1187,6 +1189,8 @@
   font-size: clamp(16px, 1.7vw, 30px);
 }
 .rl-block {
+  min-height: min-content;
+  padding-bottom: 6px;
   position: relative;
   width: 100%;
   display: grid;
@@ -1319,7 +1323,6 @@
   width: 34px;
 }
 .rl-podium.is-phone .rl-winners {
-  flex-wrap: nowrap;
   gap: 2px;
 }
 .rl-podium.is-phone .rl-token.is-small b {

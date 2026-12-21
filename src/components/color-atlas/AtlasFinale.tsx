@@ -9,7 +9,7 @@ import { AtlasBoardView } from './AtlasBoardView.js';
 import { emblemAsset, svgFallback } from './atlasAssets.js';
 import { FINALE_BEATS } from './atlasFinaleBeats.js';
 
-export { FINALE_BEATS };
+import { useFinaleAudio } from '../../audio/useAtlasAudio.js';
 
 
 function useCountUp(target: number, startSec: number, durSec = 0.7) {
@@ -51,6 +51,7 @@ function Bar({ t, max, at, winner }: { t: Team; max: number; at: number; winner:
 }
 
 export function AtlasFinale({ pub, onDone }: { pub: AtlasPublicView; onDone: () => void }) {
+  useFinaleAudio(pub.teams.length);
   useEffect(() => {
     const id = window.setTimeout(onDone, FINALE_BEATS.end * 1000);
     return () => window.clearTimeout(id);
@@ -65,7 +66,7 @@ export function AtlasFinale({ pub, onDone }: { pub: AtlasPublicView; onDone: () 
         <AtlasBoardView tiles={pub.tiles} lakeKeys={pub.lakes} teams={teamsForBoard} orbitDelayMs={0} defaultView="3d" />
       </div>
       <div className="af-title">
-        <small>{pub.maxRounds}라운드 종료{pub.blindRanking ? ' · 숨겨 둔 순위 공개' : ''}</small>
+        <small>{pub.round}라운드 종료{pub.blindRanking ? ' · 숨겨 둔 순위 공개' : ''}</small>
         <strong>최종 판세</strong>
       </div>
       <ol className="af-bars">

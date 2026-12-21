@@ -24,16 +24,28 @@ const PHASE_CUE: Partial<Record<AtlasPhase, () => void>> = {
     soundEngine.duck(1.6);
     soundEngine.play('phase-big');
   },
-  // 엔딩 시퀀스(AtlasFinale) 박자에 맞춘다: 막대가 차오를 때 북소리, 우승 공개 때 팡파르.
-  RESULT: () => {
-    soundEngine.duck(FINALE_BEATS.end);
-    soundEngine.play('result');
-    for (let i = 0; i < 5; i++) soundEngine.play('coin', { delay: FINALE_BEATS.bars + i * FINALE_BEATS.barGap + 0.5, gain: 0.6 });
-    soundEngine.play('fanfare', { delay: FINALE_BEATS.winner });
-    soundEngine.play('confetti', { delay: FINALE_BEATS.winner + 0.3 });
-    soundEngine.play('applause', { delay: FINALE_BEATS.winner + 0.7 });
-  },
+  RESULT: () => soundEngine.play('result'),
 };
+
+// Only schedule cues while the finale is actually visible. Skipping it cancels future beats.
+export function useFinaleAudio(teamCount: number) {
+  useEffect(() => {
+    soundEngine.duck(FINALE_BEATS.end);
+    const timers: number[] = [];
+    const cue = (name: SfxCue, at: number, gain = 1) => {
+      timers.push(window.setTimeout(() => soundEngine.play(name, { gain }), at * 1000));
+    };
+    for (let i = 0; i < teamCount; i++)
+      cue('coin', FINALE_BEATS.bars + i * FINALE_BEATS.barGap + 0.5, 0.6);
+    cue('fanfare', FINALE_BEATS.winner);
+    cue('confetti', FINALE_BEATS.winner + 0.3);
+    cue('applause', FINALE_BEATS.winner + 0.7);
+    return () => {
+      timers.forEach(id => window.clearTimeout(id));
+      soundEngine.duck(0.12, 1);
+    };
+  }, [teamCount]);
+}
 
 const HOST_SFX: SfxCue[] = [
   'ui-tap', 'ui-toggle', 'phase', 'phase-big', 'lightning', 'result', 'confetti', 'applause', 'coin', 'fanfare',
