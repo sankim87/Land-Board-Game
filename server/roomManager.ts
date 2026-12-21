@@ -1,4 +1,5 @@
 import { relayAction } from '../games/junction/engine/relay.js';
+import { isLiveStage } from '../games/junction/shared/relay.js';
 import { runBotActionsForPhase, spawnBots } from '../games/junction/engine/bots.js';
 import {
   JunctionEngine,
@@ -303,7 +304,7 @@ export class RoomManager {
           room.botActedPhaseKey = null;
         }
         const botsActed = this.triggerBotsIfNeeded(room);
-        if (res.phaseChanged || botsActed || (room.engine.relay?.stage === 'drive' && res.changed)) {
+        if (res.phaseChanged || botsActed || (isLiveStage(room.engine.relay?.stage) && res.changed)) {
           this.broadcastRoomState(room);
         } else if (res.changed) {
           this.broadcastTimerTick(room);
@@ -350,7 +351,7 @@ export class RoomManager {
           botsActed ||
           hotspotTurnedOn ||
           takeoverCrossed ||
-          (room.engine.relay?.stage === 'drive' && !room.engine.paused)
+          (isLiveStage(room.engine.relay?.stage) && !room.engine.paused)
         ) {
           this.broadcastRoomState(room);
         } else {

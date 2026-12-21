@@ -1,14 +1,13 @@
 import type { JunctionEngine } from './junctionEngine.js';
-import type { CsvQuestion } from '../../../platform/plugin.js';
 import { getMixedSampleQuestions } from '../../../platform/csv/samples.js';
 import { gradeAnswer } from '../../../platform/csv/parser.js';
 import { getTrainTheme } from '../shared/themes.js';
 import type { PublicTrainSummary } from '../shared/types.js';
 import { getAdjacentEdges, getOtherStation } from '../shared/maps.js';
-import { bestPath, targets, relayMap, signalOptions, type Journey } from '../shared/relayMap.js';
+import { bestPath, targets, relayMap, signalOptions } from '../shared/relayMap.js';
 import { dispatchPair, starRails, STAR_POINTS } from '../shared/relayRoutes.js';
-import { crossSignal, type Crossings } from '../shared/signalRace.js';
-import { workBlockReason, workCost, WORK_TOLL, type RelayWork } from '../shared/relayWorks.js';
+import { crossSignal } from '../shared/signalRace.js';
+import { workBlockReason, workCost, WORK_TOLL } from '../shared/relayWorks.js';
 import {
   REGROUP_SECONDS,
   RELAY_ROUND_LIMIT,
@@ -21,112 +20,35 @@ import {
   type RelayPublic,
   type RelayPrivate,
 } from '../shared/relay.js';
+import { TURN_ROUNDS, turnGoals, turnRing } from '../shared/relayTurns.js';
+import {
+  connected,
+  draw,
+  fail,
+  grade,
+  ok,
+  rules,
+  shuffled,
+  type RelayState,
+  type Team,
+} from './relayCore.js';
+import {
+  advanceTurn,
+  createTurns,
+  everyoneReady,
+  openMeeting,
+  tickTurn,
+  turnAction,
+  turnPrivate,
+  turnPublic,
+} from './turns.js';
 
-interface Ticket {
-  index: number;
-  serial: number;
-  choices: string[];
-  issued: number;
-  feedback?: boolean;
-  next?: number;
-}
-interface Team extends Journey {
-  // Old saved games keep unrestricted delivery until the end of that game.
-  goals?: string[];
-  destination?: string;
-  lastRail?: string;
-  marks?: string[];
-  star?: boolean;
-  id: string;
-  miners: string[];
-  drivers: string[];
-  turn: number;
-  steps: number;
-  energy: number;
-  score: number;
-  earned: number;
-  deliveries: number;
-  ready: number;
-  queued: string | null;
-  passed: boolean;
-  pending: boolean;
-  reroute: boolean;
-  acceptedRed: boolean;
-  vote: number | null;
-}
-export interface RelayState {
-  stage: RelayStage;
-  balanced: boolean;
-  visibility: EnergyVisibility;
-  clock: number;
-  last: number;
-  serial: number;
-  inner: string[];
-  outer: string[];
-  teams: Team[];
-  claimed: Record<string, number>;
-  options: string[][];
-  votes: number[];
-  red: string[];
-  crossings: Crossings;
-  quizOrder: QuizOrder;
-  shuffleChoices: boolean;
-  signals: boolean;
-  /** 공사 구간 켜기 (교사 설정). 예전 저장 게임은 undefined = 끔 */
-  roadworks?: boolean;
-  /** 작전 회의에서 놓고 다음 운행 동안 유지되는 공사 구간 */
-  works?: RelayWork[];
-  /** 직전 운행에서 통행료가 발생한 역 공사 결산 */
-  lastWorks?: { station: string; team: string; paid: string[] }[];
-  packName: string;
-  questions: CsvQuestion[];
-  tickets: Record<string, Ticket>;
-  seen: Record<string, number[]>;
-  draws: number[];
-}
-const ok = { ok: true };
-const fail = (error: string) => ({ ok: false, error });
-function shuffled<T>(items: T[]) {
-  const a = [...items];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-function draw(r: RelayState, pid: string, round: number) {
-  const seen = (r.seen[pid] ??= []);
-  const last = seen.slice(-3);
-  const level = ['easy', 'medium', 'medium', 'hard'][Math.min(round, 4) - 1];
-  const all = r.questions.map((q, i) => ({ q, i })),
-    fresh = all.filter((x) => !last.includes(x.i));
-  const choices = fresh.length ? fresh : all.filter((x) => x.i !== seen.at(-1));
-  const tier = choices.filter((x) => x.q.difficulty === level);
-  const pool = r.quizOrder !== 'random' && tier.length ? tier : choices.length ? choices : all;
-  const weights = pool.map(
-    ({ i }) => 1 / (1 + 3 * seen.filter((n) => n === i).length) / (1 + 0.25 * r.draws[i]),
-  );
-  let pick = Math.random() * weights.reduce((a, b) => a + b, 0);
-  const { q, i } =
-    r.quizOrder === 'sequence'
-      ? all[seen.length % all.length]
-      : (pool.find((_, k) => (pick -= weights[k]) <= 0) ?? pool[0]);
-  seen.push(i);
-  r.draws[i]++;
-  r.tickets[pid] = {
-    index: i,
-    serial: ++r.serial,
-    issued: r.clock,
-    choices: r.shuffleChoices !== false && q.type === 'choice' ? shuffled(q.choices) : q.choices,
-  };
-}
-function rules(r: RelayState) {
-  return r.balanced ? relayRates.balanced : relayRates.standard;
-}
+export type { RelayState } from './relayCore.js';
+
 function visible(r: RelayState) {
   return (
     r.visibility === 'live' ||
-    (r.visibility === 'meeting' && ['plan', 'vote', 'reveal'].includes(r.stage))
+    (r.visibility === 'meeting' && ['plan', 'vote', 'reveal', 'meet', 'commit'].includes(r.stage))
   );
 }
 function validScope(v: unknown): v is EnergyVisibility {
@@ -144,7 +66,13 @@ function start(e: JunctionEngine, m: Record<string, unknown>) {
   if (members.length < 2 || members.length > 30) return fail('2~30명이 탑승해 주세요.');
   const size = m.size;
   if (size !== '6x6' && size !== '8x8' && size !== '10x10') return fail('지도 크기를 골라 주세요.');
-  const { map, inner, outer, starts } = relayMap(size);
+  const turns = m.mode === 'turns';
+  const base = relayMap(size);
+  const { map, starts } = base;
+  const ring = turns ? turnRing(map, size) : [];
+  if (turns && !ring.length) return fail('턴제는 8×8이나 10×10 지도에서 해요.');
+  const inner = turns ? [] : base.inner,
+    outer = turns ? ring : base.outer;
   const n = teamCount(members.length),
     positions = shuffled(starts.slice(0, n));
   const teams: Team[] = positions.map((at, i) => {
@@ -154,9 +82,10 @@ function start(e: JunctionEngine, m: Record<string, unknown>) {
       id: 'relay-' + i,
       at,
       visited: [],
-      goals: dispatchPair(map, { inner, outer }, at, 0),
-      miners: ids.slice(0, split),
-      drivers: ids.slice(split),
+      goals: turns ? turnGoals(map, ring, at) : dispatchPair(map, { inner, outer }, at, 0),
+      // 턴제는 운전수 없이 모두가 석탄을 캔다.
+      miners: turns ? ids : ids.slice(0, split),
+      drivers: turns ? [] : ids.slice(split),
       turn: 0,
       steps: 0,
       energy: 0,
@@ -181,7 +110,7 @@ function start(e: JunctionEngine, m: Record<string, unknown>) {
   e.publicPostings.clear();
   e.offers.clear();
   e.round = 1;
-  e.totalRounds = 4;
+  e.totalRounds = turns ? TURN_ROUNDS : 4;
   e.paused = false;
   e.phase = 'QUIZ';
   e.isPractice = false;
@@ -203,16 +132,18 @@ function start(e: JunctionEngine, m: Record<string, unknown>) {
     crossings: {},
     quizOrder: m.quizOrder === 'sequence' || m.quizOrder === 'random' ? m.quizOrder : 'tiered',
     shuffleChoices: m.shuffleChoices !== false,
-    signals: m.signals === true && n >= 2,
-    roadworks: m.roadworks === true && n >= 2,
+    signals: !turns && m.signals === true && n >= 2,
+    roadworks: !turns && m.roadworks === true && n >= 2,
     works: [],
+    turn: turns ? createTurns({ teams }, ring) : undefined,
     packName: m.mixed === true ? '통합 샘플 90문항' : e.csvPackName,
     questions,
     tickets: {},
     seen: {},
     draws: questions.map(() => 0),
   };
-  setStage(e, 'drive', 60);
+  if (turns) openMeeting(e);
+  else setStage(e, 'drive', 60);
   return ok;
 }
 function setStage(e: JunctionEngine, stage: RelayStage, duration: number) {
@@ -244,6 +175,7 @@ function setStage(e: JunctionEngine, stage: RelayStage, duration: number) {
 }
 function advance(e: JunctionEngine) {
   const r = e.relay!;
+  if (r.turn) return advanceTurn(e);
   switch (r.stage) {
     case 'drive':
       r.tickets = {};
@@ -288,14 +220,8 @@ function advance(e: JunctionEngine) {
   setStage(e, 'drive', 60);
 }
 function submit(r: RelayState, t: Team, pid: string, correct: boolean) {
-  const q = r.tickets[pid];
   if (correct) t.energy += rules(r).bonus / t.miners.length;
-  q.feedback = correct;
-  q.next = Math.max(r.clock + 1, q.issued + (correct ? 5 : 8));
-}
-function connected(e: JunctionEngine, p: string) {
-  const user = e.participants.get(p);
-  return user?.connected || user?.isBot;
+  grade(r, pid, correct);
 }
 function representative(e: JunctionEngine, t: Team) {
   const current = driver(e, t);
@@ -432,6 +358,7 @@ function tick(e: JunctionEngine) {
   const r = e.relay!;
   r.clock++;
   e.timerRemainingSec--;
+  if (r.turn) tickTurn(e);
   if (r.stage === 'plan' && r.roadworks && r.clock === REGROUP_SECONDS && e.round < e.totalRounds)
     for (const t of r.teams) if (e.participants.get(representative(e, t))?.isBot) botWork(e, t);
   if (r.stage === 'drive')
@@ -504,6 +431,7 @@ export function relayAction(
         return fail('라운드 수를 다시 확인해 주세요.');
       e.totalRounds++;
     } else if (action === 'teacher:adjustTimer') {
+      if (r.stage === 'watch') return fail('관람 시간은 동선 길이에 맞춰 정해져요.');
       if (synced.phaseChanged || (m.stage && m.stage !== r.stage) || (m.round && m.round !== e.round))
         return fail('단계가 바뀌었어요. 남은 시간을 확인해 주세요.');
       const delta = m.deltaSec ?? 15;
@@ -519,6 +447,14 @@ export function relayAction(
     return fail('지금은 조작할 수 없어요.');
   const t = r.teams.find((t) => t.miners.includes(pid) || t.drivers.includes(pid));
   if (!t) return fail('관전 중이에요.');
+  if (r.turn) {
+    const result = turnAction(e, t, pid, action, m);
+    if (result.ok && everyoneReady(e)) {
+      r.last = Date.now();
+      advance(e);
+    }
+    return result;
+  }
   if (
     action === 'student:relayVote' &&
     r.stage === 'vote' &&
@@ -567,6 +503,7 @@ export function relayPublic(e: JunctionEngine): RelayPublic {
   const name = (pid: string) => e.participants.get(pid)?.name ?? '–';
   return {
     stage: r.stage,
+    turn: r.turn ? turnPublic(e) : undefined,
     paired: !!r.teams[0]?.goals,
     visibility: r.visibility ?? 'private',
     balanced: !!r.balanced,
@@ -630,11 +567,13 @@ export function relayPrivate(e: JunctionEngine, pid: string): RelayPrivate | und
     turn = driver(e, t) === pid;
   return {
     id: t.id,
+    turn: r.turn ? turnPrivate(e, t, pid) : undefined,
     energy: t.energy,
     role: t.miners.includes(pid) ? 'power' : 'driver',
     myTurn: turn,
     destination: t.destination,
-    marks: t.marks,
+    // 턴제의 별길은 신호 담당 폰(turn.stars)에만 보낸다. 말로 알려 주는 것이 신호 담당의 일이다.
+    marks: r.turn ? undefined : t.marks,
     star: t.star,
     representative: representative(e, t) === pid,
     queued: t.queued,
