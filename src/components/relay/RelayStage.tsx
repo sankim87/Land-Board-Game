@@ -135,7 +135,7 @@ interface Highlight {
 }
 
 /** 이번 라운드에서 가장 많이 번 모둠, 순위가 가장 많이 오른 모둠, 현재 선두. */
-export function roundHighlights(b: Board): Highlight[] {
+export function roundHighlights(b: Board, unit = '라운드'): Highlight[] {
   const r = b.relay!;
   const earned = (t: Train) => r.teams.find((x) => x.id === t.id)?.earned ?? 0;
   const now = b.trains.map((t) => t.score);
@@ -147,7 +147,7 @@ export function roundHighlights(b: Board): Highlight[] {
   if (bestGain > 0)
     out.push({
       key: 'gain',
-      label: '이번 라운드 최다 득점',
+      label: '이번 ' + unit + ' 최다 득점',
       trains: b.trains.filter((t) => earned(t) === bestGain),
       value: '+' + bestGain + '점',
     });
@@ -302,7 +302,7 @@ export function useRelayAudio(b: Board | null, display: boolean): void {
     else if (r.stage === 'meet') play('phase');
     else if (r.stage === 'mine') play('phase-big');
     else if (r.stage === 'commit') play('card-flip');
-    else if (r.stage === 'watch') soundEngine.playWhistle();
+    else if (r.stage === 'watch') play('phase-big');
     else if (r.stage === 'finish') {
       soundEngine.duck(6);
       play('phase-big');
@@ -327,6 +327,18 @@ export function useRelayAudio(b: Board | null, display: boolean): void {
   const crashes = r?.stage === 'watch' ? (r.turn?.log.filter((x) => x.kind !== 'deliver').length ?? 0) : 0;
   useOnChange(crashes, (next, prev) => {
     if (next > prev) play('blocked');
+  });
+  // 동선 공개: 동선이 켜지고 바리케이드가 떨어진 뒤 기적 소리와 함께 출발한다.
+  const reveal = r?.stage === 'watch' ? !!r.turn?.reveal : null;
+  useOnChange(reveal, (next, prev) => {
+    if (next) {
+      play('whoosh', 0.4);
+      if (r?.turn?.barriers.length) play('crate', 2.7);
+    } else if (prev && next === false && ownerRef.current) soundEngine.playWhistle();
+  });
+  const firsts = r?.stage === 'watch' ? (r.turn?.log.filter((x) => x.kind === 'deliver' && x.first).length ?? 0) : 0;
+  useOnChange(firsts, (next, prev) => {
+    if (next > prev) play('confetti', 0.2);
   });
   // 운행 중 역 공사 통행료가 발생하면 배송음 직후 코인 소리.
   const tollCount = (r?.works ?? []).reduce((sum, w) => sum + w.paid.length, 0);

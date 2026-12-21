@@ -170,10 +170,10 @@ export function TurnPhone({
       ) : (
         <>
           동선 <b>{need}칸</b> · 지금 석탄 <b>{Math.floor((me.energy + own.assist) / COAL)}칸</b>
-          {own.assist > 0 && ' (추격 +' + own.assist + ' E 포함)'} ·{' '}
+          {own.assist > 0 && ' (추격 지원 포함)'} ·{' '}
           {needCoal ? (
             <>
-              이번 턴 도착까지 <b>{needCoal} E</b> 더
+              이번 턴에 <b>{Math.ceil(needCoal / COAL)}칸</b> 더 캐면 도착
             </>
           ) : (
             <b>지금도 도착할 수 있어요</b>
@@ -377,7 +377,7 @@ export function TurnPhone({
           </strong>
           <span>
             {own.coal >= need ? '도착할 만큼 모았어요' : '도착까지 ' + (need - own.coal) + '칸 더'} · 내가 캔{' '}
-            {own.dug} E
+            {(own.dug / COAL).toFixed(1)}칸
           </span>
         </div>
         <progress max={need * COAL} value={Math.min(me.energy, need * COAL)} />

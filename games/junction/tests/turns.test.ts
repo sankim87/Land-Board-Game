@@ -5,6 +5,7 @@ import { bestPath, relayMap } from '../shared/relayMap';
 import { getAdjacentEdges, getOtherStation } from '../shared/maps';
 import {
   REVEAL_SECONDS,
+  SETTLE_SECONDS,
   barrierRails,
   dealCoal,
   planRoute,
@@ -331,7 +332,7 @@ describe('턴제 배송', () => {
     const { e, r } = readyToWatch();
     r.teams[0].energy = 400;
     advance(e);
-    expect(e.phaseDurationSec).toBe(REVEAL_SECONDS + 4 + 4);
+    expect(e.phaseDurationSec).toBe(REVEAL_SECONDS + 4 + SETTLE_SECONDS);
     expect(relayAction(e, 'teacher', undefined, 'teacher:adjustTimer', { deltaSec: 15 }).ok).toBe(false);
   });
   it('저장했다가 다시 열어도 이어진다', () => {

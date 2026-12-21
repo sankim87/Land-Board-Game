@@ -48,47 +48,230 @@
   color: #4b636c;
 }
 
-/* 전광판 관람 중계 */
-.tn-curtain,
-.tn-feed {
+/* 전광판 관람: 지도가 무대가 되고 사건을 크게 외친다 */
+.rl-host.is-watch .rl-map {
+  background: radial-gradient(circle at 50% 40%, #29455a, #0b1a26 75%);
+}
+.rl-host.is-display.is-watch {
+  background: #0b1a26;
+}
+@media (min-width: 901px) {
+  .rl-host.is-display.is-watch .rl-layout {
+    grid-template-columns: minmax(0, 1fr) clamp(250px, 23vw, 440px);
+    gap: 0.8vw;
+    padding: 0.8vw;
+  }
+  .rl-host.is-display.is-watch .tn-notice,
+  .rl-host.is-display.is-watch aside h2 {
+    display: none;
+  }
+  .rl-host.is-display.is-watch .tn-scores .rl-row {
+    grid-template-columns: 0.5fr 1fr 0.95fr 0.7fr;
+  }
+  .rl-host.is-display.is-watch .tn-scores .rl-row > :nth-child(3),
+  .rl-host.is-display.is-watch .tn-scores .rl-row > :nth-child(4),
+  .rl-host.is-display.is-watch .tn-scores .rl-row > :nth-child(5) {
+    display: none;
+  }
+  .rl-host.is-display.is-watch .rl-scores,
+  .rl-host.is-display.is-watch aside > .rl-sheet {
+    background: #12283a;
+    border-color: #2b4a5f;
+    color: #f2f7f8;
+  }
+  .rl-host.is-display.is-watch .tn-scores .rl-row {
+    background: #12283a;
+    border-color: #2b4a5f;
+    color: #f2f7f8;
+  }
+  .rl-host.is-display.is-watch .tn-scores .rl-label {
+    color: #a9c3cd;
+  }
+  .rl-host.is-display.is-watch .rl-pop {
+    color: #ffd257;
+  }
+  .rl-host.is-display.is-watch .tn-scores .rl-gain {
+    background: #7a5a0c;
+  }
+}
+.tn-show {
   position: absolute;
+  inset: 0;
   z-index: 12;
-  left: 14px;
-  top: 14px;
-  margin: 0;
   pointer-events: none;
-}
-.tn-curtain {
-  display: grid;
-  gap: 2px;
-  max-width: calc(100% - 28px);
-  padding: 12px 20px;
-  border-radius: 14px;
-  background: #133344f2;
+  overflow: hidden;
+  container-type: size;
   color: #fff;
-  font-weight: 750;
+  font-weight: 850;
 }
-.tn-curtain strong {
-  color: var(--sun);
-  font-size: 1.5em;
-}
-.tn-feed {
+.tn-title {
+  position: absolute;
+  inset: 0;
   display: grid;
-  gap: 6px;
-  justify-items: start;
+  place-content: center;
+  justify-items: center;
+  gap: 1.4cqh;
+}
+.tn-title strong {
+  font-size: min(13cqw, 21cqh);
+  line-height: 1;
+  color: var(--sun);
+  text-shadow: 0 0.04em 0 #7a4a00, 0 0 0.5em #000c;
+  animation: tn-slam 1.5s both;
+}
+.tn-title span {
+  position: absolute;
+  bottom: 5cqh;
+  padding: 0.35em 0.9em;
+  border-radius: 99px;
+  background: #c52f22;
+  font-size: min(5cqw, 7cqh);
+  box-shadow: 0 0 1.2em #ff5b3a99;
+  animation: tn-pop 0.45s 2.5s both cubic-bezier(0.2, 1.7, 0.4, 1);
+}
+.tn-title.is-go strong {
+  color: #fff;
+  text-shadow: 0 0 0.35em #ffb521, 0 0.04em 0 #7a4a00;
+  animation-duration: 0.95s;
+}
+/* 바리케이드 이름표는 3D 바리케이드가 떨어진 뒤에 보인다 */
+.b3d-tag.rl-marker.is-wall {
+  animation: tn-show-late 0.2s 2.8s both;
+}
+.tn-calls {
+  position: absolute;
+  inset: auto 0 3.5cqh;
+  display: grid;
+  gap: 1.2cqh;
+  justify-items: center;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
-.tn-feed li {
-  padding: 7px 13px;
-  border-radius: 12px;
-  background: #fffef9f5;
-  border: 2px solid #c52f22;
-  font-weight: 750;
-  box-shadow: 0 3px 8px #0003;
+.tn-calls li {
+  padding: 0.28em 0.8em;
+  border-radius: 0.6em;
+  background: #0d2231e8;
+  border: 0.1em solid #ff6a3a;
+  font-size: min(3.4cqw, 5.2cqh);
+  white-space: nowrap;
+  box-shadow: 0 0 0.9em #ff6a3a66;
+  animation:
+    tn-pop 0.4s backwards cubic-bezier(0.2, 1.7, 0.4, 1),
+    tn-leave 0.3s 2.6s forwards;
 }
-.tn-feed li.is-deliver {
-  border-color: #00856f;
+.tn-calls li.is-deliver {
+  border-color: #42d6b0;
+  box-shadow: 0 0 0.9em #42d6b066;
+}
+.tn-calls li.is-first {
+  background: linear-gradient(100deg, #ffd257, #ffb521);
+  border-color: #fff;
+  color: #3a2500;
+  font-size: min(4.4cqw, 6.6cqh);
+  box-shadow: 0 0 1.2em #ffd257aa;
+}
+.tn-calls .tn-by {
+  color: #c1d8da;
+}
+.tn-report {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 4cqh;
+  background: #071420b8;
+  animation: tn-show-late 0.4s 1.2s both;
+}
+.tn-report > strong {
+  font-size: min(7cqw, 11cqh);
+  line-height: 1;
+  color: var(--sun);
+}
+.tn-report > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2cqw;
+}
+.tn-report section {
+  display: grid;
+  justify-items: center;
+  gap: 1.4cqh;
+  min-width: 20cqw;
+  padding: 2.6cqh 1.6cqw;
+  border-radius: 1.6cqw;
+  background: #fffef9;
+  color: #143544;
+  font-size: min(2.5cqw, 4cqh);
+  animation: tn-pop 0.45s calc(1.5s + var(--i) * 0.28s) both cubic-bezier(0.2, 1.7, 0.4, 1);
+}
+.tn-report section > b {
+  font-size: 1.7em;
+  line-height: 1.1;
+}
+.tn-report section.is-gain {
+  background: linear-gradient(#ffe48f, #ffc644);
+}
+.tn-report section.is-block {
+  background: linear-gradient(#ffd0bd, #ff9a70);
+}
+.tn-report p {
+  display: flex;
+  gap: 0.3em;
+  margin: 0;
+}
+@keyframes tn-slam {
+  0% {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+  22%,
+  72% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+@keyframes tn-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+@keyframes tn-leave {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes tn-show-late {
+  from {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tn-title strong {
+    position: absolute;
+    top: 21cqh;
+    justify-self: center;
+    font-size: min(6cqw, 9cqh);
+    animation: none;
+  }
+  .tn-title.is-go {
+    display: none;
+  }
+  .tn-title span,
+  .tn-calls li,
+  .tn-report,
+  .tn-report section,
+  .b3d-tag.rl-marker.is-wall {
+    animation: none;
+  }
 }
 .tn-by {
   color: #4b636c;
@@ -330,19 +513,9 @@
   .tn-burst text {
     animation: tn-burst 0.35s ease-out;
   }
-  .tn-curtain,
-  .tn-feed li {
-    animation: tn-in 0.3s ease-out;
-  }
   @keyframes tn-burst {
     from {
       transform: scale(0.4);
-      opacity: 0;
-    }
-  }
-  @keyframes tn-in {
-    from {
-      transform: translateY(-10px);
       opacity: 0;
     }
   }

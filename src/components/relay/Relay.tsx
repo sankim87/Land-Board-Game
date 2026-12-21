@@ -326,7 +326,7 @@ export function RelayHost({
     done = r.stage === 'finish';
   useRelayAudio(b, !send);
   return (
-    <main className={'rl rl-host' + (done ? ' is-finish' : '') + (!send ? ' is-display' : '')}>
+    <main className={'rl rl-host' + (done ? ' is-finish' : '') + (!send ? ' is-display' : '') + (r.stage === 'watch' ? ' is-watch' : '')}>
       <header>
         {img(done ? 'trophy-train' : 'locomotive-icon')}
         <div>
@@ -368,7 +368,7 @@ export function RelayHost({
             {three ? (
               <LazyTransitBoard3D board={b} />
             ) : (
-              <TransitBoardCanvas board={b} fill phone rulers={false} defaultTilted={false} />
+              <TransitBoardCanvas board={b} fill={r.stage !== 'watch'} phone rulers={false} defaultTilted={false} />
             )}
           </section>
         )}

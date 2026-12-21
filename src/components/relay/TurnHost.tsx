@@ -3,14 +3,13 @@ import { useRef } from 'react';
 import {
   BARRIER_COST,
   BREAK_COST,
-  mineYield,
   TURN_STAGES,
   type TurnEvent,
 } from '@junction/shared/relayTurns.js';
 import { STAR_POINTS } from '@junction/shared/relayRoutes.js';
 import { bestPath } from '@junction/shared/relayMap.js';
 import { useRankFlip, useScoreDeltas } from '../display/DisplayEffects.js';
-import { competitionRank, finalScore } from './RelayStage.js';
+import { competitionRank, finalScore, roundHighlights } from './RelayStage.js';
 import { code, railName, Tag, type Board } from './RelayParts.js';
 
 const STEP = { meet: '회의', mine: '채굴', commit: '확정', watch: '관람' } as const;
@@ -48,8 +47,8 @@ export function TurnNotice({ b }: { b: Board }) {
         return (
           <>
             <b>모두 함께 석탄을 캐요</b>
-            <p>문제를 맞히면 모둠에 {mineYield(b.map.rows).bonus} E를 인원수로 나눠 더해요.</p>
-            <p>100 E가 석탄 1칸이에요. 석탄 1칸으로 열차가 한 칸 가요.</p>
+            <p>석탄 1칸이면 열차가 한 칸 가요.</p>
+            <p>석탄은 저절로 쌓이고, 문제를 맞히면 더 빨리 쌓여요.</p>
           </>
         );
       case 'commit':
@@ -196,30 +195,93 @@ export function EventLine({ b, ev }: { b: Board; ev: TurnEvent }) {
     </>
   );
 }
-/** 관람 중 전광판 지도 위 중계. 최근 네 가지 사건만 남긴다. */
+function Numbers({ trains }: { trains: Board['trains'] }) {
+  return (
+    <>
+      {trains.slice(0, 3).map((t) => (
+        <b key={t.id} className="tn-tag" style={{ background: t.color, color: t.textOnColor }}>
+          {t.numberLabel}호
+        </b>
+      ))}
+      {trains.length > 3 && <em>외 {trains.length - 3}</em>}
+    </>
+  );
+}
+/** 이번 관람에서 길막기로 석탄을 가장 많이 받은 모둠 */
+function bestBlock(b: Board) {
+  const got = new Map<string, number>();
+  for (const ev of b.relay!.turn!.log)
+    if (ev.kind === 'break')
+      for (const id of ev.owners) got.set(id, (got.get(id) ?? 0) + BREAK_COST / ev.owners.length);
+  const most = Math.max(0, ...got.values());
+  return most
+    ? { trains: b.trains.filter((t) => got.get(t.id) === most), value: '석탄 +' + +most.toFixed(1) + '칸' }
+    : null;
+}
+/** 관람이 끝난 뒤 다음 회의 전까지 보여 주는 이번 턴의 장면 */
+function TurnReport({ b }: { b: Board }) {
+  const block = bestBlock(b);
+  const cards = [
+    ...roundHighlights(b, '턴').filter((h) => h.key !== 'work'),
+    ...(block ? [{ key: 'block', label: '길막기 성공', ...block }] : []),
+  ];
+  return (
+    <div className="tn-report" role="status">
+      <strong>{b.round === b.totalRounds ? '마지막 운행 끝!' : b.round + '턴의 장면'}</strong>
+      <div>
+        {cards.map((h, i) => (
+          <section key={h.key} className={'is-' + h.key} style={{ ['--i' as string]: i }}>
+            <small>{h.label}</small>
+            <p>
+              <Numbers trains={h.trains} />
+            </p>
+            <b>{h.value}</b>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+/** 관람 중 지도 위 중계: 동선 공개 → 출발 → 그 박자의 사건 → 이번 턴의 장면 */
 export function TurnFeed({ b }: { b: Board }) {
   const r = b.relay!,
     turn = r.turn!;
+  // 사건은 한 박자(1초)만 전송된다. 읽을 수 있도록 다음 사건이 올 때까지 붙들고 CSS가 2.6초 뒤 지운다.
+  const held = useRef<{ key: string; events: TurnEvent[] }>({ key: '', events: [] });
+  if (turn.events.length) held.current = { key: b.round + ':' + turn.log.length, events: turn.events };
   if (r.stage !== 'watch') return null;
-  if (turn.reveal)
-    return (
-      <div className="tn-curtain" role="status">
-        <strong>동선 공개</strong>
-        <span>
-          {turn.barriers.length
-            ? '🚧 ' + turn.barriers.map((x) => railName(b, x.edge)).join(' · ')
-            : '바리케이드 없음'}
-        </span>
-      </div>
-    );
-  const shown = turn.log.slice(-4);
+  const over = turn.teams.every(
+    (x) => x.halted || !x.destination || x.done >= x.route.length || (x.fuel ?? 0) < 1,
+  );
+  // 첫 도착을 맨 위에 보여 준다.
+  const rank = (ev: TurnEvent) => (ev.kind === 'deliver' ? (ev.first ? 0 : 1) : 2);
+  const shown = (held.current.key.startsWith(b.round + ':') ? [...held.current.events] : []).sort((x, y) => rank(x) - rank(y));
   return (
-    <ul className="tn-feed" aria-live="polite">
-      {shown.map((ev, i) => (
-        <li key={turn.log.length - shown.length + i} className={'is-' + ev.kind}>
-          <EventLine b={b} ev={ev} />
-        </li>
-      ))}
-    </ul>
+    <div className="tn-show">
+      {turn.reveal ? (
+        <div className="tn-title" role="status" key="reveal">
+          <strong>동선 공개!</strong>
+          <span>
+            {turn.barriers.length ? '🚧 바리케이드 ' + turn.barriers.length + '곳' : '바리케이드 없음'}
+          </span>
+        </div>
+      ) : over ? (
+        <TurnReport b={b} />
+      ) : (
+        <>
+          <div className="tn-title is-go" key="go" aria-hidden>
+            <strong>출발!</strong>
+          </div>
+          <ul className="tn-calls" aria-live="polite" key={held.current.key}>
+            {shown.slice(0, 2).map((ev) => (
+              <li key={ev.team} className={'is-' + ev.kind + (ev.kind === 'deliver' && ev.first ? ' is-first' : '')}>
+                <EventLine b={b} ev={ev} />
+              </li>
+            ))}
+            {shown.length > 2 && <li>외 {shown.length - 2}팀</li>}
+          </ul>
+        </>
+      )}
+    </div>
   );
 }
