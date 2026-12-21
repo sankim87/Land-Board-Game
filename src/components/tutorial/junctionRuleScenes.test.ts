@@ -17,8 +17,11 @@ it('릴레이 브리핑은 연습 운전까지 교사용 리모컨과 박자가 
 });
 
 import { beatDuration } from '../rules-theater/RulesTheater.js';
-it('릴레이 설명은 30~40초 뒤 직접 운전으로 끝난다', () => {
-  const lessons = relayScenes.slice(0, -1);
+it('릴레이 기본 설명은 30~40초, 역 공사 장면은 한 문장 뒤 직접 운전으로 끝난다', () => {
+  const works = relayScenes.find((scene) => scene.id === 'works');
+  expect(works?.lines.length).toBe(1);
+  expect(relayScenes.at(-2)?.id).toBe('works');
+  const lessons = relayScenes.slice(0, -1).filter((scene) => scene.id !== 'works');
   expect(lessons.every((scene) => !scene.interactive)).toBe(true);
   const ms = lessons.reduce(
     (sum, scene) => sum + (scene.lines.length - 1) * beatDuration(false) + beatDuration(true),

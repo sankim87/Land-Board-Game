@@ -8,6 +8,7 @@ import { getAdjacentEdges, getOtherStation } from '../shared/maps.js';
 import { bestPath, targets, relayMap, signalOptions, type Journey } from '../shared/relayMap.js';
 import { dispatchPair, starRails, STAR_POINTS } from '../shared/relayRoutes.js';
 import { crossSignal, type Crossings } from '../shared/signalRace.js';
+import { workBlockReason, workCost, WORK_TOLL, type RelayWork } from '../shared/relayWorks.js';
 import {
   REGROUP_SECONDS,
   RELAY_ROUND_LIMIT,
@@ -71,6 +72,12 @@ export interface RelayState {
   quizOrder: QuizOrder;
   shuffleChoices: boolean;
   signals: boolean;
+  /** 공사 구간 켜기 (교사 설정). 예전 저장 게임은 undefined = 끔 */
+  roadworks?: boolean;
+  /** 작전 회의에서 놓고 다음 운행 동안 유지되는 공사 구간 */
+  works?: RelayWork[];
+  /** 직전 운행에서 통행료가 발생한 역 공사 결산 */
+  lastWorks?: { station: string; team: string; paid: string[] }[];
   packName: string;
   questions: CsvQuestion[];
   tickets: Record<string, Ticket>;
@@ -197,6 +204,8 @@ function start(e: JunctionEngine, m: Record<string, unknown>) {
     quizOrder: m.quizOrder === 'sequence' || m.quizOrder === 'random' ? m.quizOrder : 'tiered',
     shuffleChoices: m.shuffleChoices !== false,
     signals: m.signals === true && n >= 2,
+    roadworks: m.roadworks === true && n >= 2,
+    works: [],
     packName: m.mixed === true ? '통합 샘플 90문항' : e.csvPackName,
     questions,
     tickets: {},
@@ -214,6 +223,7 @@ function setStage(e: JunctionEngine, stage: RelayStage, duration: number) {
   e.timerEndsAt = duration && !e.paused ? r.last + duration * 1000 : null;
   if (stage === 'finish') e.phase = 'DEBRIEF';
   if (stage === 'drive') {
+    r.lastWorks = [];
     if (e.round === 3) r.claimed = {};
     if (e.round !== 3) r.red = [];
     for (const t of r.teams) {
@@ -237,6 +247,10 @@ function advance(e: JunctionEngine) {
   switch (r.stage) {
     case 'drive':
       r.tickets = {};
+      r.lastWorks = (r.works ?? [])
+        .filter((w) => w.paid.length > 0)
+        .map((w) => ({ station: w.station, team: w.team, paid: [...w.paid] }));
+      r.works = [];
       r.red = [];
       r.crossings = {};
       r.options = [];
@@ -353,16 +367,73 @@ function move(e: JunctionEngine, t: Team) {
     if (t.goals) {
       t.destination = undefined;
       t.goals = dispatchPair(e.map, r, t.at, t.deliveries);
+      payToll(r, t, t.at);
       return;
     }
     t.visited.push(t.at);
     if (t.visited.length === 8) t.visited = [];
+    payToll(r, t, t.at);
+  }
+}
+// 다른 모둠의 공사 역에 배송하면 1점을 공사 모둠에 넘긴다. 배송 점수를 먼저 더한 뒤 낸다.
+// 공사 한 곳에 모둠마다 한 번, 0점 아래로는 내려가지 않는다.
+function payToll(r: RelayState, t: Team, station: string) {
+  const work = r.works?.find((w) => w.station === station && w.team !== t.id && !w.paid.includes(t.id));
+  if (!work) return;
+  work.paid.push(t.id);
+  const owner = r.teams.find((x) => x.id === work.team);
+  const toll = Math.min(WORK_TOLL, t.score);
+  if (!owner || !toll) return;
+  t.score -= toll;
+  t.earned -= toll;
+  owner.score += toll;
+  owner.earned += toll;
+}
+/** 공사 걸기·옮기기·취소. station이 null이면 취소하고 에너지를 돌려준다. */
+function placeWork(e: JunctionEngine, t: Team, station: string | null) {
+  const r = e.relay!;
+  if (!r.roadworks) return fail('이번 경기에는 공사가 꺼져 있어요.');
+  if (r.stage !== 'plan' || r.clock < REGROUP_SECONDS) return fail('작전 회의 때만 걸 수 있어요.');
+  if (e.round >= e.totalRounds) return fail('마지막 운행이 끝났어요.');
+  const works = (r.works ??= []);
+  const mine = works.find((w) => w.team === t.id);
+  if (station === null) {
+    if (!mine) return fail('건 공사가 없어요.');
+    t.energy += mine.cost;
+    works.splice(works.indexOf(mine), 1);
+    return ok;
+  }
+  const reason = workBlockReason(station, [...r.inner, ...r.outer], r.teams.map((x) => x.at), works, t.id);
+  if (reason) return fail(reason);
+  const cost = mine?.cost ?? workCost(r.teams, t.id);
+  if (!mine && t.energy < cost) return fail('에너지가 ' + cost + ' E 필요해요.');
+  if (mine) mine.station = station;
+  else {
+    t.energy -= cost;
+    works.push({ station, team: t.id, cost, paid: [] });
+  }
+  return ok;
+}
+// 봇 대표: 회의가 열리면 절반 확률로 앞선 경쟁 모둠의 두 후보 역 중 가까운 곳에 공사를 건다.
+// 실제 학생처럼 상대가 고른 역(비공개)은 보지 않고 공개된 두 후보만 본다.
+function botWork(e: JunctionEngine, t: Team) {
+  const r = e.relay!;
+  if (r.works?.some((w) => w.team === t.id) || Math.random() < 0.5) return;
+  if (t.energy < workCost(r.teams, t.id)) return;
+  const rivals = r.teams.filter((x) => x.id !== t.id).sort((a, b) => b.score - a.score);
+  for (const rival of rivals.slice(0, 2)) {
+    const near = goals(rival, r)
+      .map((g) => ({ g, d: bestPath(e.map, rival.at, [g]).length }))
+      .sort((a, b) => a.d - b.d);
+    for (const { g } of near) if (placeWork(e, t, g).ok) return;
   }
 }
 function tick(e: JunctionEngine) {
   const r = e.relay!;
   r.clock++;
   e.timerRemainingSec--;
+  if (r.stage === 'plan' && r.roadworks && r.clock === REGROUP_SECONDS && e.round < e.totalRounds)
+    for (const t of r.teams) if (e.participants.get(representative(e, t))?.isBot) botWork(e, t);
   if (r.stage === 'drive')
     for (const t of r.teams) {
       for (const pid of t.miners) {
@@ -374,7 +445,9 @@ function tick(e: JunctionEngine) {
       }
       if (!t.queued && e.participants.get(driver(e, t))?.isBot) {
         if (t.goals && !t.destination) {
-          const value = (g: string) => (r.claimed[g] ? 3 : 5) / bestPath(e.map, t.at, [g]).length;
+          const toll = (g: string) =>
+            r.works?.some((w) => w.station === g && w.team !== t.id && !w.paid.includes(t.id)) ? 1 : 0;
+          const value = (g: string) => ((r.claimed[g] ? 3 : 5) - toll(g)) / bestPath(e.map, t.at, [g]).length;
           const [a, b] = t.goals;
           t.destination = value(a) >= value(b) ? a : b;
         }
@@ -455,6 +528,11 @@ export function relayAction(
     t.vote = m.vote;
     return ok;
   }
+  if (action === 'student:relayWork') {
+    if (representative(e, t) !== pid) return fail('모둠 대표만 공사를 걸 수 있어요.');
+    if (m.station !== null && typeof m.station !== 'string') return fail('역을 다시 골라 주세요.');
+    return placeWork(e, t, m.station);
+  }
   if (r.stage !== 'drive') return fail('작전 시간이에요.');
   const owner = ticketOwner(e, t, pid);
   if (action === 'student:relayAnswer' && owner) {
@@ -495,6 +573,9 @@ export function relayPublic(e: JunctionEngine): RelayPublic {
     inner: r.inner,
     outer: r.outer,
     signals: r.signals,
+    roadworks: !!r.roadworks,
+    works: (r.works ?? []).map((w) => ({ station: w.station, team: w.team, paid: [...w.paid] })),
+    lastWorks: (r.lastWorks ?? []).map((w) => ({ station: w.station, team: w.team, paid: [...w.paid] })),
     claimed: Object.keys(r.claimed),
     options: r.stage === 'vote' || r.stage === 'plan' ? r.options : [],
     red: r.red,
@@ -509,7 +590,7 @@ export function relayPublic(e: JunctionEngine): RelayPublic {
       earned: t.earned,
       pending: !!t.pending,
       passed: t.passed,
-      driver: name(r.stage === 'vote' ? representative(e, t) : driver(e, t)),
+      driver: name(r.stage === 'vote' || r.stage === 'plan' ? representative(e, t) : driver(e, t)),
       miners: t.miners.map(name),
       drivers: t.drivers.map(name),
       steps: t.steps,

@@ -89,3 +89,34 @@
 
 .rt-theme-junction .rt-stage-box { overflow: clip; }
 .rt-theme-junction .rt-close:focus-visible { outline-offset: -4px; }
+.rr-work-ring {
+  fill: none;
+  stroke: #f59e0b;
+  stroke-width: 22;
+  stroke-dasharray: 34 22;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: opacity 0.4s ease;
+}
+.rr-work-ring.is-hidden {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rr-work-ring:not(.is-hidden) {
+    animation: rr-work-spin 12s linear infinite, rr-work-pulse 1.8s ease-in-out infinite;
+  }
+  @keyframes rr-work-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes rr-work-pulse {
+    0%,
+    100% {
+      stroke-width: 22;
+    }
+    50% {
+      stroke-width: 28;
+    }
+  }
+}

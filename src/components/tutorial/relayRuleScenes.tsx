@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Counter, Pop, Spr, StageSvg, Tag, type TheaterScene } from '../rules-theater/RulesTheater.js';
 import { Rail, Station, Train } from './junctionRuleScenes.js';
 import { FlameIcon, DriverCapIcon } from '../icons/GameIcons.js';
@@ -20,6 +20,43 @@ function Track() {
         <Station key={i} p={p} big tone={i === 3 ? 'dest' : undefined} />
       ))}
     </StageSvg>
+  );
+}
+function WorkRing({ p, show }: { p: Pt; show: boolean }) {
+  return (
+    <StageSvg z={40}>
+      <circle
+        className={'rr-work-ring' + (show ? '' : ' is-hidden')}
+        cx={p[0]}
+        cy={p[1]}
+        r={112}
+      />
+    </StageSvg>
+  );
+}
+function WorksScene() {
+  const [at, setAt] = useState(1);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setAt(3), 500);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return (
+    <>
+      <Track />
+      <WorkRing p={line[3]} show />
+      <Train path={line} no={1} at={at} />
+      <Tag x={800} y={115} size={58}>
+        선생님이 켜면 쓰는 규칙
+      </Tag>
+      <Tag x={1255} y={265} size={50} tone="warn">
+        🚧 D5 · 02호 공사
+      </Tag>
+      <Tag x={800} y={805} size={50} tone="light">
+        공사비 60 E · 1등 모둠은 90 E
+      </Tag>
+      <Pop x={660} y={300} size={58} tone="gold" text="01호 배송 +5점" delay={1.4} />
+      <Pop x={800} y={670} size={56} tone="loss" text="통행료 −1점 → 02호 +1점" delay={2.35} />
+    </>
   );
 }
 function Art({ x, y, name, w = 280 }: { x: number; y: number; name: string; w?: number }) {
@@ -183,6 +220,13 @@ export const relayScenes: TheaterScene[] = [
     ),
   },
   {
+    id: 'works',
+    chip: '견제',
+    title: '역 공사로 다른 모둠을 견제해요',
+    lines: ['남은 에너지로 배송역에 공사를 걸면, 다른 모둠이 거기서 배송할 때 1점을 받아요.'],
+    render: () => <WorksScene />,
+  },
+  {
     id: 'try',
     chip: '연습',
     title: '연습 · D5역까지 한 칸 운전해 보세요',
@@ -192,6 +236,10 @@ export const relayScenes: TheaterScene[] = [
   },
 ];
 const qa = [
+  [
+    '공사는 어떻게 걸어요?',
+    '선생님이 역 공사를 켜면 작전 회의 정돈 15초 뒤에 대표가 배송역 1곳을 골라요. 60 E가 들고, 1등 모둠은 90 E예요. 열차가 서 있는 역과 다른 모둠이 건 역은 고를 수 없어요. 다른 모둠이 그 역에서 배송하면 1점을 받아요. 지나가기만 하면 내지 않아요. 공사는 다음 운행이 끝나면 사라지고, 마지막 라운드에는 걸 수 없어요.',
+  ],
   [
     '첫 목적지는 어디예요?',
     '두 역의 거리와 더 가까운 경쟁 모둠 수를 보고 하나를 고르세요. 도착할 때까지 목적지는 그대로예요. 배송할 때마다 중앙과 외곽을 번갈아 두 곳씩 보여 줘요.',
