@@ -409,50 +409,64 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
             </ol>
           </section>
 
-          <section className="atlas-card atlas-mvp">
-            <h2><CrownIcon size={20} color="#D97706" /> 개인 종합 MVP</h2>
-            <ol className="atlas-podium">
-              {podium.map((m, i) =>
-                m ? (
-                  <li key={m.name + i} className={`is-p${i === 1 ? 1 : i === 0 ? 2 : 3}`} style={{ ['--team' as string]: teamOf(m.teamId)?.main ?? '#94A3B8' }}>
-                    <span className="atlas-podium-name">{m.name}</span>
-                    <span className="atlas-podium-score">{m.score}점{m.mission ? ' · 미션 ✓' : ''}</span>
-                    <span className="atlas-podium-block">{i === 1 ? 1 : i === 0 ? 2 : 3}</span>
-                  </li>
-                ) : (
-                  <li key={i} className="is-empty" />
-                ),
-              )}
-            </ol>
-            <p className="atlas-note">기여(점령·충돌·협동·보급·퀴즈) + 비밀 미션 + 팀 순위 가산점(1위 +30 · 2위 +20 · 3위 +10)</p>
-          </section>
+          <div className="atlas-result-side">
+            <section className="atlas-card atlas-mvp">
+              <h2><CrownIcon size={20} color="#D97706" /> 개인 종합 MVP</h2>
+              <ol className="atlas-podium">
+                {podium.map((m, i) => {
+                  const place = i === 1 ? 1 : i === 0 ? 2 : 3;
+                  if (!m) return <li key={i} className="is-empty" />;
+                  const team = teamOf(m.teamId);
+                  return (
+                    <li key={m.name + i} className={`is-p${place}`} style={{ ['--team' as string]: team?.main ?? '#94A3B8' }}>
+                      <span className="atlas-podium-name">{m.name}</span>
+                      <span className="atlas-podium-team">{team?.name}</span>
+                      <span className="atlas-podium-block"><b>{place}</b><small>{m.score}점</small></span>
+                      <span className="atlas-podium-mission">{m.mission ? '비밀 미션 ✓' : ''}</span>
+                    </li>
+                  );
+                })}
+              </ol>
+              <dl className="atlas-mvp-how">
+                <div><dt>기여</dt><dd>점령 · 충돌 · 협동 · 보급 · 퀴즈</dd></div>
+                <div><dt>가산점</dt><dd>비밀 미션, 팀 순위(1위 +30 · 2위 +20 · 3위 +10)</dd></div>
+              </dl>
+            </section>
 
-          <section className="atlas-card atlas-class-awards">
-            <h2><MedalIcon size={20} color="#4F46E5" /> 학급 명장면 어워드</h2>
-            <ul>
-              {aw.classAwards.map((a) => (
-                <li key={a.id} style={{ ['--team' as string]: teamOf(a.teamId)?.main ?? '#94A3B8' }}>
-                  <span className="atlas-award-icon" aria-hidden><AwardIcon id={a.id} size={22} colored /></span>
-                  <div>
-                    <small>{a.title}</small>
-                    <b>{a.name}</b>
-                    <em>{a.value}</em>
-                  </div>
-                </li>
-              ))}
-              {aw.classAwards.length === 0 && <li className="atlas-empty">기록이 쌓이지 않았어요.</li>}
-            </ul>
-          </section>
+            <section className="atlas-card atlas-review">
+              <h2><BookIcon size={20} color="#0284C7" /> 다시 볼 문제 TOP 3</h2>
+              {aw.hardestQuestions.length > 0 ? (
+                <ol className="atlas-hard">
+                  {aw.hardestQuestions.map((q, i) => (
+                    <li key={i}>
+                      <span className="atlas-hard-no" aria-hidden>{i + 1}</span>
+                      <p>{q.question}</p>
+                      <b className="atlas-hard-answer">정답 {q.answer}</b>
+                      <span className="atlas-hard-rate">오답률 {q.wrongRate}% ({q.attempts}회)</span>
+                    </li>
+                  ))}
+                </ol>
+              ) : <p className="atlas-result-empty">두 번 이상 풀고 틀린 문제가 없어요.</p>}
+            </section>
 
-          <section className="atlas-card atlas-review">
-            <h2><BookIcon size={20} color="#0284C7" /> 다시 볼 문제 TOP 3</h2>
-            <ol className="atlas-hard">
-              {aw.hardestQuestions.map((q, i) => (
-                <li key={i}><p>{q.question}</p><span>정답 {q.answer} · 오답률 {q.wrongRate}% ({q.attempts}회)</span></li>
-              ))}
-              {aw.hardestQuestions.length === 0 && <li className="atlas-empty">오답이 2회 이상 나온 문제가 없어요.</li>}
-            </ol>
-          </section>
+            <section className="atlas-card atlas-class-awards">
+              <h2><MedalIcon size={20} color="#4F46E5" /> 학급 명장면 어워드</h2>
+              {aw.classAwards.length > 0 ? (
+                <ul>
+                  {aw.classAwards.map((a) => (
+                    <li key={a.id} style={{ ['--team' as string]: teamOf(a.teamId)?.main ?? '#94A3B8' }}>
+                      <span className="atlas-award-icon" aria-hidden><AwardIcon id={a.id} size={22} colored /></span>
+                      <div>
+                        <small>{a.title}</small>
+                        <b>{a.name}</b>
+                        <em>{a.value}</em>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="atlas-result-empty">기록이 쌓이지 않았어요.</p>}
+            </section>
+          </div>
         </main>
       </div>
     );

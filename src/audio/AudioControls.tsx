@@ -1,12 +1,15 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { MUSIC_INFO, soundEngine } from '../../platform/audio/soundEngine.js';
 import { SoundIcon } from '../components/icons/GameIcons.js';
 import { useAudioSnapshot } from './useAudio.js';
+import { placeAudioPanel, type PanelPlace } from './audioPanelPlace.js';
 import './audio-controls.css';
 
 /**
  * 교사·전광판 화면의 소리 버튼.
  * 누르면 작은 창이 열린다: 전체 소리, 배경음악 켜기와 음량, 효과음 음량, 지금 곡.
+ * 창은 body에 따로 그린다. 상단 바의 글자 규칙(nowrap)과 층 순서(z-index)에 영향을 받지 않게 하기 위해서다.
  * buttonClassName으로 화면마다 쓰는 버튼 모양을 그대로 쓴다.
  */
 export const AudioControls: React.FC<{ buttonClassName?: string; buttonStyle?: React.CSSProperties; iconSize?: number }> = ({
@@ -16,45 +19,91 @@ export const AudioControls: React.FC<{ buttonClassName?: string; buttonStyle?: R
 }) => {
   const snap = useAudioSnapshot();
   const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [place, setPlace] = useState<PanelPlace | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  // 키보드로 열었을 때만 창 안의 첫 스위치로 포커스를 옮긴다.
+  const focusFirstRef = useRef(false);
   const panelId = useId();
+
+  const updatePlace = useCallback(() => {
+    const button = buttonRef.current;
+    const panel = panelRef.current;
+    if (!button || !panel) return;
+    const next = placeAudioPanel(button.getBoundingClientRect(), panel.offsetWidth, {
+      width: document.documentElement.clientWidth,
+      height: window.innerHeight,
+    });
+    setPlace((prev) =>
+      prev && prev.left === next.left && prev.top === next.top && prev.maxHeight === next.maxHeight ? prev : next,
+    );
+  }, []);
+
+  // 타이머 글자 폭이 바뀌면 버튼도 움직인다. 그래서 다시 그릴 때마다 위치를 맞춘다.
+  useLayoutEffect(() => {
+    if (open) updatePlace();
+  });
 
   useEffect(() => {
     if (!open) return undefined;
+    if (focusFirstRef.current) {
+      focusFirstRef.current = false;
+      panelRef.current?.querySelector<HTMLElement>('input:not([disabled])')?.focus();
+    }
     const onDown = (e: PointerEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if (!buttonRef.current?.contains(target) && !panelRef.current?.contains(target)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key !== 'Escape') return;
+      const inside = panelRef.current?.contains(document.activeElement);
+      setOpen(false);
+      if (inside) buttonRef.current?.focus();
     };
     window.addEventListener('pointerdown', onDown);
     window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', updatePlace);
+    window.addEventListener('scroll', updatePlace, true);
     return () => {
       window.removeEventListener('pointerdown', onDown);
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', updatePlace);
+      window.removeEventListener('scroll', updatePlace, true);
     };
-  }, [open]);
+  }, [open, updatePlace]);
 
   const waiting = snap.locked && Boolean(snap.wanted) && !snap.muted && !snap.musicOff;
   const playing = snap.nowPlaying ? MUSIC_INFO[snap.nowPlaying] : null;
   const pct = (v: number) => Math.round(v * 100);
 
   return (
-    <div className="lbg-audio" ref={rootRef}>
+    <div className="lbg-audio">
       <button
+        ref={buttonRef}
         type="button"
         className={`${buttonClassName} lbg-audio-btn${waiting ? ' is-waiting' : ''}`}
         style={buttonStyle}
         aria-label={snap.muted ? '소리 꺼짐 · 소리 설정 열기' : '소리 설정 열기'}
         aria-expanded={open}
         aria-controls={panelId}
-        onClick={() => setOpen((o) => !o)}
+        onClick={(e) => {
+          // detail === 0 이면 키보드(Enter/Space)로 누른 것
+          focusFirstRef.current = !open && e.detail === 0;
+          setOpen((o) => !o);
+        }}
       >
         <SoundIcon size={iconSize} muted={snap.muted} />
         {waiting && <span className="lbg-audio-dot" aria-hidden />}
       </button>
-      {open && (
-        <div id={panelId} className="lbg-audio-panel" role="dialog" aria-label="소리 설정">
+      {open && createPortal(
+        <div
+          ref={panelRef}
+          id={panelId}
+          className="lbg-audio-panel"
+          role="dialog"
+          aria-label="소리 설정"
+          style={place ?? { left: 0, top: 0, opacity: 0 }}
+        >
           <label className="lbg-audio-row">
             <span>전체 소리</span>
             <input
@@ -109,7 +158,8 @@ export const AudioControls: React.FC<{ buttonClassName?: string; buttonStyle?: R
                   ? '다른 창(전광판)에서 음악이 나오고 있어요.'
                   : '음악이 꺼져 있어요.'}
           </p>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
