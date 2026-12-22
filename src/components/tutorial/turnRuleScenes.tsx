@@ -1,8 +1,9 @@
 // 턴제 배송 규칙 극장: 처음 보는 학생이 목표 → 한 턴의 순서 → 단계별 할 일 → 담당 → 직접 해 보기 차례로 배운다.
 import React, { useState } from 'react';
 import { ACCIDENTS, BARRIER_COST, BREAK_COST, FORECASTS, TURN_ROUNDS, TURN_SECONDS } from '../../../games/junction/shared/relayTurns.js';
+import { TRAIN_THEMES } from '../../../games/junction/shared/themes.js';
 import { Counter, Pop, Spr, StageSvg, Tag, type TheaterScene } from '../rules-theater/RulesTheater.js';
-import { Rail, Station, Train } from './junctionRuleScenes.js';
+import { Rail, Station, Train } from './ruleStage.js';
 import { FlameIcon } from '../icons/GameIcons.js';
 import './relay-rules.css';
 
@@ -34,7 +35,7 @@ const middle = ([a, b]: [Cell, Cell]): Pt => [(at(a)[0] + at(b)[0]) / 2, (at(a)[
 
 function Field({
   route,
-  color = '#d1332e',
+  color = TRAIN_THEMES[0].color,
   warn = [],
   accident = [],
   taken,
@@ -51,10 +52,10 @@ function Field({
       <path d="M950 150 C915 330 985 560 950 820" fill="none" stroke="#7cc4e4" strokeWidth={120} strokeLinecap="round" />
       <ellipse cx={at(LAKE)[0]} cy={at(LAKE)[1]} rx={125} ry={82} fill="#7cc4e4" stroke="#4d9cc0" strokeWidth={8} />
       {rails.map(([a, b], i) => (
-        <Rail key={i} a={at(a)} b={at(b)} kind="public" />
+        <Rail key={i} a={at(a)} b={at(b)} />
       ))}
       {route?.slice(1).map((p, i) => (
-        <Rail key={'r' + i} a={at(route[i])} b={at(p)} kind="private" color={color} glow />
+        <Rail key={'r' + i} a={at(route[i])} b={at(p)} color={color} glow />
       ))}
       {cells
         .filter((c) => !same(c, LAKE))
@@ -62,7 +63,7 @@ function Field({
           <Station key={c.join()} p={at(c)} />
         ))}
       {([[NEAR, 4], [FAR, taken ? 5 : 9]] as const).map(([c, n]) => (
-        <g key={n + c.join()} transform={`translate(${at(c)[0]} ${at(c)[1]})`}>
+        <g key={n + c.join()} transform={`translate(${at(c)[0]} ${at(c)[1] + 86})`}>
           <rect x={-72} y={-44} width={144} height={88} rx={24} fill={same(c, FAR) && taken ? '#9aebd7' : '#ffcc54'} stroke="#183c49" strokeWidth={7} />
           <text y={18} textAnchor="middle" fontSize={54} fontWeight={900} fill="#112f40">
             {n}점
@@ -119,7 +120,7 @@ const STEPS = [
 const DUTIES = [
   ['지도', '목적지와 길을 그려요'],
   ['정찰', '상대를 보고 막을 선로를 골라요'],
-  ['신호', '★길을 알려 줘요'],
+  ['신호', '+2점 받는 ★길을 알려 줘요'],
   ['예보', '안전한 ⚠ 한 곳을 알려 줘요'],
 ] as const;
 function Cards({ items, lit }: { items: readonly (readonly [string, string])[]; lit: (i: number) => boolean }) {
@@ -146,7 +147,7 @@ type Practice = 'goal' | 'road' | 'north' | 'south' | 'near' | 'wall';
 const RESULT: Record<Practice, string> = {
   goal: '석탄 6칸이 있어요. 어느 역으로 갈까요?',
   road: '두 길 모두 6칸이에요. 어느 다리로 건널까요?',
-  north: `진짜 사고예요! ${BREAK_COST}칸을 더 내서 2칸 앞에 멈췄어요`,
+  north: '사고로 석탄을 다 썼어요. 도착하지 못해 0점이에요',
   south: '도착! 9점을 받았어요',
   near: '도착! 4점을 받고 석탄 2칸이 남았어요',
   wall: `02호가 부딪혔어요. 우리 석탄이 ${BREAK_COST}칸 늘었어요`,
@@ -211,7 +212,7 @@ export const turnScenes: TheaterScene[] = [
         <Train path={points(south)} no={1} at={b ? 6 : 0} />
         <Train path={points([...south].reverse().slice(1, 3).reverse())} no={2} at={0} dim={b < 2} />
         <Pop show={b === 1} x={1330} y={120} size={64} tone="gold" text="01호 +9점" delay={0.9} />
-        <Pop show={b === 2} x={1240} y={400} size={54} tone="info" text="02호는 늦어서 5점" delay={0.6} />
+        <Pop show={b === 2} x={1040} y={480} size={54} tone="info" text="02호는 늦어서 5점" delay={0.6} />
         <Pop show={b === 3} x={700} y={120} size={64} tone="gold" text={`${TURN_ROUNDS}턴 뒤 총점 1등이 우승`} />
       </>
     ),
@@ -228,7 +229,7 @@ export const turnScenes: TheaterScene[] = [
     chip: '회의',
     title: `회의 ${TURN_SECONDS.meet}초 · 목적지와 길을 정해요`,
     lines: [
-      '두 역의 점수와 거리를 비교해서 한 곳을 골라요.',
+      '두 역의 점수와 거리를 비교해서 한 곳을 골라요. 고른 역에서만 점수를 받아요.',
       '지도에서 역을 누르면 그 역을 거쳐 가요. 우리 길은 관람 때까지 비밀이에요.',
     ],
     render: (b) => (
@@ -255,7 +256,7 @@ export const turnScenes: TheaterScene[] = [
         <Field route={b === 2 ? north : undefined} warn={b ? marks : []} accident={b === 2 ? [marks[0], marks[2]] : []} />
         <Train path={points(north)} no={1} at={b === 2 ? 4 : 0} />
         <Tag x={800} y={100} size={50} show={b < 2} tone={b ? 'warn' : 'dark'}>
-          {b ? '어디가 진짜일까?' : '다리는 지도마다 3곳'}
+          {b ? '어디가 진짜일까?' : '실제 지도에는 다리가 3곳'}
         </Tag>
         <Pop show={b === 2} x={bridgeX} y={bridgeY - 130} size={60} tone="loss" text={`−${BREAK_COST}칸`} delay={0.9} />
       </>
@@ -265,7 +266,7 @@ export const turnScenes: TheaterScene[] = [
     id: 'mine',
     chip: '채굴',
     title: `채굴 ${TURN_SECONDS.mine}초 · 모두 함께 문제를 풀어요`,
-    lines: ['석탄 1칸이면 열차가 한 칸 가요.', '석탄은 저절로 쌓여요. 문제를 맞히면 더 빨리 쌓여요.'],
+    lines: ['석탄 1칸이면 열차가 한 칸 가요.', '문제를 푸는 동안 석탄이 조금씩 쌓여요. 맞히면 한꺼번에 더 쌓여요.'],
     render: (b) => (
       <>
         {[400, 800, 1200].map((x) => (
@@ -293,12 +294,12 @@ export const turnScenes: TheaterScene[] = [
     ],
     render: (b) => (
       <>
-        <Field route={south} color="#1f5fbf" />
+        <Field route={south} color={TRAIN_THEMES[1].color} />
         <Train path={points(south)} no={2} at={b ? 1.2 : 0} />
         <Wall x={middle(marks[2])[0]} y={middle(marks[2])[1]} />
         {b === 0 && <Coal n={6} wall={1} />}
         <Tag x={800} y={100} size={50} tone="warn">
-          01호가 막은 길
+          {b ? '01호가 막은 길' : '01호가 노란 석탄 1칸으로 막았어요'}
         </Tag>
         <Pop show={b === 1} x={650} y={560} size={56} tone="loss" text={`02호 −${BREAK_COST}칸`} delay={0.8} />
         <Pop show={b === 1} x={1180} y={600} size={56} tone="gold" text={`01호 석탄 +${BREAK_COST}칸`} delay={1.4} />

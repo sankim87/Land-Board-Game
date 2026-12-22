@@ -26,7 +26,6 @@ function game(n = 24, more: Record<string, unknown> = {}) {
   expect(
     relayAction(e, 'teacher', undefined, 'teacher:startRelay', {
       size: '10x10',
-      mode: 'turns',
       mixed: true,
       balanced: true,
       ...more,
@@ -91,7 +90,7 @@ describe('턴제 배송', () => {
     const e = new JunctionEngine('123456', 'teacher');
     e.joinParticipant('가');
     e.joinParticipant('나');
-    const result = relayAction(e, 'teacher', undefined, 'teacher:startRelay', { size: '6x6', mode: 'turns', mixed: true });
+    const result = relayAction(e, 'teacher', undefined, 'teacher:startRelay', { size: '6x6', mixed: true });
     expect(result.ok).toBe(false);
     expect(e.relay).toBeUndefined();
   });
@@ -152,7 +151,7 @@ describe('턴제 배송', () => {
     expect(a).toHaveLength(9);
   });
   it('동선·바리케이드는 관람 전까지 다른 모둠과 전광판에 보이지 않는다', () => {
-    const e = game();
+    const e = plain(game());
     const pilot = who(e, 0, 'map');
     send(e, pilot, 'turnDestination', { station: e.relay!.teams[0].goals![0] });
     const scout = who(e, 0, 'scout');
@@ -164,7 +163,10 @@ describe('턴제 배송', () => {
     expect(pub.barriers).toEqual([]);
     expect(JSON.stringify(e.projectPublicBoard().relay)).not.toContain(rail);
     // 상대 석탄은 정찰 담당 폰에만 온다.
-    expect(me(e, scout).rivals).toHaveLength(3);
+    const scouts = e.relay!.teams[0].miners.map((p) => me(e, p)).filter((m) => m.scout);
+    // 정찰 담당 두 명이 상대 네 모둠을 둘씩 나눠 본다.
+    expect(scouts.map((m) => m.rivals.length)).toEqual([2, 2]);
+    expect(new Set(scouts.flatMap((m) => m.rivals.map((o) => o.id))).size).toBe(4);
     expect(me(e, pilot).rivals).toHaveLength(0);
   });
   it('모두 함께 캔다: 초당 8 E, 정답 100 E, 낸 만큼 나눠 갖는다', () => {
@@ -314,7 +316,7 @@ describe('턴제 배송', () => {
     t.marks = [x[t.id].route[2]];
     expect(me(e, who(e, 0, 'signal')).stars).toEqual(t.marks);
     expect(me(e, who(e, 0, 'map')).stars).toEqual([]);
-    expect(e.projectStudentPrivate(who(e, 0, 'map'))!.relay!.marks).toBeUndefined();
+    expect(e.projectStudentPrivate(who(e, 0, 'map'))!.relay).not.toHaveProperty('marks');
     advance(e);
     advance(e);
     expect(t.score).toBe(7);

@@ -33,7 +33,7 @@ export function turnTerrain(
         const [from, to] = [stationIdOf(r, c), stationIdOf(r, c + 1)];
         const id = edgeIdOf(from, to);
         if (c === map.riverAfterCol) delete map.edges[id];
-        else map.edges[id] = { id, from, to, kind: 'public', ownerTrainId: null };
+        else map.edges[id] = { id, from, to };
       }
     for (let k = 0; k < BRIDGES; k++) {
       const top = Math.floor((k * n) / BRIDGES);
@@ -44,8 +44,6 @@ export function turnTerrain(
         id,
         from,
         to,
-        kind: 'public',
-        ownerTrainId: null,
         isBridge: true,
         bridgeName: BRIDGE_NAMES[k],
       };

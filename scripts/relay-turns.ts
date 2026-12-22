@@ -33,7 +33,7 @@ function play(policy: (team: number) => Block) {
   known.clear();
   const e = new JunctionEngine('123456', 'teacher');
   for (let i = 0; i < students; i++) e.joinParticipant('학생' + i);
-  relayAction(e, 'teacher', undefined, 'teacher:startRelay', { size, mode: 'turns', mixed: true, balanced: true });
+  relayAction(e, 'teacher', undefined, 'teacher:startRelay', { size, mixed: true, balanced: true });
   const r = e.relay!;
   const N = r.teams.length,
     half = Math.floor(N / 2);

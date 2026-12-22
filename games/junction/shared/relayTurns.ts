@@ -49,12 +49,12 @@ export const wholeCoal = (energy: number) => Math.max(0, Math.floor(energy / COA
 /** 이 턴이 시작될 때 모든 역의 선착 기회가 다시 열린다. */
 export const reopenRound = (totalRounds: number) => Math.floor(totalRounds / 2) + 1;
 
-const RINGS: Partial<Record<MapPresetId, string>> = {
+const RINGS: Record<MapPresetId, string> = {
   '8x8': 'B2 D2 F2 F4 F6 D6 B6 B4',
   '10x10': 'B2 E2 H2 H5 H8 E8 B8 B5',
 };
 export function turnRing(map: JunctionMapState, size: MapPresetId) {
-  return (RINGS[size]?.split(' ') ?? []).map(
+  return RINGS[size].split(' ').map(
     (code) => Object.values(map.stations).find((s) => s.code === code)!.id,
   );
 }

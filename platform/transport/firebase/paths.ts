@@ -24,7 +24,6 @@ export interface RoomMeta {
   phase: string;
   round: number;
   participantsCount: number;
-  pairingMode: string;
   /** 교사 기기 시계 보정값 (서버 시각 - 교사 기기 시각, ms) */
   hostClockOffset: number;
   hostLease?: HostLease | null;

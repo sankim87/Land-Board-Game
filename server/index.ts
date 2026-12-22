@@ -4,7 +4,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import QRCode from 'qrcode';
 import { WebSocketServer } from 'ws';
-import { runBotActionsForPhase, spawnBots } from '../games/junction/engine/bots.js';
+import { setUpDemo } from '../games/junction/engine/bots.js';
 import { CSV_TEMPLATE_TEXT, SAMPLE_CSV_PACKS } from '../platform/csv/samples.js';
 import { packWire, unpackWire } from '../platform/transport/wireCodec.js';
 import { RoomManager, type ClientSession, type SerializedRoomRecord } from './roomManager.js';
@@ -143,7 +143,7 @@ app.post('/api/rooms', (req, res) => {
 });
 
 /**
- * 1-click instant demo room: creates a room, joins a human preview student + 5 bots,
+ * 1-click instant demo room: creates a room, joins a human preview student + bots,
  * so the teacher can test Teacher Console + Public Display + Student Mobile immediately!
  */
 app.post('/api/rooms/demo', (req, res) => {
@@ -157,32 +157,17 @@ app.post('/api/rooms/demo', (req, res) => {
   }
   const { roomCode, hostToken } = roomManager.createRoom();
   const room = roomManager.getRoom(roomCode)!;
-  const studentName =
-    typeof req.body?.studentName === 'string' && req.body.studentName.trim()
-      ? req.body.studentName.trim()
-      : '지우(나)';
-  const rawBotCount = Number(req.body?.botCount ?? 5);
-  const botCount = Number.isFinite(rawBotCount) ? Math.max(3, Math.min(23, Math.trunc(rawBotCount))) : 5;
-  const pairMode = req.body?.pairingMode === 'pair' ? 'pair' : 'auto';
-  room.engine.setPairingMode(pairMode);
-
-  // B-3: Generate random cryptographic PIN instead of hardcoded '1234'
-  const me = room.engine.joinParticipant(studentName);
-  spawnBots(room.engine, botCount);
-  if (req.body?.autoStart !== false) {
-    room.engine.startGame({ practice: false, totalRounds: 5 });
-    if (req.body?.startNegotiate) {
-      runBotActionsForPhase(room.engine);
-      room.engine.advancePhase();
-      runBotActionsForPhase(room.engine);
-    }
-  }
+  const demoStudent = setUpDemo(room.engine, {
+    studentName: typeof req.body?.studentName === 'string' ? req.body.studentName : undefined,
+    botCount: req.body?.botCount,
+    autoStart: req.body?.autoStart,
+  });
   schedulePersistRooms();
 
   res.status(201).json({
     roomCode,
     hostToken,
-    demoStudent: me.participant,
+    demoStudent,
   });
 });
 
@@ -197,7 +182,6 @@ app.get('/api/rooms/:code/info', (req, res) => {
     roomCode: room.engine.roomCode,
     phase: room.engine.phase,
     participantsCount: room.engine.participants.size,
-    pairingMode: room.engine.pairingMode,
   });
 });
 

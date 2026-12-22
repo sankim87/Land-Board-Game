@@ -216,7 +216,6 @@ export interface BoardSurfaceLayout {
   marginZ: number;
   westWidth: number;
   eastWidth: number;
-  plazas: Array<{ col: number; row: number }>;
 }
 
 export interface DetailedBoardTextureSet {
@@ -312,13 +311,11 @@ export function createDetailedBoardSurfaceTextures(
   }
 
   // 4. Sculpted City Block Courtyards & Stone Paver Patterns inside each grid block
-  const plazaSet = new Set(layout.plazas.map((p) => `${p.col},${p.row}`));
   const padBlock = layout.cellSize * 0.18;
 
   for (let r = 0; r < layout.rows - 1; r += 1) {
     for (let c = 0; c < layout.cols - 1; c += 1) {
       if (c === layout.riverAfterCol) continue;
-      if (plazaSet.has(`${c},${r}`)) continue;
 
       const wx0 = c * layout.cellSize - boardW / 2 + padBlock;
       const wz0 = r * layout.cellSize - boardD / 2 + padBlock;

@@ -25,7 +25,7 @@ export function TurnMarkers({
   under?: boolean;
 }) {
   const r = b.relay!,
-    turn = r.turn!,
+    turn = r.turn,
     own = me?.turn,
     watch = r.stage === 'watch';
   const train = (id: string) => b.trains.find((t) => t.id === id);
@@ -91,7 +91,7 @@ export function TurnMarkers({
     ? me?.destination
       ? [me.destination, ...(r.stage === 'meet' ? (r.teams.find((t) => t.id === mine)?.goals ?? []) : [])]
       : (r.teams.find((t) => t.id === mine)?.goals ?? [])
-    : r.outer;
+    : r.ring;
   const routes = watch ? turn.teams : [];
   const reach = own && r.stage === 'commit' ? Math.max(0, own.coal - (own.payer ? 1 : 0)) : Infinity;
   const stops = self && own?.route.length ? stationsOn(b.map, self.stationId, own.route) : [];

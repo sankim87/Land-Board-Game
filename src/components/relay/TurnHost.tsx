@@ -46,7 +46,7 @@ function obstacles(b: Board) {
 }
 export function TurnNotice({ b }: { b: Board }) {
   const r = b.relay!,
-    turn = r.turn!;
+    turn = r.turn;
   const text = () => {
     switch (r.stage) {
       case 'meet':
@@ -146,7 +146,7 @@ export function TurnScores({ b, mine }: { b: Board; mine?: string }) {
       </div>
       {sorted.map((t) => {
         const team = r.teams.find((x) => x.id === t.id)!;
-        const x = r.turn!.teams.find((v) => v.id === t.id)!;
+        const x = r.turn.teams.find((v) => v.id === t.id)!;
         const left = x.destination ? bestPath(b.map, t.stationId, [x.destination]).length : 0;
         return (
           <div
@@ -231,7 +231,7 @@ function Numbers({ trains }: { trains: Board['trains'] }) {
 /** 이번 관람에서 길막기로 석탄을 가장 많이 받은 모둠 */
 function bestBlock(b: Board) {
   const got = new Map<string, number>();
-  for (const ev of b.relay!.turn!.log)
+  for (const ev of b.relay!.turn.log)
     if (ev.kind === 'break')
       for (const id of ev.owners) got.set(id, (got.get(id) ?? 0) + BREAK_COST / ev.owners.length);
   const most = Math.max(0, ...got.values());
@@ -243,7 +243,7 @@ function bestBlock(b: Board) {
 function TurnReport({ b }: { b: Board }) {
   const block = bestBlock(b);
   const cards = [
-    ...roundHighlights(b, '턴').filter((h) => h.key !== 'work'),
+    ...roundHighlights(b),
     ...(block ? [{ key: 'block', label: '길막기 성공', ...block }] : []),
   ];
   return (
@@ -266,7 +266,7 @@ function TurnReport({ b }: { b: Board }) {
 /** 관람 중 지도 위 중계: 동선 공개 → 출발 → 그 박자의 사건 → 이번 턴의 장면 */
 export function TurnFeed({ b }: { b: Board }) {
   const r = b.relay!,
-    turn = r.turn!;
+    turn = r.turn;
   // 사건은 한 박자(1초)만 전송된다. 읽을 수 있도록 다음 사건이 올 때까지 붙들고 CSS가 2.6초 뒤 지운다.
   const held = useRef<{ key: string; events: TurnEvent[] }>({ key: '', events: [] });
   if (turn.events.length) held.current = { key: b.round + ':' + turn.log.length, events: turn.events };

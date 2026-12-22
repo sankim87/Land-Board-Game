@@ -2,7 +2,7 @@
 // 통합 방 API 클라이언트 (FIREBASE / SERVER / LOCAL 자동 분기)
 // App.tsx 등 UI는 전송 계층 세부 구현을 모른 채 방 개설·입장·재접속·조회를 호출한다.
 // ============================================================================
-import type { PairingMode } from '../../games/junction/shared/types.js';
+import type { DemoOptions } from '../../games/junction/engine/bots.js';
 import { detectTransportMode, getApiBase, type TransportMode } from './backendMode.js';
 import type { RoomPeekResult } from './firebase/roomOps.js';
 
@@ -49,13 +49,7 @@ export async function createRoom(): Promise<CreatedRoomResult> {
   return { ...data, mode };
 }
 
-export async function createDemoRoom(options: {
-  studentName?: string;
-  botCount?: number;
-  pairingMode?: PairingMode;
-  autoStart?: boolean;
-  startNegotiate?: boolean;
-}): Promise<CreatedDemoRoomResult> {
+export async function createDemoRoom(options: DemoOptions): Promise<CreatedDemoRoomResult> {
   const mode = await detectTransportMode();
   if (mode === 'FIREBASE') {
     const fb = await import('./firebase/index.js');
@@ -70,13 +64,7 @@ export async function createDemoRoom(options: {
   const res = await fetch(`${getApiBase()}/api/rooms/demo`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      studentName: options.studentName ?? '지우(나)',
-      botCount: options.botCount ?? 5,
-      pairingMode: options.pairingMode ?? 'auto',
-      autoStart: options.autoStart ?? true,
-      startNegotiate: options.startNegotiate ?? false,
-    }),
+    body: JSON.stringify(options),
   });
   if (!res.ok) {
     const text = await res.text();
@@ -173,7 +161,6 @@ export async function peekRoom(code: string): Promise<RoomPeekResult | 'NOT_FOUN
         roomCode?: string;
         phase?: string;
         participantsCount?: number;
-        pairingMode?: string;
       };
       if (!data.ok) return 'NOT_FOUND';
       return {
@@ -181,7 +168,6 @@ export async function peekRoom(code: string): Promise<RoomPeekResult | 'NOT_FOUN
         phase: data.phase ?? 'LOBBY',
         round: 0,
         participantsCount: data.participantsCount ?? 0,
-        pairingMode: data.pairingMode ?? 'auto',
       };
     } catch {
       return null;
