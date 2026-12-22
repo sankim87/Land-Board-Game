@@ -201,16 +201,20 @@ async function main() {
   assert.equal(typeof crew.val(), 'string');
   console.log('✅ [3] 보안 규칙 14건: 비밀 격리·위조·미인가 행동·방 삭제 모두 차단');
 
-  // [4] 게임 시작 (30명 8모둠) → 공개 보드 비밀 정보 격리 검증
+  // [4] 게임 시작 (30명 5모둠) → 공개 보드 비밀 정보 격리 검증
   host.sendTeacherCommand('teacher:startRelay', { size: '10x10', mixed: true, balanced: true });
   const stageIs = (stage: string) => () =>
     displayView?.relay?.stage === stage && feeds.every((f) => f.view?.publicBoard.relay?.stage === stage);
   await waitFor('전원 회의 단계 수신', stageIs('meet'));
-  assert.equal(displayView!.trains.length, 8);
+  assert.equal(displayView!.trains.length, 5);
   const readPub = async () =>
     JSON.stringify(unpackWire((await get(ref(display.db, `${base}/pub`))).val() as string));
-  assert.ok(!(await readPub()).includes(joins[0].pin!), '공개 보드에 학생 PIN이 포함됨');
-  console.log('✅ [4] 30명 8모둠 경기 시작 · 전광판(pub) PIN 격리 확인');
+  // 방 코드·시각·색상 값의 일부가 우연히 PIN과 같을 수 있어, 따로 떨어진 값만 찾는다.
+  const opening = await readPub();
+  assert.ok(!/"pin"/i.test(opening), '공개 보드에 pin 항목이 있음');
+  for (const { pin } of joins)
+    assert.ok(!new RegExp(`(?<![\\w.#])${pin}(?![\\w.])`).test(opening), '공개 보드에 학생 PIN이 포함됨');
+  console.log('✅ [4] 30명 5모둠 경기 시작 · 전광판(pub) PIN 격리 확인');
 
   // [5] 학생 행동: 지도 담당이 목적지와 들를 역을 고른다 → 같은 모둠만 동선을 본다
   const act = (i: number, action: string, more: Record<string, unknown>) =>
