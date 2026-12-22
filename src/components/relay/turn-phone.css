@@ -293,3 +293,107 @@
 .tn-coal:empty {
   display: none;
 }
+
+/* 관람: 예측 고르기, 기적 버튼, 걸렸다 알림 */
+.tp-guess h2 {
+  font-size: 19px;
+}
+.tp-guess > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(88px, 1fr));
+  gap: 8px;
+}
+.rl .tp-guess button {
+  min-height: 56px;
+  border: 3px solid transparent;
+  border-radius: 12px;
+  font-size: 20px;
+  font-weight: 850;
+}
+.rl .tp-guess button[aria-pressed='true'] {
+  border-color: #fff;
+  outline: 4px solid #133344;
+}
+.tp-guess button small {
+  margin-left: 4px;
+  font-size: 14px;
+}
+.tp-guess p {
+  margin: 8px 0 0;
+}
+.rl .tp-whistle {
+  display: grid;
+  gap: 4px;
+  place-content: center;
+  width: 100%;
+  min-height: 132px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--team);
+  color: var(--team-ink);
+  box-shadow: 0 6px 0 var(--team-dark);
+  font-size: 30px;
+  font-weight: 900;
+}
+.rl .tp-whistle:active {
+  transform: translateY(4px);
+  box-shadow: 0 2px 0 var(--team-dark);
+}
+.rl .tp-whistle:disabled {
+  opacity: 1;
+  background: var(--team-dark);
+  color: #fff;
+  box-shadow: none;
+}
+.tp-whistle small {
+  font-size: 16px;
+  font-weight: 700;
+}
+.tp-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: var(--team);
+  opacity: 0;
+  pointer-events: none;
+  animation: tp-flash 0.9s ease-out;
+}
+@keyframes tp-flash {
+  0% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.tp-caught {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  padding: 14px;
+  background: #ffd257;
+  color: #13212b;
+  font-size: 18px;
+  font-weight: 700;
+  text-align: center;
+  animation: tp-pop 0.35s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.tp-caught b {
+  font-size: 22px;
+}
+@keyframes tp-pop {
+  0% {
+    transform: scale(0.8);
+  }
+}
+.tp-verdict {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 750;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tp-flash,
+  .tp-caught {
+    animation: none;
+  }
+}

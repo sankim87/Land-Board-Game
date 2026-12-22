@@ -23,6 +23,11 @@ export const actPace = (teams: number) =>
   teams <= 5
     ? { intro: 2, move: 0.6, crash: 1.6, outro: 3 }
     : { intro: 1, move: 0.35, crash: 1, outro: 2 };
+/**
+ * 첫 턴은 석탄이 모자라 도착하는 열차가 거의 없다. 같은 장면이 되풀이되지 않게 모든 열차가 함께 달린다.
+ * 부딪힌 곳만 하나씩 crash초 동안 비춘다. 부딪힌 곳이 많으면 run초 안에 끝나도록 crash를 줄인다.
+ */
+export const RACE_PACE = { intro: 2, move: 0.9, crash: 2.6, minCrash: 1.4, outro: 5, run: 21 } as const;
 
 /** 석탄 1칸 = 100 E */
 export const COAL = 100;
@@ -198,6 +203,12 @@ export interface TurnPublic {
   order: string[];
   /** 지금 보여 주는 모둠의 장면. 동선 공개와 마무리 때는 null */
   act: TurnAct | null;
+  /** 첫 턴의 함께 달리는 장면. 출발한 뒤부터 관람이 끝날 때까지 있고, 모든 모둠의 start와 len이 같다. */
+  race: TurnAct[] | null;
+  /** 이번 관람에서 기적을 울린 학생. 울린 순서대로 있다. */
+  whistles: { team: string; name: string }[];
+  /** 모든 장면이 끝난 뒤의 예측 결과. best가 비면 움직인 열차가 없다. */
+  verdict: { best: string[]; far: number; picks: number; hits: number } | null;
   reopen: number;
   /** 배송역마다 적힌 화물 점수 */
   cargo?: Record<string, number>;
@@ -270,4 +281,9 @@ export interface TurnPrivate {
   /** 경기가 끝난 뒤 내 장점. 첫 번째가 결과표에 실린다. */
   strengths: Strength[];
   assist: number;
+  /** 이번 턴에 가장 멀리 갈 열차로 고른 모둠 */
+  guess: string | null;
+  guessOpen: boolean;
+  /** 우리 장면이면 기적을 한 번 울릴 수 있다 */
+  whistle: 'ready' | 'blown' | null;
 }
