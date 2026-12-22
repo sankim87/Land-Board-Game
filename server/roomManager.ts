@@ -317,7 +317,8 @@ export class RoomManager {
     };
 
     try {
-      if (engine.relay || action === 'teacher:startRelay') {
+      const management = ['teacher:kickParticipant', 'teacher:unkickParticipant', 'teacher:resetPin', 'teacher:setTutorialSync'].includes(action);
+      if ((engine.relay && !management) || action === 'teacher:startRelay') {
         result = relayAction(engine, session.role, session.playerId, action, msg);
       } else if (action.startsWith('teacher:')) {
         if (session.role !== 'teacher') {

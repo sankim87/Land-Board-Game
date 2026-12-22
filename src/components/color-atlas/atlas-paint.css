@@ -1,0 +1,19 @@
+/* 단계 전환 붓칠 커튼 (PaintCurtain, 2.5초). 색과 붓 자국은 캔버스가 그리고, 제목만 여기서 움직인다. */
+.atlas-curtain { position: absolute; inset: 0; z-index: 8; overflow: hidden; pointer-events: none; display: grid; place-items: center; }
+.atlas-curtain > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.atlas-curtain-title {
+  position: relative; display: grid; justify-items: center; gap: .1em; padding: 0 24px; text-align: center; color: #fff;
+  font-size: clamp(40px, 8cqw, 116px); word-break: keep-all; text-shadow: 0 .04em 0 rgba(15, 23, 42, .28), 0 .12em .4em rgba(15, 23, 42, .4);
+  animation: atlas-curtain-title 2.5s both;
+}
+.atlas-curtain-title span { font-size: .24em; font-weight: 800; letter-spacing: .28em; margin-right: -.28em; }
+.atlas-curtain-title b { display: inline-flex; align-items: center; gap: .18em; font-weight: 900; line-height: 1.1; letter-spacing: -.03em; }
+.atlas-curtain-title b svg { width: .8em; height: .8em; color: #fff; }
+.atlas-curtain-title em { font-style: normal; font-size: .27em; font-weight: 800; }
+@keyframes atlas-curtain-title {
+  0%, 14% { opacity: 0; transform: translateY(.22em) scale(.86) rotate(-2.5deg); animation-timing-function: cubic-bezier(.2, 1.5, .4, 1); }
+  28% { opacity: 1; transform: none; animation-timing-function: linear; }
+  66% { opacity: 1; transform: scale(1.025); animation-timing-function: ease-in; }
+  78%, 100% { opacity: 0; transform: translateX(.6em) scale(1.02); }
+}
+@media (prefers-reduced-motion: reduce) { .atlas-curtain { display: none; } }
