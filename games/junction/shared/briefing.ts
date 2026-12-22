@@ -3,4 +3,4 @@
  * 엔진(setTutorialSync 범위 제한)과 화면(turnRuleScenes.tsx)이 같은 값을 쓴다.
  * 장면 문장을 늘리거나 줄이면 이 표도 같이 고친다. (turnRuleScenes.test.ts가 확인)
  */
-export const TURN_SCENE_BEATS: readonly number[] = [2, 2, 2, 2, 1];
+export const TURN_SCENE_BEATS: readonly number[] = [4, 2, 2, 3, 2, 2, 2, 2, 1];

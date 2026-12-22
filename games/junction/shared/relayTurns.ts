@@ -9,7 +9,7 @@ export const isTurnStage = (stage: string): stage is TurnStage =>
   (TURN_STAGES as readonly string[]).includes(stage);
 
 export const TURN_ROUNDS = 5;
-export const TURN_SECONDS = { meet: 30, mine: 40, commit: 20 } as const;
+export const TURN_SECONDS = { meet: 30, mine: 40, commit: 40 } as const;
 /** 관람 시작 때 모든 동선과 바리케이드를 먼저 보여 주는 시간 */
 export const REVEAL_SECONDS = 4;
 /** 마지막 열차가 멈춘 뒤 결과를 보는 시간 */
@@ -26,6 +26,22 @@ export const mineYield = (rows: number) => (rows >= 10 ? { rate: 8, bonus: 100 }
 export const BARRIER_COST = 1;
 /** 바리케이드를 뚫는 값. 그대로 놓은 모둠이 받는다. */
 export const BREAK_COST = 2;
+/** 배송역 여덟 곳에 섞어 놓는 화물 점수. 수치는 scripts/relay-turns.ts로 비교했다. */
+export const CARGO = [3, 4, 5, 6, 6, 7, 8, 9] as const;
+/** 회의 때 ⚠로 예고하는 선로 수와 관람 때 실제로 사고가 나는 수 */
+export const FORECASTS = 4;
+export const ACCIDENTS = 2;
+export type HazardKind = 'works' | 'rocks' | 'breakdown';
+export const HAZARDS: Record<HazardKind, string> = { works: '공사', rocks: '낙석', breakdown: '차량 고장' };
+export interface Forecast {
+  edge: string;
+  kind: HazardKind;
+}
+/** 먼저 온 모둠은 화물 점수를 모두 받고 나중에 온 모둠은 절반(올림)을 받는다. 예전 저장 경기는 5점과 3점이다. */
+export const cargoPoints = (cargo: Record<string, number> | undefined, station: string, first: boolean) => {
+  const full = cargo?.[station] ?? 5;
+  return first ? full : Math.ceil(full / 2);
+};
 export const MAX_VIAS = 3;
 const MAX_ROUTE = 30;
 
@@ -43,7 +59,7 @@ export function turnRing(map: JunctionMapState, size: MapPresetId) {
   );
 }
 /**
- * 다음 배송 후보 두 곳. 고리에서 양쪽으로 세 번째 역이라 거리가 같고 가는 길이 반드시 꺾인다.
+ * 다음 배송 후보 두 곳. 고리에서 양쪽으로 세 번째 역이라 가는 길이 반드시 꺾인다. 거리는 물길에 따라 다르다.
  * 출발역처럼 고리 밖이면 가장 가까운 모서리 역을 기준으로 삼는다.
  */
 export function turnGoals(map: JunctionMapState, ring: string[], at: string) {
@@ -126,11 +142,14 @@ export const railBetween = (map: JunctionMapState, a: string, b: string) =>
 /** 관람 중 한 박자에 일어난 일 */
 export type TurnEvent =
   | { team: string; kind: 'deliver'; station: string; points: number; first: boolean; star: boolean }
-  | { team: string; kind: 'break' | 'stop'; edge: string; owners: string[] };
+  /** hazard가 있으면 사고 때문이다. 그때 owners가 비면 석탄을 받는 모둠이 없다. */
+  | { team: string; kind: 'break' | 'stop'; edge: string; owners: string[]; hazard?: HazardKind };
 
 export interface TurnBarrierPublic {
   edge: string;
+  /** 막은 모둠. 사고만 난 선로는 비어 있다. */
   teams: string[];
+  hazard?: HazardKind;
   /** 이번 관람에서 여기에 막힌 모둠 */
   hits: string[];
   /** 뚫린 박자. 그 뒤에 오는 열차는 그냥 지나간다. */
@@ -141,6 +160,10 @@ export interface TurnPublic {
   /** 관람에서 동선을 먼저 보여 주는 중 */
   reveal: boolean;
   reopen: number;
+  /** 배송역마다 적힌 화물 점수 */
+  cargo?: Record<string, number>;
+  /** 이번 턴 사고 예보. 이 가운데 일부에서만 진짜 사고가 난다. */
+  forecasts?: Forecast[];
   barriers: TurnBarrierPublic[];
   /** 지난 턴 바리케이드. 회의·확정에서 되짚어 본다. */
   lastBarriers: TurnBarrierPublic[];
@@ -177,13 +200,24 @@ export interface TurnPrivate {
   map: boolean;
   scout: boolean;
   signal: boolean;
-  duties: { name: string; me: boolean; map: boolean; scout: boolean; signal: boolean; ready: boolean }[];
+  forecast?: boolean;
+  duties: {
+    name: string;
+    me: boolean;
+    map: boolean;
+    scout: boolean;
+    signal: boolean;
+    forecast?: boolean;
+    ready: boolean;
+  }[];
   route: string[];
   vias: string[];
   /** 정찰 담당에게만 보인다 */
   rivals: TurnRival[];
   /** 신호 담당에게만 보인다 */
   stars: string[];
+  /** 예보 담당에게만 보인다. 사고가 나지 않는 ⚠ 한 곳 */
+  safe?: string;
   barrier: string | null;
   payer: string | null;
   paidByMe: boolean;

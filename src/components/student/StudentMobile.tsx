@@ -144,7 +144,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({ roomCode, playerId
             </div>
 
             <button className="btn btn-lg btn-agree" style={{ width: '100%' }} onClick={() => setLesson('rules')}>
-              <BookIcon size={17} /> 38초 모션 규칙 보기
+              <BookIcon size={17} /> 1분 30초 규칙 보기
             </button>
             <button className="btn btn-lg btn-outline" onClick={() => setLesson('practice')}>
               바로 석탄 쓰기 연습

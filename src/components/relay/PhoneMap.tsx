@@ -37,10 +37,15 @@ const Ground = memo(function Ground({ map }: { map: MapState }) {
     return `M${a.x} ${a.y}L${b.x} ${b.y}`;
   };
   const all = edges.map(line).join('');
+  const bridges = edges.filter((e) => e.isBridge).map(line).join('');
   return (
     <g>
       <rect x={-2000} y={-2000} width={6000} height={6000} fill="#f1ebdb" />
       <rect x={river - 33} y={-2000} width={66} height={4000 + h} fill="#8cc6e4" />
+      {map.lakes?.map(({ row, col }) => (
+        <ellipse key={`${row},${col}`} cx={PAD + col * CELL} cy={PAD + row * CELL} rx={62} ry={56} fill="#8cc6e4" stroke="#6fb0d3" strokeWidth={4} />
+      ))}
+      <path d={bridges} stroke="#b98a4e" strokeWidth={26} />
       <path d={all} stroke="#5d7280" strokeWidth={9} />
       <path d={all} stroke="#fbf8ef" strokeWidth={4} strokeDasharray="5 6" />
       {Object.keys(map.stations).map((id) => {
