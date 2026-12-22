@@ -30,7 +30,7 @@ export const AudioControls: React.FC<{ buttonClassName?: string; buttonStyle?: R
     const button = buttonRef.current;
     const panel = panelRef.current;
     if (!button || !panel) return;
-    const next = placeAudioPanel(button.getBoundingClientRect(), panel.offsetWidth, {
+    const next = placeAudioPanel(button.getBoundingClientRect(), { width: panel.offsetWidth, height: panel.scrollHeight }, {
       width: document.documentElement.clientWidth,
       height: window.innerHeight,
     });
