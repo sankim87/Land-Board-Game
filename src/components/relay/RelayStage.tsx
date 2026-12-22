@@ -3,7 +3,7 @@
 // - 시상대는 3위 → 2위 → 1위 순서로 단이 올라오고 그 위에 모둠 열차가 내려앉는다.
 // - 효과음은 같은 브라우저에서 음악을 맡은 창(보통 전광판) 한 곳에서만 낸다.
 // ============================================================================
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { soundEngine, type SfxCue } from '@platform/audio/soundEngine.js';
 import type { PublicBoardView } from '@junction/shared/types.js';
 import { cueOf } from '../board/actScene.js';
@@ -161,8 +161,23 @@ export function useRelayAudio(b: Board | null, display: boolean): void {
   useOnChange(sec, (next) => {
     if (next > 0 && next <= 5) play(next <= 3 ? 'tick-urgent' : 'tick');
   });
+  const pending = useRef(new Set<number>());
+  const schedule = (cue: SfxCue, wait: number) => {
+    if (!ownerRef.current) return;
+    const timer = window.setTimeout(() => {
+      pending.current.delete(timer);
+      play(cue);
+    }, wait * 1000);
+    pending.current.add(timer);
+  };
+  useEffect(() => {
+    const timers = pending.current;
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+      timers.clear();
+    };
+  }, [stageKey, b?.paused, owner]);
   // 관람 장면: 서버 시계가 1초 갈 때마다 다음 1초 안에 터질 소리를 화면과 같은 때에 예약한다.
-  // 1초씩만 예약하므로 일시 정지하거나 건너뛰어도 소리가 남지 않는다.
   const beat = r?.stage === 'watch' && !b!.paused ? (r.turn.clock) : null;
   useOnChange(beat, (next) => {
     const act = r?.turn.act;
@@ -173,11 +188,11 @@ export function useRelayAudio(b: Board | null, display: boolean): void {
       const wait = cueOf(step) - t;
       if (step.kind === 'move' || wait < 0 || wait >= 1) continue;
       if (step.kind === 'deliver') {
-        play('fanfare', wait);
-        if (step.first) play('confetti', wait + 0.2);
+        schedule('fanfare', wait);
+        if (step.first) schedule('confetti', wait + 0.2);
       } else {
-        play('blocked', wait);
-        if (step.kind === 'break' && step.owners.length) play('coin', wait + 1);
+        schedule('blocked', wait);
+        if (step.kind === 'break' && step.owners.length) schedule('coin', wait + 1);
       }
     }
   });
@@ -185,8 +200,8 @@ export function useRelayAudio(b: Board | null, display: boolean): void {
   const reveal = r?.stage === 'watch' ? r.turn.reveal : null;
   useOnChange(reveal, (next, prev) => {
     if (next) {
-      play('whoosh', 0.4);
-      if (r?.turn.barriers.length) play('crate', 2.7);
+      schedule('whoosh', 0.4);
+      if (r?.turn.barriers.length) schedule('crate', 2.7);
     } else if (prev && next === false && ownerRef.current) soundEngine.playWhistle();
   });
 }

@@ -422,8 +422,8 @@ export function useWatchShow(stage: Stage) {
     const upAxis = new THREE.Vector3(0, 1, 0);
 
     // 화면 시계: 1초마다 오는 서버 시계 사이를 이어 준다.
-    const clock = { server: first.clock, got: performance.now(), shown: first.clock };
-    const played = new Set<ActStep>();
+    const clock = { server: first.clock, paused: board.paused, got: performance.now(), shown: first.clock };
+    const played = new Set<number>();
     let current = '';
     const last = new Map<string, THREE.Vector3>();
     let puff = 0;
@@ -441,7 +441,8 @@ export function useWatchShow(stage: Stage) {
       // 공개 장면이 늦게 그려져도 출발하면 바로 따라잡는다.
       if (!live.reveal) time = Math.max(time, 8);
 
-      if (live.clock !== clock.server) {
+      if (live.clock !== clock.server || paused !== clock.paused) {
+        clock.paused = paused;
         clock.server = live.clock;
         clock.got = now;
       }
@@ -456,11 +457,11 @@ export function useWatchShow(stage: Stage) {
         held = false;
         played.clear();
         // 장면 도중에 들어온 화면은 지난 효과를 다시 터뜨리지 않는다.
-        for (const x of act?.steps ?? []) if (cueOf(x) < t - 1.5) played.add(x);
+        for (const [i, x] of (act?.steps ?? []).entries()) if (cueOf(x) < t - 1.5) played.add(i);
       }
-      for (const x of act?.steps ?? [])
-        if (!played.has(x) && cueOf(x) <= t) {
-          played.add(x);
+      for (const [i, x] of (act?.steps ?? []).entries())
+        if (!played.has(i) && cueOf(x) <= t) {
+          played.add(i);
           if (!calm) play(act!, x);
         }
 
@@ -538,8 +539,8 @@ export function useWatchShow(stage: Stage) {
       walls.forEach((w, i) => {
         const since = time - WALLS_AT - i * 0.14;
         // 서버는 돌파를 조금 늦게 알린다. 화면에서는 부딪히는 순간에 맞춰 부순다.
-        const rams = act?.steps.filter((x) => (x.kind === 'break' || x.kind === 'stop') && x.edge === w.edge) ?? [];
-        const ahead = rams.some((x) => !played.has(x));
+        const rams = act?.steps.flatMap((x, i) => (x.kind === 'break' || x.kind === 'stop') && x.edge === w.edge ? [{ i, kind: x.kind }] : []) ?? [];
+        const ahead = rams.some((x) => !played.has(x.i));
         const broken = rams.length
           ? !ahead && rams[0].kind === 'break'
           : live.barriers.find((b) => b.edge === w.edge)?.brokenAt !== undefined;

@@ -336,7 +336,9 @@ export function rehearse(e: JunctionEngine, without?: string) {
       const edge = x.route[x.done - 1];
       const wall = dry.turn.barriers.find((b) => b.edge === edge);
       // 같은 순간에 함께 부딪친 모둠은 자기 석탄으로 뚫은 것이므로 빼놓는다.
-      const cleared = wall && (wall.hazard || !wall.teams.includes(t.id)) && !wall.hits.includes(t.id) ? wall.hits : [];
+      const cleared = wall && (wall.hazard || !wall.teams.includes(t.id)) && !wall.hits.includes(t.id)
+        ? wall.hits.filter((id) => did[id].some((event) => event.kind === 'break' && event.edge === edge))
+        : [];
       did[t.id].push({ kind: 'move', edge, beat: clock, ...(cleared.length ? { cleared: [...cleared] } : {}) });
     }
     for (const { team, ...ev } of dry.turn.events)

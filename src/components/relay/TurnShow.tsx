@@ -1,5 +1,5 @@
 // 관람 자막: 지금 장면 모둠의 상황판, 사건 자막, 이번 턴 결과표.
-import { useEffect, useReducer, useRef } from 'react';
+import { useLayoutEffect, useReducer, useRef } from 'react';
 import { BREAK_COST, HAZARDS, type HazardKind, type TurnAct } from '@junction/shared/relayTurns.js';
 import { actStatus } from '../board/actScene.js';
 import { competitionRank } from './RelayStage.js';
@@ -10,11 +10,16 @@ import { code, Tag, type Board } from './RelayParts.js';
 function useActTime(b: Board, act: TurnAct) {
   const { clock } = b.relay!.turn;
   const [, redraw] = useReducer((n: number) => n + 1, 0);
-  const got = useRef({ clock: -1, at: 0 });
-  if (got.current.clock !== clock) got.current = { clock, at: performance.now() };
+  const got = useRef({ clock: -1, at: 0, paused: false });
+  const paused = b.paused;
   const read = () =>
-    Math.max(0, clock - act.start + (b.paused ? 0 : Math.min(1, (performance.now() - got.current.at) / 1000)));
-  useEffect(() => {
+    Math.max(0, clock - act.start + (paused || got.current.paused || got.current.clock !== clock
+      ? 0 : Math.min(1, (performance.now() - got.current.at) / 1000)));
+  useLayoutEffect(() => {
+    got.current = { clock, paused, at: performance.now() };
+  }, [clock, paused, act.team, act.start]);
+  useLayoutEffect(() => {
+    if (paused) return;
     const key = () => JSON.stringify(actStatus(act, read()));
     let last = key();
     const timer = setInterval(() => {
@@ -23,7 +28,7 @@ function useActTime(b: Board, act: TurnAct) {
       last = next;
     }, 80);
     return () => clearInterval(timer);
-  });
+  }, [act, clock, paused]);
   return read();
 }
 const Tags = ({ b, ids }: { b: Board; ids: string[] }) => (
@@ -57,6 +62,8 @@ export function ActPanel({ b, act }: { b: Board; act: TurnAct }) {
   const left = act.distance - s.done;
   const lost = Math.max(0, ...act.steps.map((x) => (x.kind === 'break' || x.kind === 'stop' ? x.lost : 0)));
   const arrival = act.steps.find((x) => x.kind === 'deliver');
+  const credited = turn.log.some((ev) => ev.team === act.team && ev.kind === 'deliver');
+  const score = train.score + (!credited && arrival?.kind === 'deliver' ? arrival.points : 0);
   const caption = () => {
     if (s.phase === 'end') {
       if (arrival?.kind === 'deliver')
@@ -173,8 +180,8 @@ export function ActPanel({ b, act }: { b: Board; act: TurnAct }) {
         </div>
         {s.phase === 'end' && (
           <p className="tn-rank">
-            지금 {b.trains.some((t) => t !== train && t.score === train.score) && '공동 '}
-            <b>{competitionRank(b.trains.map((t) => t.score), train.score)}위</b> · 총 {train.score}점
+            지금 {b.trains.some((t) => t !== train && t.score === score) && '공동 '}
+            <b>{competitionRank(b.trains.map((t) => t === train ? score : t.score), score)}위</b> · 총 {score}점
           </p>
         )}
       </section>

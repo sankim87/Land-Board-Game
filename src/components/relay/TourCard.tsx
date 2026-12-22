@@ -1,13 +1,13 @@
 // 결과가 나오기 전, 순회 카메라가 비추는 열차를 소개하는 카드. 공개된 정보만 보여 준다.
 import { bestPath } from '@junction/shared/relayMap.js';
 import { cargoPoints } from '@junction/shared/relayTurns.js';
-import { switchTour, useTour } from '../board/useTrainTour.js';
 import { competitionRank } from './RelayStage.js';
 import './turn-show.css';
 import { code, Tag, type Board } from './RelayParts.js';
 
-export function TourCard({ b }: { b: Board }) {
-  const { on, team } = useTour();
+export function TourCard({ b, on, team, switchTour }: {
+  b: Board; on: boolean; team: string | null; switchTour: (on: boolean) => void;
+}) {
   const t = b.trains.find((x) => x.id === team);
   const x = b.relay!.turn.teams.find((v) => v.id === team);
   const crew = b.relay!.teams.find((v) => v.id === team);

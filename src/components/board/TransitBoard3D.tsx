@@ -1,6 +1,6 @@
 import { useHops } from '../relay/useHops';
 import { useWatchShow } from './useWatchShow.js';
-import { isTourStage, restTour, useTrainTour } from './useTrainTour.js';
+import { isTourStage, useTrainTour } from './useTrainTour.js';
 import { TourCard } from '../relay/TourCard.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BoardToolDrawer } from '../shell/BoardToolDrawer.js';
@@ -1381,8 +1381,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
     stationWorld,
     homePose: computePresetCamera,
   });
-
-  useTrainTour({
+  const { restTour, ...tour } = useTrainTour({
     board,
     camera: cameraRef,
     controls: controlsRef,
@@ -1471,7 +1470,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
         })}
       </div>
 
-      {isTourStage(board) && <TourCard b={board} />}
+      {isTourStage(board) && <TourCard b={board} {...tour} />}
 
       {/* 보기 도구: 평소엔 버튼 1개, 누르면 서랍처럼 펼쳐진다 */}
       <BoardToolDrawer label="보드 보기 도구">

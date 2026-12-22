@@ -1,6 +1,6 @@
 // 결과가 나오기 전(회의·채굴·확정)에 카메라가 열차를 한 대씩 천천히 돌아본다.
 // 지금 비추는 모둠은 작은 저장소에 두고, 지도 위 안내 카드(TourCard)가 읽는다.
-import { useEffect, useRef, useSyncExternalStore, type MutableRefObject } from 'react';
+import { useEffect, useRef, useState, useCallback, type MutableRefObject } from 'react';
 import * as THREE from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { PublicBoardView } from '@junction/shared/types.js';
@@ -13,43 +13,12 @@ export const TOUR_TRAIN = 6;
 const REST = 20;
 const KEY = 'junction.tour';
 
-interface Tour {
-  on: boolean;
-  /** 지금 비추는 모둠. 전체 지도면 null */
-  team: string | null;
-}
-let state: Tour = {
-  on: typeof localStorage === 'undefined' || localStorage.getItem(KEY) !== 'off',
-  team: null,
-};
-let restUntil = 0;
-const listeners = new Set<() => void>();
-const set = (next: Partial<Tour>) => {
-  if (Object.entries(next).every(([k, v]) => state[k as keyof Tour] === v)) return;
-  state = { ...state, ...next };
-  listeners.forEach((f) => f());
-};
-export const useTour = () =>
-  useSyncExternalStore(
-    (f) => {
-      listeners.add(f);
-      return () => void listeners.delete(f);
-    },
-    () => state,
-  );
-export function switchTour(on: boolean) {
+function readTour() {
   try {
-    localStorage.setItem(KEY, on ? 'on' : 'off');
+    return localStorage.getItem(KEY) !== 'off';
   } catch {
-    // 저장이 막힌 브라우저에서는 이번 화면에서만 기억한다.
+    return true;
   }
-  restUntil = 0;
-  set({ on, team: null });
-}
-/** 선생님이 시점을 직접 고르면 순회를 잠시 쉰다. */
-export function restTour() {
-  restUntil = performance.now() + REST * 1000;
-  set({ team: null });
 }
 
 export const isTourStage = (b: PublicBoardView) =>
@@ -76,11 +45,30 @@ export function useTrainTour(stage: {
 }) {
   const latest = useRef(stage);
   latest.current = stage;
-  const { on } = useTour();
+  const [on, setOn] = useState(readTour);
+  const [team, setTeam] = useState<string | null>(null);
+  const restUntil = useRef(0);
+  const restTour = useCallback(() => {
+    restUntil.current = performance.now() + REST * 1000;
+    setTeam(null);
+  }, []);
+  const switchTour = (enabled: boolean) => {
+    try {
+      localStorage.setItem(KEY, enabled ? 'on' : 'off');
+    } catch {
+      // 저장이 막힌 브라우저에서는 이번 화면에서만 기억한다.
+    }
+    restUntil.current = 0;
+    setTeam(null);
+    setOn(enabled);
+  };
   const { board } = stage;
   const run = on && isTourStage(board) && !board.paused && board.trains.length > 0;
   /** 몇 번째 장면까지 봤는지. 단계가 바뀌어도 이어서 돈다. */
   const seat = useRef(0);
+  useEffect(() => {
+    seat.current = restUntil.current = 0;
+  }, [board.roomCode]);
 
   useEffect(() => {
     if (!run || reducedMotion()) return;
@@ -100,7 +88,7 @@ export function useTrainTour(stage: {
       before = now;
       const { board: b, camera, cameraGoal, fleet, homePose, render } = latest.current;
       if (!camera.current || !controls.current) return;
-      if (now < restUntil) {
+      if (now < restUntil.current) {
         spent = 0;
         wide = true;
         return;
@@ -115,7 +103,7 @@ export function useTrainTour(stage: {
         if (!wide || stops[seat.current % stops.length] === null) seat.current++;
         wide = false;
       }
-      set({ team: id });
+      setTeam(id);
       const model = id ? fleet.current.get(id) : undefined;
       const home = homePose('diorama');
       let { pos, target } = home;
@@ -135,9 +123,8 @@ export function useTrainTour(stage: {
     return () => {
       cancelAnimationFrame(frame);
       controls.current?.removeEventListener('start', grab);
-      set({ team: null });
-      latest.current.cameraGoal.current = latest.current.homePose('diorama');
-      latest.current.render.current();
+      setTeam(null);
     };
-  }, [run, board.relay?.stage, board.roomCode]);
+  }, [run, board.relay?.stage, board.roomCode, restTour]);
+  return { on, team, switchTour, restTour };
 }

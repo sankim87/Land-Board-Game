@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { openMeeting } from '../engine/turns';
+import { openMeeting, rehearse } from '../engine/turns';
 import { JunctionEngine } from '../engine/junctionEngine';
 import { relayAction, syncRelay } from '../engine/relay';
-import { rehearse } from '../engine/turns';
 import { bestPath, relayMap } from '../shared/relayMap';
 import { getAdjacentEdges, getOtherStation } from '../shared/maps';
 import { BRIDGES, LAKES, turnTerrain } from '../shared/turnMap';
@@ -267,6 +266,23 @@ describe('턴제 배송', () => {
     // 못 간 모둠은 서 있는 역에서 동선을 다시 받는다.
     expect(x[a.id].route).toHaveLength(bestPath(e.map, stop, [a.destination!]).length);
     expect(e.projectPublicBoard().relay!.turn!.lastBarriers[0].hits).toEqual([a.id]);
+  });
+  it('멈춘 열차는 길을 뚫어 준 열차에 포함하지 않는다', () => {
+    const { e, r, x } = readyToWatch();
+    const [stopped, breaker, late] = r.teams;
+    const line = x[late.id].route;
+    for (const t of [stopped, breaker]) {
+      t.at = getOtherStation(e.map.edges[line[0]], late.at);
+      t.destination = late.destination;
+      x[t.id].route = line.slice(1);
+    }
+    stopped.energy = 100;
+    breaker.energy = late.energy = 900;
+    r.turn.forecasts = [{ edge: line[1], kind: 'works' }];
+    r.turn.accidents = [line[1]];
+    advance(e);
+    const step = r.turn.acts!.find((a) => a.team === late.id)!.steps[1];
+    expect(step).toMatchObject({ kind: 'move', cleared: [breaker.id] });
   });
   it('내 바리케이드는 나를 막지 않고, 뚫린 뒤에 온 열차는 그냥 지나간다', () => {
     const { e, r, x } = readyToWatch();
