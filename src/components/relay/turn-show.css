@@ -1,0 +1,284 @@
+/* 관람 장면 자막과 순회 카드. 글씨는 지도 칸(.tn-show) 크기를 따라간다. */
+.tn-cast {
+  position: absolute;
+  inset: 2cqh 2cqw auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: min(1.9cqw, 3.2cqh);
+}
+.tn-cast li {
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0.22em 0.45em;
+  border: 0.12em solid transparent;
+  border-radius: 0.7em;
+  background: #0d2231c9;
+  opacity: 0.72;
+}
+.tn-cast li.is-now {
+  border-color: var(--sun);
+  opacity: 1;
+  scale: 1.18;
+  margin-inline: 0.5em;
+}
+.tn-cast li.is-past {
+  opacity: 1;
+}
+.tn-act {
+  position: absolute;
+  left: 2cqw;
+  bottom: 3cqh;
+  display: grid;
+  gap: 0.45em;
+  width: min(34cqw, 64cqh);
+  padding: 0.8em 0.9em;
+  border-radius: 0.8em;
+  border-left: 0.45em solid var(--team);
+  background: #0b1c2af0;
+  font-size: min(2cqw, 3.5cqh);
+  font-weight: 650;
+  animation: tn-slide 0.45s both cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.tn-act h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  margin: 0;
+  font-size: 1em;
+}
+.tn-act h3 strong {
+  flex: none;
+  padding: 0.05em 0.4em;
+  border-radius: 0.3em;
+  background: var(--team);
+  color: var(--ink);
+  font-size: 1.9em;
+  line-height: 1.25;
+}
+.tn-act h3 span {
+  color: #c9dde3;
+  font-size: 0.88em;
+  line-height: 1.3;
+}
+.tn-act p {
+  margin: 0;
+}
+.tn-act p b {
+  color: var(--sun);
+  font-size: 1.25em;
+}
+.tn-way,
+.tn-fuel {
+  display: flex;
+  align-items: center;
+  gap: 0.18em;
+}
+.tn-way i,
+.tn-fuel i {
+  flex: 1 1 0;
+  max-width: 2.2em;
+  height: 0.62em;
+  border-radius: 0.2em;
+  background: #ffffff2e;
+}
+.tn-way i.is-done {
+  background: var(--team);
+  box-shadow: 0 0 0 0.08em #ffffffb0;
+}
+.tn-way em {
+  color: var(--sun);
+  font-style: normal;
+  line-height: 0.7;
+}
+.tn-fuel i.is-coal {
+  background: #ff9d3c;
+}
+.tn-lack {
+  margin-left: 0.5em;
+  color: #ffb3a3;
+}
+.tn-line-up {
+  position: absolute;
+  inset: auto 2cqw 5cqh 0;
+  left: calc(min(34cqw, 64cqh) + 4cqw);
+  display: grid;
+  justify-items: center;
+}
+.tn-line-up p {
+  margin: 0;
+  padding: 0.4em 0.8em;
+  border-radius: 0.55em;
+  background: #0b1c2af0;
+  border: 0.1em solid #ff6a3a;
+  font-size: min(3.5cqw, 6cqh);
+  line-height: 1.35;
+  text-align: center;
+  word-break: keep-all;
+  animation: tn-pop 0.4s backwards cubic-bezier(0.2, 1.7, 0.4, 1);
+}
+.tn-line-up small {
+  display: block;
+  font-size: 0.62em;
+  font-weight: 650;
+}
+.tn-line-up .tn-tag + .tn-tag {
+  margin-left: 0.2em;
+}
+.tn-line-up.is-break p {
+  background: #9c2114f2;
+  border-color: #ffb09c;
+}
+.tn-line-up.is-deliver p {
+  border-color: #42d6b0;
+}
+.tn-line-up.is-first p {
+  background: linear-gradient(100deg, #ffd257, #ffb521);
+  border-color: #fff;
+  color: #3a2500;
+}
+.tn-line-up.is-short p {
+  border-color: #8fb0bd;
+}
+.tn-results {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 2.4cqh;
+  padding: 0 2cqw;
+  background: #071420d9;
+  animation: tn-show-late 0.4s both;
+}
+.tn-results > strong {
+  color: var(--sun);
+  font-size: min(5cqw, 8cqh);
+  line-height: 1;
+}
+.tn-results table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 0.35em;
+  font-size: min(1.95cqw, 3.5cqh);
+  font-weight: 650;
+}
+.tn-results.is-many {
+  gap: 1cqh;
+}
+.tn-results.is-many > strong {
+  font-size: min(3.4cqw, 5cqh);
+}
+.tn-results.is-many table {
+  border-spacing: 0 0.2em;
+  font-size: min(1.55cqw, 2.7cqh);
+}
+.tn-results.is-many td {
+  padding-block: 0.28em;
+}
+.tn-results .tn-tag + .tn-tag {
+  margin-left: 0.25em;
+}
+.tn-results th {
+  padding: 0 0.7em;
+  color: #a9c3cd;
+  font-size: 0.8em;
+  text-align: left;
+}
+.tn-results td {
+  padding: 0.5em 0.7em;
+  background: #12283a;
+  word-break: keep-all;
+}
+.tn-results td:first-child {
+  border-radius: 0.5em 0 0 0.5em;
+}
+.tn-results td:last-child {
+  border-radius: 0 0.5em 0.5em 0;
+  font-size: 1.2em;
+}
+.tn-results tbody tr {
+  animation: tn-pop 0.35s calc(0.25s + var(--i) * 0.12s) both;
+}
+.tn-results .is-good {
+  color: #7fe9cd;
+}
+.tn-results .is-bad {
+  display: inline-block;
+  margin-right: 0.5em;
+  color: #ffb3a3;
+}
+
+/* 열차 순회 카드 */
+.tn-tour {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 11;
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  pointer-events: none;
+}
+.tn-tour section {
+  display: grid;
+  gap: 4px;
+  min-width: 230px;
+  max-width: min(420px, 60vw);
+  padding: 12px 16px;
+  border-left: 8px solid var(--team);
+  border-radius: 14px;
+  background: #0b1c2aeb;
+  color: #fff;
+  font-size: clamp(16px, 1.25vw, 26px);
+  font-weight: 650;
+  animation: tn-slide 0.45s both cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.tn-tour h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 1em;
+}
+.tn-tour h3 .tn-tag {
+  flex: none;
+  font-size: 1.35em;
+}
+.tn-tour p {
+  margin: 0;
+}
+.tn-tour p > b:not(.tn-tag) {
+  color: var(--sun, #ffc643);
+  font-size: 1.15em;
+}
+.tn-tour .is-rival .tn-tag {
+  margin-left: 4px;
+}
+.rl .tn-tour button {
+  min-height: 36px;
+  padding: 4px 14px;
+  font-size: 14px;
+  opacity: 0.9;
+  pointer-events: auto;
+}
+@keyframes tn-slide {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tn-act,
+  .tn-line-up p,
+  .tn-results,
+  .tn-results tbody tr,
+  .tn-tour section {
+    animation: none;
+  }
+}
