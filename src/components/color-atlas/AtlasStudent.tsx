@@ -4,6 +4,7 @@
 // 이슈 #8 U-2: 출격은 "타일 → 행동 → 물감 → 확정" 4단계를 하단 시트 한 곳에 둔다.
 // ============================================================================
 import { currentReveal, visibleReceipt } from './currentReveal.js';
+import { useKeepAwake } from '../../hooks/useKeepAwake.js';
 import { GuessPicker, RevealEnvelope, guessResult, useEnvelope } from './RevealPhone.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DRONE_MS, SECRET_LUCKY_PAINT, WRONG_COOLDOWN_MS, phaseSeconds, type CardKind } from '../../../games/color-atlas/engine/atlasGame.js';
@@ -260,6 +261,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const [pub, setPub] = useState<AtlasPublicView | null>(null);
   const [priv, setPriv] = useState<AtlasPrivateView | null>(null);
   useAtlasStudentAudio(pub, priv);
+  useKeepAwake(Boolean(pub) && pub!.phase !== 'RESULT');
   const envelope = useEnvelope(pub, priv);
   const [toast, setToast] = useState<{ ok: boolean; msg: string; id: number } | null>(null);
   const [online, setOnline] = useState(true);

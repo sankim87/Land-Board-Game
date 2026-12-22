@@ -39,6 +39,7 @@ import './atlas.css';
 import { ConfirmDialog } from '../shell/ConfirmDialog.js';
 import { LiveJoinDock } from '../shell/LiveJoinDock.js';
 import { StageFlair } from '../shell/StageFlair.js';
+import { ReducedMotionNotice } from '../shell/ReducedMotionNotice.js';
 import { AtlasFinale } from './AtlasFinale.js';
 import { CURTAIN_COVER_MS, CURTAIN_MS, PaintCurtain } from './PaintCurtain.js';
 import { FLIP_WAIT_MS, LAND_MS, PAINT_MS } from './atlasRevealTiming.js';
@@ -261,6 +262,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
         </header>
         {guide}
 
+        <ReducedMotionNotice className="atlas-lobby-notice" />
         <main className="atlas-lobby2">
           <section className="atlas-join2" aria-label="학생 입장">
             <div className="atlas-join2-qr">
@@ -556,6 +558,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
             </div>
             {reveal ? (steps && <RevealOrder pub={pub} steps={steps} />)
               : pub.duel ? <DuelTeaser pub={pub} />
+              : pub.classSolved ? <p className="atlas-class-solved">우리 반이 맞힌 문제 <b>{pub.classSolved}</b></p>
               : <p>{PHASE_STEPS[stepIdx]?.hint}</p>}
             {supportNow && (
               <ul className="atlas-support" aria-label="지원 물감">

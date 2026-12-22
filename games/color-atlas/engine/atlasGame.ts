@@ -340,6 +340,8 @@ export interface AtlasState {
   revealStep?: number;
   revealHold?: RevealHold | null;
   duel?: LightningDuel | null;
+  /** 이번 충전 시간에 학급 전체가 맞힌 문제 수 */
+  roundSolved?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -401,6 +403,8 @@ export interface AtlasPublicView {
   /** 리빌에서 지금 보여 줄 장면 (lastReveal.steps의 번호) */
   revealStep: number;
   duel: LightningDuel | null;
+  /** 충전 시간에 학급 전체가 맞힌 문제 수. 팀별 수는 물감 양을 드러내므로 보내지 않는다. */
+  classSolved: number | null;
   log: Array<{ round: number; text: string }>;
   feverRound: boolean;
   blindRanking: boolean;
@@ -979,6 +983,7 @@ export function applyAction(
       if (correct) {
         const diff = p.currentDifficulty ?? q.difficulty;
         gained = QUIZ_REWARD[diff] * (q.bonus === 'GOLD' ? 2 : 1);
+        s.roundSolved = (s.roundSolved ?? 0) + 1;
         p.streak += 1;
         if (p.streak % 2 === 0) gained += COMBO_BONUS;
         p.correct += 1;
@@ -1359,6 +1364,7 @@ function beginRound(s: AtlasState, now: number, rng: () => number = Math.random)
     p.sosHidden = null;
   }
   s.duel = null;
+  s.roundSolved = 0;
   s.revealHold = null;
   for (const t of s.teams) {
     s.diplomacy[t.id] = null;
@@ -2155,6 +2161,7 @@ export function projectPublic(s: AtlasState, now: number): AtlasPublicView {
     lastReveal: projectReveal(s),
     revealStep: s.phase === 'REVEAL' ? s.revealStep ?? 0 : 0,
     duel: s.phase === 'LIGHTNING' ? s.duel ?? null : null,
+    classSolved: s.phase === 'CHARGE' ? s.roundSolved ?? 0 : null,
     log: s.log.slice(hold?.logs ?? 0).slice(0, 12).map((l) => ({ round: l.round, text: l.text })),
     feverRound: s.round === s.maxRounds && s.phase !== 'LOBBY',
     blindRanking: blind,

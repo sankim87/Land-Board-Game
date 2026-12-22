@@ -389,6 +389,10 @@
 .atlas-lobby2 { flex: 1; display: grid; grid-template-columns: minmax(520px, 1.15fr) minmax(420px, 1fr); gap: 28px; padding: 28px; max-width: 1720px; width: 100%; margin: 0 auto; }
 .atlas-join2 { display: flex; gap: 32px; align-items: center; padding: 32px; border-radius: 28px; color: #fff;
   background: radial-gradient(120% 90% at 0% 0%, #3B82F6 0%, #1E3A8A 70%), #1E3A8A; box-shadow: 0 30px 60px -36px rgba(30, 58, 138, .8); }
+/* 이름표가 길어져도 QR은 첫 화면에 남는다 */
+@media (min-width: 1101px) and (min-height: 640px) {
+  .atlas-join2 { max-height: calc(100vh - 140px); position: sticky; top: 100px; }
+}
 .atlas-join2-qr { flex: none; padding: 16px; border-radius: 24px; background: #fff; box-shadow: 0 18px 40px -20px rgba(0, 0, 0, .5); }
 .atlas-join2-qr img, .atlas-qr-blank { display: block; width: clamp(240px, 21vw, 380px); aspect-ratio: 1; }
 .atlas-join2-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
@@ -396,6 +400,7 @@
 .atlas-room-code.is-huge { justify-content: flex-start; margin: 0; gap: 10px; }
 .atlas-room-code.is-huge span { width: clamp(48px, 3.6vw, 72px); height: clamp(64px, 4.8vw, 96px); font-size: clamp(38px, 3.2vw, 60px); background: #fff; color: #1E3A8A; border-radius: 16px; }
 .atlas-join2 .atlas-join-url { color: #BFDBFE; font-size: 16px; }
+.atlas-lobby-notice { margin: 14px 28px 0; }
 .atlas-join2 .atlas-note { color: #DBEAFE; }
 .atlas-flow { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; counter-reset: flow; }
 .atlas-flow li { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 14px 6px 12px; border-radius: 18px; background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .2); text-align: center; }
@@ -1326,6 +1331,9 @@
 .atlas-act p { margin: 4px 0 0; font-size: clamp(22px, 2.2cqw, 36px); font-weight: 700; line-height: 1.3; }
 .atlas-act .atlas-act-more { font-size: clamp(18px, 1.6cqw, 26px); color: #CBD5E1; }
 .atlas-act.is-quiet { padding: 10px 22px 10px 14px; }
+.atlas-phase-banner > .atlas-class-solved { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; color: var(--ink); font-weight: 700; }
+.atlas-class-solved b { font-size: clamp(40px, 4.4cqw, 72px); line-height: 1; font-variant-numeric: tabular-nums; color: #0369A1; }
+.atlas-act.is-quiet p { font-size: clamp(18px, 1.7cqw, 28px); }
 .atlas-act.is-quiet strong { font-size: clamp(22px, 2.2cqw, 36px); }
 .atlas-act.is-quiet em { color: #CBD5E1; }
 .atlas-act-emblems { display: flex; }
