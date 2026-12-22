@@ -1,0 +1,194 @@
+/* 턴제 결과표: 왼쪽 시상대, 오른쪽 모둠 카드(학생 이름과 장점) */
+@media (min-width: 901px) {
+  .rl-host .rl-layout.is-result {
+    grid-template-columns: minmax(320px, 0.62fr) minmax(0, 1.38fr);
+  }
+  .rl-host .rl-layout.is-result:has(.is-dense) {
+    grid-template-columns: minmax(300px, 0.45fr) minmax(0, 1.55fr);
+  }
+  .tr-team:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  .tr-team:last-child:nth-child(odd) ul {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .is-result .rl-token svg {
+    width: clamp(56px, 5.4vw, 104px);
+  }
+  .is-result .rl-token.is-small svg {
+    width: clamp(40px, 3.4vw, 62px);
+  }
+}
+/* 4위부터는 오른쪽 카드에 순위와 점수가 있다 */
+.is-result .rl-rest {
+  display: none;
+}
+.tr-board {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(min-content, 1fr);
+  gap: clamp(8px, 0.7vw, 14px);
+  min-width: 0;
+}
+.tr-team {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-top: 5px solid var(--team);
+  border-radius: 14px;
+  background: #fffef9;
+}
+.tr-team h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: clamp(16px, 1.25vw, 24px);
+}
+.tr-team h2 b {
+  padding: 0 8px;
+  border-radius: 7px;
+}
+.tr-team h2 small {
+  flex: 1;
+  min-width: 0;
+  color: #4b636c;
+  font-size: max(14px, 0.68em);
+  font-weight: 650;
+}
+.tr-team h2 strong {
+  font-size: 1.2em;
+  white-space: nowrap;
+}
+.tr-team ul,
+.tr-phone ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tr-team ul {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: space-evenly;
+  gap: 4px 8px;
+  padding: 6px 10px;
+}
+.tr-student {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  line-height: 1.25;
+}
+.tr-student > div {
+  display: grid;
+  min-width: 0;
+}
+.tr-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #e4efec;
+  color: var(--green);
+}
+.tr-student.is-best .tr-icon {
+  background: var(--sun);
+  color: #4a3000;
+}
+.tr-student b {
+  display: block;
+  font-size: clamp(18px, 1.45vw, 28px);
+  overflow-wrap: anywhere;
+}
+.tr-student strong {
+  color: var(--green);
+  font-size: clamp(15px, 1.15vw, 22px);
+}
+.tr-student small {
+  color: #4b636c;
+  font-size: clamp(14px, 1.05vw, 20px);
+}
+.is-dense .tr-student b {
+  display: inline;
+  font-size: clamp(16px, 1.2vw, 23px);
+}
+.is-dense .tr-student strong,
+.is-dense .tr-student small {
+  font-size: clamp(14px, 0.98vw, 19px);
+}
+.is-dense .tr-icon {
+  width: 30px;
+  height: 30px;
+}
+.is-dense .tr-team h2 {
+  padding-block: 2px;
+}
+.tr-phone .tr-student b {
+  font-size: 17px;
+}
+.tr-student em {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--sun);
+  color: #4a3000;
+  font-style: normal;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.tr-phone {
+  display: grid;
+  gap: 10px;
+}
+.tr-phone section {
+  display: grid;
+  gap: 11px;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fffef9;
+}
+.tr-phone h2 {
+  font-size: 17px;
+}
+.tr-phone ul {
+  display: grid;
+  gap: 11px;
+}
+.tr-me .tr-student strong {
+  font-size: 17px;
+}
+.tr-me .tr-student small,
+.tr-crew .tr-student small {
+  font-size: 15px;
+}
+@media (max-width: 900px) {
+  .tr-board {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (min-width: 901px) and (max-height: 800px) {
+  .is-dense .tr-team ul {
+    gap: 2px 8px;
+    padding-block: 3px;
+  }
+  .is-dense .tr-student {
+    line-height: 1.2;
+  }
+  .is-dense.tr-board {
+    gap: 7px;
+  }
+}
+/* 시상대에서 1위가 나온 뒤에 연다 */
+@media (prefers-reduced-motion: no-preference) {
+  .is-result .tr-board,
+  .tr-phone {
+    animation: rl-hold 0.6s 4.2s ease-out both;
+  }
+}

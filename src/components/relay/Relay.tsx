@@ -29,6 +29,7 @@ import { Clock, headings, type Board, type Send } from './RelayParts.js';
 import { RelayQuiz } from './RelayQuiz.js';
 import { TurnPhone } from './TurnPhone.js';
 import { TurnFeed, TurnNotice, TurnScores, TurnSteps } from './TurnHost.js';
+import { TurnResultBoard } from './TurnResult.js';
 import './relay.css';
 import './turns.css';
 const img = (name: string) => <img src={'./assets/png/' + name + '.png'} alt="" />;
@@ -369,7 +370,7 @@ export function RelayHost({
         </div>
       )}
       {error && <div role="alert">{error}</div>}
-      <div className="rl-layout">
+      <div className={'rl-layout' + (done && r.turn ? ' is-result' : '')}>
         {done ? (
           <RelayPodium b={b} />
         ) : (
@@ -384,7 +385,7 @@ export function RelayHost({
             )}
           </section>
         )}
-        <aside>
+        {done && r.turn ? <TurnResultBoard b={b} /> : <aside>
           <section className="rl-sheet">
             <h2>
               <FlagIcon /> 모둠별 운행 기록 <span className="rl-fill" />
@@ -429,7 +430,7 @@ export function RelayHost({
             <WorkChips b={b} />
           </section>
           )}
-        </aside>
+        </aside>}
       </div>
       {send && (
         <footer>
