@@ -82,16 +82,16 @@ export type MusicTrack =
   | 'atlas-tense'
   | 'atlas-result';
 
-/** 화면에 보여 줄 곡 정보 (모두 Komiku, CC0 1.0) */
-export const MUSIC_INFO: Record<MusicTrack, { title: string; artist: string }> = {
-  'junction-lobby': { title: 'Village, 2018', artist: 'Komiku' },
-  'junction-play': { title: 'Down the river', artist: 'Komiku' },
-  'junction-tense': { title: 'Get Ready', artist: 'Komiku' },
-  'junction-result': { title: 'Friends, 2068', artist: 'Komiku' },
-  'atlas-lobby': { title: 'Champ de tournesol', artist: 'Komiku' },
-  'atlas-play': { title: "Big Person, Tiny cities (world map's theme)", artist: 'Komiku' },
-  'atlas-tense': { title: 'Battle Theme', artist: 'Komiku' },
-  'atlas-result': { title: "Poupi's Theme", artist: 'Komiku' },
+/** 화면에 보여 줄 곡 정보 (분기점은 Komiku의 CC0 곡, 컬러 아틀라스는 Lyria 4로 만든 곡) */
+export const MUSIC_INFO: Record<MusicTrack, { title: string; credit: string }> = {
+  'junction-lobby': { title: 'Village, 2018', credit: 'Komiku (CC0)' },
+  'junction-play': { title: 'Down the river', credit: 'Komiku (CC0)' },
+  'junction-tense': { title: 'Get Ready', credit: 'Komiku (CC0)' },
+  'junction-result': { title: 'Friends, 2068', credit: 'Komiku (CC0)' },
+  'atlas-lobby': { title: '물감 섞기', credit: 'Lyria 4로 제작' },
+  'atlas-play': { title: '번지는 물감', credit: 'Lyria 4로 제작' },
+  'atlas-tense': { title: '마지막 한 칸', credit: 'Lyria 4로 제작' },
+  'atlas-result': { title: '전시회 여는 날', credit: 'Lyria 4로 제작' },
 };
 
 export interface AudioSettings {
