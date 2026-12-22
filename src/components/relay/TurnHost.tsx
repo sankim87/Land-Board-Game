@@ -71,6 +71,9 @@ export function TurnNotice({ b }: { b: Board }) {
         return (
           <>
             <b>모두 함께 석탄을 캐요</b>
+            <p className="tn-solved">
+              우리 반이 맞힌 문제 <strong key={turn.solved}>{turn.solved ?? 0}</strong>
+            </p>
             <p>석탄 1칸이면 열차가 한 칸 가요.</p>
             <p>석탄은 저절로 쌓이고, 문제를 맞히면 더 빨리 쌓여요.</p>
           </>

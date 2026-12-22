@@ -203,6 +203,8 @@ export interface TurnPublic {
   order: string[];
   /** 지금 보여 주는 모둠의 장면. 동선 공개와 마무리 때는 null */
   act: TurnAct | null;
+  /** 채굴 중에 학급이 맞힌 문제 수. 모둠별 수는 보내지 않는다. */
+  solved: number | null;
   /** 첫 턴의 함께 달리는 장면. 출발한 뒤부터 관람이 끝날 때까지 있고, 모든 모둠의 start와 len이 같다. */
   race: TurnAct[] | null;
   /** 이번 관람에서 기적을 울린 학생. 울린 순서대로 있다. */

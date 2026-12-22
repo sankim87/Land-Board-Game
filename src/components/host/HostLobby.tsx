@@ -9,6 +9,7 @@ import { AudioControls } from '../../audio/AudioControls.js';
 import { BookIcon } from '../icons/GameIcons.js';
 import type { Send } from '../relay/RelayParts.js';
 import { ConfirmDialog } from '../shell/ConfirmDialog.js';
+import { ReducedMotionNotice } from '../shell/ReducedMotionNotice.js';
 import { CsvUploadModal } from '../teacher/CsvUploadModal.js';
 import { LaunchSettings, launchSummary, useLaunch } from './LaunchSettings.js';
 import { PinPeek } from './HostStudents.js';
@@ -75,6 +76,7 @@ export function HostLobby({
           </button>
         </div>
       </header>
+      <ReducedMotionNotice className="hl-notice" />
 
       <main className="hl-main">
         <section className="hl-join" aria-label="학생 입장 방법">

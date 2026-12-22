@@ -63,6 +63,27 @@ function readyToWatch(n = 6) {
 }
 
 describe('턴제 배송', () => {
+  it('채굴 중에는 학급이 맞힌 문제 수를 0부터 세고, 채굴이 끝나면 숨긴다', () => {
+    const e = game(8);
+    const r = e.relay!;
+    const solved = () => e.projectPublicBoard().relay!.turn.solved;
+    const answer = (pid: string, right: boolean) => {
+      const ticket = r.tickets[pid];
+      send(e, pid, 'relayAnswer', { serial: ticket.serial, answer: right ? r.questions[ticket.index].acceptedAnswers[0] : '틀린 답' });
+    };
+    expect(solved()).toBeNull();
+    advance(e);
+    expect(solved()).toBe(0);
+    answer(r.teams[0].miners[0], false);
+    expect(solved()).toBe(0);
+    answer(r.teams[0].miners[1], true);
+    answer(r.teams[1].miners[0], true);
+    expect(solved()).toBe(2);
+    advance(e);
+    expect(solved()).toBeNull();
+    while (r.stage !== 'mine') advance(e);
+    expect(solved()).toBe(0);
+  });
   it.each([
     ['8x8', 6, 7],
     ['10x10', 9, 10],
