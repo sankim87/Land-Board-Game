@@ -91,6 +91,12 @@ describe('WebSocket 3-Role Switching & State Projection Integration', () => {
       const tMsg = await nextWsMessage(wsTeacher);
       expect((tMsg.view as { viewKind: string }).viewKind).toBe('teacher');
 
+      for (const command of ['kickParticipant', 'unkickParticipant', 'resetPin', 'setTutorialSync']) {
+        const reply = waitForType(wsTeacher, 'action_result');
+        wsTeacher.send(JSON.stringify({ action: 'teacher:' + command, playerId: me.id, active: true }));
+        expect((await reply).ok).toBe(true);
+      }
+
       // Advance 회의 -> 채굴 via teacher command
       const waitRes = waitForType(wsTeacher, 'action_result');
       wsTeacher.send(JSON.stringify({ action: 'teacher:advancePhase' }));

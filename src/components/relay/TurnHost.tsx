@@ -209,7 +209,7 @@ export function EventLine({ b, ev }: { b: Board; ev: TurnEvent }) {
       <Tag b={b} id={ev.team} />{' '}
       {ev.kind === 'break' ? '−' + BREAK_COST + '칸 내고 돌파' : '석탄이 모자라 멈춤'}{' '}
       <span className="tn-by">
-        {railName(b, ev.edge)} {ev.hazard && HAZARDS[ev.hazard] + ' '}
+        {railName(b, ev.edge)} {ev.hazard && HAZARDS[ev.hazard] + (ev.owners.length ? ' · ' : ' ')}
         {ev.owners.length > 0 && '막은 '}
         {ev.owners.map((id) => (
           <Tag key={id} b={b} id={id} />

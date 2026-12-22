@@ -180,7 +180,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
   const relayHeadingRef = useRef(new Map<string, number>());
   const relayPosRef = useRef(new Map<string, THREE.Vector3>());
   const fleetKey = relay ? trains.map(t => t.stationId).join('|') : '';
-  const scoreKey = relay && [relay.claimed.join('|'), relay.turn.teams.map(x => x.destination).join('|'), relay.turn.forecasts?.map(x => x.edge).join('|'), relay.turn.events.length, relay.turn.log.length, relay.stage].join('/');
+  const scoreKey = relay && [JSON.stringify(relay.turn.cargo), relay.claimed.join('|'), relay.turn.teams.map(x => x.destination).join('|'), relay.turn.forecasts?.map(x => x.edge).join('|'), relay.turn.events.length, relay.turn.log.length, relay.stage].join('/');
   // 선로·역·열차 모형을 다시 만드는 조건. 열차 이동은 fleetKey가 따로 처리한다.
   const dynamicSceneKey = `${phase}##${board.round}##${trains.map((t) => `${t.id}:${t.color}`).join('|')}`;
 
@@ -971,6 +971,12 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
     });
     const parkCurbMat = new THREE.MeshStandardMaterial({ color: 0xe0d5bf, roughness: 0.78 });
 
+    // 공원과 나무의 바닥 면적이 강이나 호수 테두리에 닿으면 배치하지 않는다.
+    const dry = (x: number, z: number, halfW: number, halfD: number) =>
+      Math.abs(x - riverX) > riverW / 2 + halfW && !(map.lakes ?? []).some((lake) => {
+        const p = worldOf(lake.col, lake.row, 0);
+        return Math.hypot(Math.max(0, Math.abs(x - p.x) - halfW), Math.max(0, Math.abs(z - p.z) - halfD)) <= CELL * 0.54;
+      });
     // Southwest Botanical Park
     const swParkW = CELL * 2.1;
     const swParkD = CELL * 1.95;
@@ -980,7 +986,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
     );
     swPark.position.set(-boardW / 2 + CELL * 0.85, 0.03, boardD / 2 - CELL * 0.78);
     swPark.receiveShadow = true;
-    group.add(swPark);
+    if (dry(swPark.position.x, swPark.position.z, swParkW / 2, swParkD / 2)) group.add(swPark);
 
     // Northwest Meadow Terrace
     const nwParkW = CELL * 2.15;
@@ -991,7 +997,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
     );
     nwPark.position.set(-boardW / 2 + CELL * 1.45, 0.03, -boardD / 2 + CELL * 0.35);
     nwPark.receiveShadow = true;
-    group.add(nwPark);
+    if (dry(nwPark.position.x, nwPark.position.z, nwParkW / 2, nwParkD / 2)) group.add(nwPark);
 
     // Cluster charming 3D trees in both parks (kept outside rail grid lines!)
     const treeSpots: Array<[number, number, number, number]> = [
@@ -1005,6 +1011,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
       [boardW / 2 + 0.55, boardD / 2 - 1.15, 0.85, 1],
     ];
     for (const [tx, tz, sc, variant] of treeSpots) {
+      if (!dry(tx, tz, 0.5 * sc, 0.5 * sc)) continue;
       const tree = buildTree3D(sc, variant);
       tree.position.set(tx, 0.05, tz);
       group.add(tree);
@@ -1014,6 +1021,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
     for (let r = 0; r < map.rows - 1; r += 1) {
       for (let c = 0; c < map.cols - 1; c += 1) {
         if (c === map.riverAfterCol) continue;
+        if (map.lakes?.some(({ row, col }) => (row === r || row === r + 1) && (col === c || col === c + 1))) continue;
         if ((r * 3 + c) % 2 !== 0) continue;
 
         const cx = (c + 0.5) * CELL - boardW / 2;

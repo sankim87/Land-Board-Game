@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { openMeeting } from '../engine/turns';
 import { JunctionEngine } from '../engine/junctionEngine';
 import { relayAction, syncRelay } from '../engine/relay';
 import { rehearse } from '../engine/turns';
@@ -414,7 +415,7 @@ describe('턴제 배송', () => {
       for (let k = 0; k < 40; k++) {
         const { map: base, starts } = relayMap(size);
         const ring = turnRing(base, size);
-        const map = turnTerrain(base, ring, starts);
+        const map = turnTerrain(base, ring, starts, k === 0 ? () => 0 : Math.random);
         const crossing = Object.values(map.edges).filter((x) => {
           const cols = [x.from, x.to].map((id) => map.stations[id].col);
           return Math.min(...cols) === map.riverAfterCol && Math.max(...cols) === map.riverAfterCol + 1;
@@ -430,6 +431,19 @@ describe('턴제 배송', () => {
           for (const g of turnGoals(map, ring, at)) expect(bestPath(map, at, [g]).length).toBeLessThanOrEqual(longest);
         });
       }
+  });
+  it('모든 목적지가 한 칸 앞이어도 예보 네 곳을 채우고 6인 모둠 모두에게 담당을 준다', () => {
+    const e = game(30);
+    for (const t of e.relay!.teams) t.destination = getOtherStation(getAdjacentEdges(e.map, t.at)[0], t.at);
+    openMeeting(e);
+    expect(new Set(e.relay!.turn.forecasts!.map((f) => f.edge)).size).toBe(FORECASTS);
+    for (const t of e.relay!.teams) {
+      expect(t.miners).toHaveLength(6);
+      for (const p of t.miners) {
+        const d = me(e, p);
+        expect(Boolean(d.map || d.scout || d.safe || d.signal)).toBe(true);
+      }
+    }
   });
   it('회의 때 ⚠ 4곳을 모두에게 예고하고, 진짜 사고 2곳은 관람 때만 드러난다', () => {
     const e = game();

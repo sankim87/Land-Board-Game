@@ -75,7 +75,7 @@ export function TurnPhone({
   const blocking = planning && own.scout && !b.paused && !drawing;
   const stops = stationsOn(b.map, t.stationId, own.route);
   const need = own.route.length;
-  const risky = (turn.forecasts ?? []).filter((x) => own.route.includes(x.edge)).length;
+  const risky = (turn.forecasts ?? []).filter((x) => x.edge !== own.safe && own.route.includes(x.edge)).length;
   const fuel = own.coal - (own.payer ? BARRIER_COST : 0);
   const here = code(b, t.stationId);
   const spied = own.rivals.find((x) => x.id === spy);
