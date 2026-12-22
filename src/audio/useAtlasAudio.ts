@@ -4,7 +4,7 @@ import { soundEngine, type MusicTrack, type SfxCue } from '../../platform/audio/
 import type { AtlasPhase, AtlasPrivateView, AtlasPublicView } from '../../games/color-atlas/engine/atlasGame.js';
 import { useMusic, useOnChange } from './useAudio.js';
 
-/** 컬러 아틀라스 단계 → 배경음악. 마지막 라운드·피버 라운드는 전투 곡. */
+/** 컬러 아틀라스 단계 → 배경음악. 마지막 라운드·피버 라운드는 빠른 곡. */
 export function atlasTrackFor(pub: Pick<AtlasPublicView, 'phase' | 'round' | 'maxRounds' | 'feverRound'> | null): MusicTrack | null {
   if (!pub) return null;
   if (pub.phase === 'LOBBY') return 'atlas-lobby';
