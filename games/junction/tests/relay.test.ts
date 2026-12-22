@@ -105,6 +105,19 @@ describe('교사 진행', () => {
     expect(copy.paused).toBe(true);
     expect(copy.timerRemainingSec).toBe(left);
   });
+  it('원하는 상태를 함께 보내면 겹쳐 와도 뒤집히지 않는다', () => {
+    const e = game();
+    const pause = (paused: boolean) => relayAction(e, 'teacher', undefined, 'teacher:togglePause', { paused });
+    expect(pause(true).ok).toBe(true);
+    expect(pause(true).ok).toBe(true);
+    expect(e.paused).toBe(true);
+    expect(e.timerEndsAt).toBeNull();
+    pause(false);
+    const endsAt = e.timerEndsAt;
+    pause(false);
+    expect(e.paused).toBe(false);
+    expect(e.timerEndsAt).toBe(endsAt);
+  });
   it('시간을 15초씩 바꾸고, 멈춘 상태를 지키며, 지난 단계나 학생의 명령은 거절한다', () => {
     const e = game(),
       left = e.timerRemainingSec;

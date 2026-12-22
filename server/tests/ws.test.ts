@@ -221,6 +221,7 @@ describe('WebSocket 3-Role Switching & State Projection Integration', () => {
             mixed: v,
             quizOrder: v,
             visibility: v,
+            paused: v,
             packId: v,
             packName: v,
             csvText: v,

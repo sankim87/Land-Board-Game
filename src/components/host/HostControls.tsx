@@ -10,6 +10,7 @@ import { LiveJoinDock } from '../shell/LiveJoinDock.js';
 import { GuidedTutorial } from '../tutorial/GuidedTutorial.js';
 import { HostStudents, type Roster } from './HostStudents.js';
 import { EnergyScope } from './LaunchSettings.js';
+import { createPauseIntent } from './pauseIntent.js';
 import './host.css';
 
 const NEXT = { meet: '회의', mine: '채굴', commit: '확정', watch: '관람' } as const;
@@ -52,14 +53,18 @@ export function HostControls({
     };
   }, [more]);
   // 설명을 보는 동안 시간이 흐르지 않게 멈추고, 닫으면 멈추기 전 상태로 돌린다.
-  const resume = useRef(false);
+  const latestSend = useRef(send);
+  latestSend.current = send;
+  const [pause] = useState(() =>
+    createPauseIntent((paused) => latestSend.current('teacher:togglePause', { paused }), b.paused),
+  );
+  useEffect(() => pause.sync(b.paused), [pause, b.paused]);
   const openGuide = () => {
-    resume.current = !b.paused && !done;
-    if (resume.current) send('teacher:togglePause');
+    pause.openGuide();
     setGuide(true);
   };
   const closeGuide = () => {
-    if (resume.current && b.paused) send('teacher:togglePause');
+    if (!done) pause.closeGuide();
     setGuide(false);
   };
   const pick = (act: () => void) => () => {
@@ -88,7 +93,7 @@ export function HostControls({
         </button>
       ) : (
         <>
-          <button onClick={() => send('teacher:togglePause')}>{b.paused ? '▶ 계속하기' : '일시 정지'}</button>
+          <button onClick={() => pause.set(!b.paused)}>{b.paused ? '▶ 계속하기' : '일시 정지'}</button>
           {r.stage !== 'watch' &&
             [-15, 15].map((deltaSec) => (
               <button

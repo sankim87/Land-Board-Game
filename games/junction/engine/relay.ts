@@ -137,7 +137,10 @@ export function relayAction(
       return ok;
     }
     if (action === 'teacher:togglePause') {
-      e.paused = !e.paused;
+      // paused를 함께 보내면 그 상태로 맞춘다. 같은 요청이 겹치거나 늦게 와도 뒤집히지 않는다.
+      const paused = typeof m.paused === 'boolean' ? m.paused : !e.paused;
+      if (paused === e.paused) return ok;
+      e.paused = paused;
       r.last = Date.now();
     } else if (action === 'teacher:setTotalRounds') {
       if (m.totalRounds !== e.totalRounds + 1 || e.totalRounds >= RELAY_ROUND_LIMIT)
