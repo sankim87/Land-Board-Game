@@ -1,6 +1,7 @@
 import { relayPublic, relayPrivate, relayTrains, syncRelay, trainNumberOf, type RelayState } from './relay.js';
 import { getSamplePackQuestions } from '../../../platform/csv/samples.js';
 import type { CsvQuestion, RoomParticipant } from '../../../platform/plugin.js';
+import { boardLate } from './turns.js';
 import { createJunctionMap } from '../shared/maps.js';
 import { TURN_SCENE_BEATS } from '../shared/briefing.js';
 import { TURN_ROUNDS } from '../shared/relayTurns.js';
@@ -170,6 +171,17 @@ export class JunctionEngine {
     if (late && !options?.allowLateJoin) {
       return { ok: false, error: '이미 게임이 시작되었어요. 기존 이름과 4자리 PIN으로 재접속해 주세요.' };
     }
+    if (late && !options?.isBot) {
+      const same = [...this.participants.values()].find((p) => p.name === trimmed && !p.isBot && !p.kicked);
+      if (same && !same.connected) return this.reclaimSeat(same.id);
+      if (same) {
+        return {
+          ok: false,
+          error:
+            '이름이 같은 학생이 아직 접속 중이에요. 본인이면 20초쯤 뒤에 뜨는 내 이름을 눌러요. 다른 학생이면 이름을 다르게 적어요.',
+        };
+      }
+    }
 
     this.idCounter += 1;
     const participant: RoomParticipant = {
@@ -179,12 +191,13 @@ export class JunctionEngine {
       connected: true,
       disconnectedAt: null,
       kicked: false,
-      // 경기 중에 새로 온 학생은 관전한다.
-      isSpectator: late,
+      // 경기 중에 새로 온 학생도 모둠에 태운다. 결과 화면에서만 관전한다.
+      isSpectator: this.phase === 'DEBRIEF',
       isBot: options?.isBot ?? false,
       joinedAt: Date.now(),
     };
     this.participants.set(participant.id, participant);
+    if (late && !participant.isSpectator && this.relay) boardLate(this, participant.id);
     return { ok: true, participant };
   }
 
@@ -206,6 +219,22 @@ export class JunctionEngine {
     if (p.kicked) {
       return { ok: false, error: '퇴장 처리된 참가자예요. 교사 콘솔에서 재입장을 허용해 주세요.' };
     }
+    return { ok: true, participant: p };
+  }
+
+  /**
+   * QR을 다시 찍은 학생이 끊긴 자기 자리로 PIN 없이 돌아온다.
+   * 지금 접속 중인 자리는 가져갈 수 없다. PIN은 그대로라 원래 폰도 다시 들어올 수 있다.
+   */
+  public reclaimSeat(playerId: string): { ok: boolean; participant?: RoomParticipant; error?: string } {
+    const p = this.participants.get(playerId);
+    if (!p || p.isBot) return { ok: false, error: '자리를 찾을 수 없어요. 이름을 적고 들어와 주세요.' };
+    if (p.kicked) {
+      return { ok: false, error: '퇴장 처리된 참가자예요. 교사 콘솔에서 재입장을 허용해 주세요.' };
+    }
+    if (p.connected) return { ok: false, error: '이미 다른 기기로 접속 중인 자리예요.' };
+    p.connected = true;
+    p.disconnectedAt = null;
     return { ok: true, participant: p };
   }
 

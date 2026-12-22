@@ -19,6 +19,8 @@ import type {
   PublicBoardView,
   StudentPrivateView,
 } from '../../../games/junction/shared/types.js';
+import { PRESENCE_BEAT_MS } from './paths.js';
+import { awaySeats, type AwaySeat } from '../awaySeats.js';
 import { packWire, unpackWire } from '../wireCodec.js';
 import type { HostSnapshot } from './hostSession.js';
 import {
@@ -268,6 +270,7 @@ export interface RoomPeekResult {
   round: number;
   participantsCount: number;
   game?: 'junction' | 'color-atlas';
+  away?: AwaySeat[];
 }
 
 export async function fbPeekRoomWith(
@@ -278,7 +281,13 @@ export async function fbPeekRoomWith(
   if (!/^\d{6}$/.test(clean)) return 'NOT_FOUND';
   const meta = (await get(ref(db, `${roomPath(clean)}/meta`))).val() as RoomMeta | null;
   if (!meta) return 'NOT_FOUND';
+  let away: AwaySeat[] | undefined;
+  if ((meta.game ?? 'junction') === 'junction' && meta.phase !== 'LOBBY') {
+    const pub = (await get(ref(db, `${roomPath(clean)}/pub`))).val() as unknown;
+    away = awaySeats(safeUnpack<PublicBoardView>(pub, null)?.presence);
+  }
   return {
+    away,
     roomCode: clean,
     phase: meta.phase,
     round: meta.round ?? 0,
@@ -485,6 +494,7 @@ export function fbSubscribePlayerWith(
   let myOffset = 0;
   let toastPrimed = false;
   let lastToastId: number | null = null;
+  let online = false;
   const unsubs: Unsubscribe[] = [];
 
   const emit = () => {
@@ -502,6 +512,7 @@ export function fbSubscribePlayerWith(
   unsubs.push(
     onValue(ref(db, '.info/connected'), (s) => {
       const ok = s.val() === true;
+      online = ok;
       h.onConnection(ok);
       if (ok) {
         onDisconnect(presRef)
@@ -511,6 +522,11 @@ export function fbSubscribePlayerWith(
       }
     }),
   );
+  // 와이파이가 조용히 끊기면 Firebase는 1분 가까이 모른다. 8초마다 살아 있다고 알려 교사가 바로 알게 한다.
+  const beat = setInterval(() => {
+    if (online) set(presRef, { at: serverTimestamp() }).catch(() => undefined);
+  }, PRESENCE_BEAT_MS);
+  unsubs.push(() => clearInterval(beat));
   unsubs.push(
     onValue(ref(db, '.info/serverTimeOffset'), (s) => {
       myOffset = Number(s.val() ?? 0);

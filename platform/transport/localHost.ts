@@ -69,7 +69,9 @@ function ensureHostChannel(roomCode: string): void {
       const res =
         playerId && pin
           ? room.engine.reconnectParticipant(playerId, pin)
-          : room.engine.joinParticipant(name, { pin, allowLateJoin });
+          : playerId
+            ? room.engine.reclaimSeat(playerId)
+            : room.engine.joinParticipant(name, { pin, allowLateJoin });
       if (res.ok && res.participant) {
         rm.broadcastRoomState(room);
         ch.postMessage({
@@ -185,7 +187,9 @@ export async function localJoinRoom(
     const res =
       options.playerId && options.pin
         ? room.engine.reconnectParticipant(options.playerId, options.pin)
-        : room.engine.joinParticipant(name, {
+        : options.playerId
+          ? room.engine.reclaimSeat(options.playerId)
+          : room.engine.joinParticipant(name, {
             pin: options.pin,
             allowLateJoin: options.allowLateJoin,
           });

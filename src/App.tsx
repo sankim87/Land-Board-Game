@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import {
   buildAppUrl,
   buildDisplayUrl,
@@ -27,14 +27,7 @@ import {
   peekRoom,
   reconnectRoom,
 } from '../platform/transport/roomClient.js';
-import { AtlasHost } from './components/color-atlas/AtlasHost.js';
-import { AtlasStudent } from './components/color-atlas/AtlasStudent.js';
-import { ClassroomDisplay } from './components/display/ClassroomDisplay.js';
 import { AlertIcon, ArrowRightIcon, BookIcon } from './components/icons/GameIcons.js';
-import { StudentMobile } from './components/student/StudentMobile.js';
-import { TeacherConsole } from './components/teacher/TeacherConsole.js';
-import { GuidedTutorial } from './components/tutorial/GuidedTutorial.js';
-import { GameLanding } from './components/landing/GameLanding.js';
 import {
   GameSwitchConfirm,
   GameSwitchDock,
@@ -51,8 +44,29 @@ import {
 } from '../platform/transport/handoff.js';
 import { probeAtlasRoom } from '../platform/transport/atlas/atlasTransport.js';
 import { HOST_STAGE_EVENT, type HostStage } from './components/shell/hostPhase.js';
+import './rejoin.css';
 import { useRefreshGuard } from './components/shell/useRefreshGuard.js';
 import { friendlyError } from './components/shell/friendlyError.js';
+import { lazyView } from './lazyView.js';
+
+const openStudent = () => import('./components/student/StudentMobile.js');
+const AtlasHost = lazyView(async () => (await import('./components/color-atlas/AtlasHost.js')).AtlasHost);
+const AtlasStudent = lazyView(async () => (await import('./components/color-atlas/AtlasStudent.js')).AtlasStudent);
+const ClassroomDisplay = lazyView(async () => (await import('./components/display/ClassroomDisplay.js')).ClassroomDisplay);
+const StudentMobile = lazyView(async () => (await openStudent()).StudentMobile);
+const TeacherConsole = lazyView(async () => (await import('./components/teacher/TeacherConsole.js')).TeacherConsole);
+const GameLanding = lazyView(async () => (await import('./components/landing/GameLanding.js')).GameLanding);
+const LazyTutorial = lazyView(async () => (await import('./components/tutorial/GuidedTutorial.js')).GuidedTutorial);
+/** 규칙 설명은 처음 열 때 내려받는다. */
+const GuidedTutorial: React.FC<React.ComponentProps<typeof LazyTutorial>> = (props) =>
+  props.open ? (
+    <Suspense fallback={null}>
+      <LazyTutorial {...props} />
+    </Suspense>
+  ) : null;
+
+// QR로 들어온 학생: 이름을 적는 동안 학생 화면을 미리 받아 둔다.
+if (typeof window !== 'undefined' && /[?&]view=student(&|$)/.test(window.location.search)) void openStudent().catch(() => undefined);
 
 type ActiveView =
   | { kind: 'landing' }
@@ -87,6 +101,16 @@ function initialView(): ActiveView {
   return { kind: 'landing' };
 }
 
+/** 학생 QR 주소(?view=student&room=…)에 적힌 방 코드 */
+function qrRoom(): string | null {
+  try {
+    const p = new URLSearchParams(window.location.search);
+    return p.get('view') === 'student' && p.get('game') !== 'color-atlas' ? (p.get('room') ?? '').trim() || null : null;
+  } catch {
+    return null;
+  }
+}
+
 function replaceBrowserUrl(url: string): void {
   try {
     window.history.replaceState(null, '', url);
@@ -95,7 +119,19 @@ function replaceBrowserUrl(url: string): void {
   }
 }
 
-export const App: React.FC = () => {
+export const App: React.FC = () => (
+  <Suspense
+    fallback={
+      <div className="lbg-stage" role="status" style={{ display: 'grid', placeContent: 'center', minHeight: '100dvh', fontWeight: 800 }}>
+        화면을 여는 중이에요…
+      </div>
+    }
+  >
+    <AppViews />
+  </Suspense>
+);
+
+const AppViews: React.FC = () => {
   const [active, setActive] = useState<ActiveView>(initialView);
   // 게임 전환 (교사)
   const [switchOpen, setSwitchOpen] = useState(false);
@@ -117,11 +153,13 @@ export const App: React.FC = () => {
   const [retryingMode, setRetryingMode] = useState(false);
   const [joinTab, setJoinTab] = useState<'student' | 'display' | 'demo'>('student');
   const [showPinField, setShowPinField] = useState(false);
-  const [directStudentRoom, setDirectStudentRoom] = useState<string | null>(null);
-  const [allowLateJoin, setAllowLateJoin] = useState(false);
+  // QR로 들어오면 첫 그림부터 입장 화면이다. 큰 첫 화면 그림을 헛되이 받지 않는다.
+  const [directStudentRoom, setDirectStudentRoom] = useState<string | null>(qrRoom);
+  /** 저장된 자리로 다시 들어가는 중 */
+  const [resuming, setResuming] = useState(false);
   const directNameInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [joinCode, setJoinCode] = useState('');
+  const [joinCode, setJoinCode] = useState(() => qrRoom() ?? '');
   const [joinName, setJoinName] = useState('');
   const [joinPin, setJoinPin] = useState('');
   const [roomPeek, setRoomPeek] = useState<RoomPeekResult | 'NOT_FOUND' | null>(null);
@@ -211,13 +249,18 @@ export const App: React.FC = () => {
       return;
     }
     let alive = true;
-    void peekRoom(clean).then((res) => {
-      if (alive) setRoomPeek(res);
-    });
+    const look = () =>
+      void peekRoom(clean).then((res) => {
+        if (alive) setRoomPeek(res);
+      });
+    look();
+    // 입장 화면을 보는 동안 끊긴 자리 목록을 3초마다 새로 읽는다.
+    const timer = active.kind === 'portal' ? window.setInterval(look, 3000) : 0;
     return () => {
       alive = false;
+      window.clearInterval(timer);
     };
-  }, [joinCode, transportMode]);
+  }, [joinCode, transportMode, active.kind]);
 
   // Read URL query params for direct game selection / QR scan / projector / teacher reload recovery
   useEffect(() => {
@@ -243,6 +286,7 @@ export const App: React.FC = () => {
       setDirectStudentRoom(r);
       const saved = loadStudentSession();
       if (saved && saved.roomCode === r) {
+        setResuming(true);
         void reconnectRoom(saved.roomCode, saved.playerId, saved.pin, saved.playerName)
           .then((d) => {
             if (d.ok) {
@@ -254,7 +298,8 @@ export const App: React.FC = () => {
               });
             }
           })
-          .catch(() => {});
+          .catch(() => {})
+          .finally(() => setResuming(false));
       }
       return;
     }
@@ -558,6 +603,11 @@ export const App: React.FC = () => {
 
   const handleStudentJoin = async (e: React.FormEvent) => {
     e.preventDefault();
+    await enterRoom();
+  };
+
+  /** 새로 입장하거나, seat가 있으면 끊긴 그 자리로 돌아간다. */
+  const enterRoom = async (seat?: { id: string; name: string }) => {
     setBusy(true);
     setFormError(null);
     try {
@@ -574,9 +624,10 @@ export const App: React.FC = () => {
         return;
       }
       const shouldLateJoin =
-        allowLateJoin || (Boolean(roomPeek && roomPeek !== 'NOT_FOUND' && roomPeek.phase !== 'LOBBY') && !joinPin.trim());
-      const data = await joinRoom(code, joinName, joinPin || undefined, {
+        Boolean(roomPeek && roomPeek !== 'NOT_FOUND' && roomPeek.phase !== 'LOBBY') && !joinPin.trim();
+      const data = await joinRoom(code, seat?.name ?? joinName, seat ? undefined : joinPin || undefined, {
         allowLateJoin: shouldLateJoin,
+        seatId: seat?.id,
       });
       if (!data.ok || !data.roomCode || !data.playerId || !data.pin) {
         setFormError(friendlyError(data.error ?? '입장에 실패했어요.'));
@@ -779,6 +830,7 @@ export const App: React.FC = () => {
   }
 
   const savedHost = loadHostSession();
+  const awaySeats = (roomPeek && roomPeek !== 'NOT_FOUND' && roomPeek.away) || [];
   const isInProgressRoom = Boolean(roomPeek && roomPeek !== 'NOT_FOUND' && roomPeek.phase !== 'LOBBY');
 
   // U-3: Dedicated focused Student Join screen when scanned via QR (?view=student&room=XXXXXX)
@@ -824,7 +876,7 @@ export const App: React.FC = () => {
                 교실 방 코드 #{joinCode}
               </span>
               <h1 style={{ margin: '4px 0 0', fontSize: 26, fontWeight: 900, letterSpacing: '-0.03em' }}>
-                이름을 입력하고 바로 입장해요
+                {awaySeats.length > 0 ? '다시 왔군요!' : '이름을 입력하고 바로 입장해요'}
               </h1>
               {roomPeek === 'NOT_FOUND' && (
                 <div style={{ fontSize: 14, color: 'var(--accent-crimson)', fontWeight: 700 }}>
@@ -834,11 +886,30 @@ export const App: React.FC = () => {
               {roomPeek && roomPeek !== 'NOT_FOUND' && (
                 <div style={{ fontSize: 14, color: '#066E50', fontWeight: 700 }}>
                   방 확인됨 · 현재 {roomPeek.participantsCount}/30명 ·{' '}
-                  {roomPeek.phase === 'LOBBY' ? '입장 대기 중' : '진행 중 (PIN 재입장 또는 지각 합류)'}
+                  {roomPeek.phase === 'LOBBY' ? '입장 대기 중' : '게임 중'}
                 </div>
               )}
             </div>
 
+            {resuming && (
+              <div className="rejoin-now" role="status">
+                내 자리로 다시 들어가는 중이에요…
+              </div>
+            )}
+            {awaySeats.length > 0 && !resuming && (
+              <section className="rejoin" aria-label="끊긴 자리로 돌아가기">
+                <h2>하던 게임으로 돌아가요</h2>
+                <p>내 이름을 누르면 바로 이어서 해요.</p>
+                <div>
+                  {awaySeats.map((p) => (
+                    <button key={p.id} type="button" disabled={busy} onClick={() => void enterRoom(p)}>
+                      <b>{p.name}</b>
+                      {p.train && <small>{Number(p.train)}호 열차</small>}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
             <form onSubmit={handleStudentJoin} style={{ display: 'grid', gap: 12 }}>
               <label style={{ display: 'grid', gap: 6, fontSize: 14, fontWeight: 800 }}>
                 <span>내 이름</span>
@@ -854,51 +925,28 @@ export const App: React.FC = () => {
                 />
               </label>
 
-              {showPinField || isInProgressRoom ? (
+              {showPinField ? (
                 <label style={{ display: 'grid', gap: 6, fontSize: 14, fontWeight: 800 }}>
-                  <span>재입장 PIN 4자리 (끊긴 학생만 입력)</span>
+                  <span>재입장 PIN 4자리</span>
                   <input
                     className={`input-field ${joinPin ? 'mono' : ''}`}
                     inputMode="numeric"
-                    placeholder="예: 4821 (처음 입장이면 비워 두세요)"
                     value={joinPin}
                     onChange={(e) => setJoinPin(e.target.value)}
                     maxLength={4}
                   />
                 </label>
               ) : (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
-                  style={{ justifySelf: 'start', padding: '4px 2px', minHeight: 30, fontSize: 14 }}
-                  onClick={() => setShowPinField(true)}
-                >
-                  끊긴 방 재입장 PIN 입력하기
-                </button>
-              )}
-
-              {isInProgressRoom && !joinPin.trim() && (
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    fontSize: 14,
-                    fontWeight: 700,
-                    color: 'var(--ink-secondary)',
-                    padding: '8px 10px',
-                    borderRadius: 10,
-                    background: 'var(--surface-ticket)',
-                    border: '1px solid var(--border-light)',
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={allowLateJoin}
-                    onChange={(e) => setAllowLateJoin(e.target.checked)}
-                  />
-                  <span>진행 중인 방에 지각 합류 (관전)</span>
-                </label>
+                isInProgressRoom && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    style={{ justifySelf: 'start', minHeight: 44, fontSize: 14 }}
+                    onClick={() => setShowPinField(true)}
+                  >
+                    다른 폰에서 PIN으로 옮겨 오기
+                  </button>
+                )
               )}
 
               {formError && (
@@ -917,7 +965,7 @@ export const App: React.FC = () => {
               )}
 
               <button type="submit" className="btn btn-lg btn-agree" disabled={busy}>
-                {busy ? '입장 중...' : '열차에 탑승하기'}
+                {busy ? '입장 중...' : isInProgressRoom && !joinPin ? '새로 온 학생으로 타기' : '열차에 탑승하기'}
                 <ArrowRightIcon size={17} />
               </button>
             </form>
@@ -1158,7 +1206,7 @@ export const App: React.FC = () => {
                 {roomPeek && roomPeek !== 'NOT_FOUND' && (
                   <div style={{ fontSize: 13.5, color: '#066E50', fontWeight: 700 }}>
                     방 확인됨 · 현재 {roomPeek.participantsCount}/30명 ·{' '}
-                    {roomPeek.phase === 'LOBBY' ? '입장 대기 중' : '진행 중 (PIN 재입장 또는 지각 합류)'}
+                    {roomPeek.phase === 'LOBBY' ? '입장 대기 중' : '게임 중'}
                   </div>
                 )}
 

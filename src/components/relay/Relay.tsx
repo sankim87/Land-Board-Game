@@ -1,7 +1,6 @@
 // 턴제 배송 화면: 대기실 출발 설정, 교실 화면(전광판·교사), 학생 폰 입구.
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { StudentPrivateView } from '@junction/shared/types.js';
 import { STAR_POINTS } from '@junction/shared/relayRoutes.js';
 import {
   RELAY_ROUND_LIMIT,
@@ -17,7 +16,6 @@ import { GuidedTutorial } from '../tutorial/GuidedTutorial.js';
 import { Clock, headings, type Board, type Send } from './RelayParts.js';
 import { RelayPodium, useRelayAudio } from './RelayStage.js';
 import { TurnFeed, TurnNotice, TurnScores, TurnSteps } from './TurnHost.js';
-import { TurnPhone } from './TurnPhone.js';
 import './relay.css';
 import './turns.css';
 const img = (name: string) => <img src={'./assets/png/' + name + '.png'} alt="" />;
@@ -252,19 +250,5 @@ export function RelayHost({
         b.paused &&
         createPortal(<GuidedTutorial open onClose={() => setGuide(false)} />, document.body)}
     </main>
-  );
-}
-type PhoneProps = {
-  view: StudentPrivateView;
-  send: Send;
-  error?: string | null;
-  connected?: boolean;
-};
-/** 모둠이 있으면 작전 폰, 관전 학생이면 교실 화면과 같은 판을 본다. */
-export function RelayPhone(props: PhoneProps) {
-  return props.view.relay ? (
-    <TurnPhone {...props} />
-  ) : (
-    <RelayHost b={props.view.publicBoard} error={props.error} connected={props.connected} />
   );
 }

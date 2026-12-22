@@ -447,6 +447,15 @@ export function turnAction(
   x.ready = [];
   return ok;
 }
+/** 게임 중에 새로 온 학생을 지금 접속한 사람이 가장 적은 모둠에 태운다. */
+export function boardLate(e: JunctionEngine, pid: string) {
+  const r = e.relay!;
+  const here = (t: Team) => t.miners.filter((p) => connected(e, p)).length;
+  const t = r.teams.reduce((a, b) => (here(b) < here(a) ? b : a));
+  t.miners.push(pid);
+  if (r.stage === 'mine') draw(r, pid, e.round);
+}
+
 /** 접속한 학생이 모두 확정했으면 기다리지 않고 출발한다. */
 export function everyoneReady(e: JunctionEngine) {
   const r = e.relay!;
