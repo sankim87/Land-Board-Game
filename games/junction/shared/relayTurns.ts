@@ -1,6 +1,7 @@
 // 턴제 배송: 회의 → 채굴 → 확정 → 관람. 화면과 엔진이 같은 수치를 쓴다.
 import { bestPath } from './relayMap.js';
 import { getAdjacentEdges, getOtherStation } from './maps.js';
+import type { Strength, StudentCard } from './turnReport.js';
 import type { JunctionMapState, MapPresetId } from './types.js';
 
 export type TurnStage = 'meet' | 'mine' | 'commit' | 'watch';
@@ -224,6 +225,8 @@ export interface TurnPublic {
     halted: boolean;
     /** 경기가 끝난 뒤 남은 석탄(동점 가르기) */
     coal: number | null;
+    /** 경기가 끝난 뒤에만 보낸다. 학생 이름과 대표 장점 */
+    crew: StudentCard[];
   }[];
 }
 export interface TurnRival {
@@ -264,5 +267,7 @@ export interface TurnPrivate {
   dug: number;
   coal: number;
   ready: boolean;
+  /** 경기가 끝난 뒤 내 장점. 첫 번째가 결과표에 실린다. */
+  strengths: Strength[];
   assist: number;
 }

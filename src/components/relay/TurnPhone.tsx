@@ -21,6 +21,7 @@ import { STAR_POINTS } from '@junction/shared/relayRoutes.js';
 import { FlameIcon } from '../icons/GameIcons.js';
 import { RelayPodium } from './RelayStage.js';
 import { RelayQuiz } from './RelayQuiz.js';
+import { TurnResultPhone } from './TurnResult.js';
 import { EventLine, TurnScores, TurnSteps } from './TurnHost.js';
 import { Clock, Tag, code, railName, type Send } from './RelayParts.js';
 import { PhoneMap } from './PhoneMap.js';
@@ -548,6 +549,7 @@ export function TurnPhone({
           {r.stage === 'finish' && (
             <>
               <RelayPodium b={b} mine={me.id} />
+              <TurnResultPhone b={b} mine={me.id} strengths={own.strengths ?? []} />
               <TurnScores b={b} mine={me.id} />
             </>
           )}
