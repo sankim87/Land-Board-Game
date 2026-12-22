@@ -401,3 +401,6 @@ html.lbg-no-pull-refresh body {
   /* atlas.css 가 단계 줄을 숨기는 폭: 브랜드만 남기고 조작 줄을 그대로 둔다 */
   .atlas-play .atlas-topbar { grid-template-columns: 1fr; }
 }
+
+/* 대기 화면: 교사 컴퓨터가 움직임을 줄이고 있을 때의 안내 */
+.lbg-motion-notice { margin: 10px 0 0; padding: 10px 14px; border-radius: 12px; background: #FEF3C7; color: #78350F; font-size: 15px; line-height: 1.5; word-break: keep-all; }

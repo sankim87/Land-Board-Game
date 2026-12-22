@@ -8,6 +8,7 @@ import QRCode from 'qrcode';
 import { decodeCsvBytes, parseCsvText } from '../../../platform/csv/parser.js';
 import { MIXED_SAMPLE_ID, SAMPLE_CSV_PACKS, getMixedSampleQuestions, getSamplePackQuestions } from '../../../platform/csv/samples.js';
 import { buildAppUrl } from '../../../platform/shell/joinUrl.js';
+import { ClassSolved } from './ClassSolved.js';
 import { MAX_QUESTIONS, MIN_LEFT_MS, PACE_LABEL, PHASE_SECONDS, phaseSeconds, teamCountFor, type AtlasPhase, type AtlasPublicView, type TimePace } from '../../../games/color-atlas/engine/atlasGame.js';
 import { submissionLabel } from './atlasReadout.js';
 import { AtlasBoardView } from './AtlasBoardView.js';
@@ -39,6 +40,7 @@ import './atlas.css';
 import { ConfirmDialog } from '../shell/ConfirmDialog.js';
 import { LiveJoinDock } from '../shell/LiveJoinDock.js';
 import { StageFlair } from '../shell/StageFlair.js';
+import { ReducedMotionNotice } from '../shell/ReducedMotionNotice.js';
 import { AtlasFinale } from './AtlasFinale.js';
 import { CURTAIN_COVER_MS, CURTAIN_MS, PaintCurtain } from './PaintCurtain.js';
 import { FLIP_WAIT_MS, LAND_MS, PAINT_MS } from './atlasRevealTiming.js';
@@ -261,6 +263,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
         </header>
         {guide}
 
+        <ReducedMotionNotice className="atlas-lobby-notice" />
         <main className="atlas-lobby2">
           <section className="atlas-join2" aria-label="학생 입장">
             <div className="atlas-join2-qr">
@@ -556,7 +559,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
             </div>
             {reveal ? (steps && <RevealOrder pub={pub} steps={steps} />)
               : pub.duel ? <DuelTeaser pub={pub} />
-              : <p>{PHASE_STEPS[stepIdx]?.hint}</p>}
+              : <ClassSolved solved={pub.classSolved} hint={PHASE_STEPS[stepIdx]?.hint} />}
             {supportNow && (
               <ul className="atlas-support" aria-label="지원 물감">
                 <li className="is-title">지원 물감</li>

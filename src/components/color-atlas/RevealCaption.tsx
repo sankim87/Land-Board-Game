@@ -29,12 +29,13 @@ export const RevealCaption: React.FC<{ pub: AtlasPublicView; step: RevealStep; l
   if (step.kind === 'team') {
     const t = team(step.teamId);
     const captures = step.captures ?? [];
+    const land = pub.tiles.filter((x) => x.owner === step.teamId).length;
     return (
       <div className={`atlas-act is-team ${captures.length ? '' : 'is-quiet'}`} style={skin(t)}>
         {emblem(step.teamId)}
         <div>
-          <strong>{t?.name} <em>{captures.length ? `${captures.length}칸 점령!` : '새로 칠한 칸이 없어요'}</em></strong>
-          {captures.length > 0 && <p>{nameLine(captures.flatMap((c) => c.names))}</p>}
+          <strong>{t?.name} <em>{captures.length ? `${captures.length}칸 점령!` : `우리 땅 ${land}칸`}</em></strong>
+          <p>{captures.length ? nameLine(captures.flatMap((c) => c.names)) : '이번에는 새로 칠한 칸이 없어요'}</p>
         </div>
         {step.duelAhead && <span className="atlas-act-tag">물감 대결이 남았어요</span>}
       </div>

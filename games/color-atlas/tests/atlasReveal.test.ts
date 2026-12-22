@@ -176,3 +176,26 @@ describe('번개 퀴즈 관전자 예측', () => {
     expect(applyAction(g, fan.id, { type: 'lightning:guess', teamId: g.teams[1].id }, T).ok).toBe(false);
   });
 });
+
+describe('학급이 맞힌 문제 수', () => {
+  it('충전 시간에만 학급 합계를 보내고 라운드마다 0부터 센다', () => {
+    const rng = seeded();
+    const g = createAtlasGame(getMixedSampleQuestions());
+    addPlayer(g, 'p1', '지우');
+    addPlayer(g, 'p2', '유나');
+    startGame(g, 0, rng);
+    const solve = (id: string, ok: boolean) => {
+      applyAction(g, id, { type: 'quiz:pick', difficulty: 'easy' }, 1000, rng);
+      const q = g.questions.find((x) => x.id === g.players[id].currentQuestionId)!;
+      applyAction(g, id, { type: 'quiz:answer', questionId: q.id, answer: ok ? q.answer : '틀린 답' }, 1000, rng);
+    };
+    solve('p1', true);
+    solve('p2', true);
+    solve('p1', false);
+    expect(projectPublic(g, 1000).classSolved).toBe(2);
+    advancePhase(g, 2000, rng);
+    expect(projectPublic(g, 2000).classSolved).toBeNull();
+    while (g.round === 1) advancePhase(g, 3000, rng);
+    expect(projectPublic(g, 3000).classSolved).toBe(0);
+  });
+});
