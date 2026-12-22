@@ -120,3 +120,25 @@
     }
   }
 }
+.rr-small {
+  font-size: 52px;
+  border-radius: 34px;
+}
+.rr-coal {
+  background: #22313a;
+  border-radius: 24px 30px 20px 26px;
+  box-shadow: 0 8px 0 #101b21;
+}
+.rr-coal.is-wall {
+  background: #f0a312;
+  box-shadow: 0 8px 0 #a66d00;
+}
+.rr-wall i {
+  display: block;
+  width: 60px;
+  height: 100%;
+  margin: auto;
+  border: 7px solid #1d1d1d;
+  border-radius: 12px;
+  background: repeating-linear-gradient(135deg, #ffc43d 0 20px, #1d1d1d 20px 40px);
+}

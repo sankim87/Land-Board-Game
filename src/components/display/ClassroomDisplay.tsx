@@ -767,6 +767,7 @@ export const ClassroomDisplay: React.FC<ClassroomDisplayProps> = ({ roomCode, on
       {/* FULL-SCREEN SYNCED CLASSROOM DISPLAY MOTION BRIEFING (Skippable Anytime) */}
       <GuidedTutorial
         relay={view.phase === 'LOBBY' && view.relayLobby !== false}
+        turns={view.relayTurns !== false}
         open={showProjectorBriefing}
         context="display"
         projectorMode={true}

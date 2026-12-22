@@ -1,4 +1,5 @@
 import { useHops } from '../relay/useHops';
+import { useWatchShow } from './useWatchShow.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BoardToolDrawer } from '../shell/BoardToolDrawer.js';
 import * as THREE from 'three';
@@ -300,7 +301,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
   const relayPosRef = useRef(new Map<string, THREE.Vector3>());
   const fleetKey = relay ? trains.map(t => t.stationId).join('|') : '';
   const routeKey = relay ? JSON.stringify([relay.red, relay.owners, relay.options, relay.works]) : '';
-  const scoreKey = relay?.claimed.join('|');
+  const scoreKey = relay && [relay.claimed.join('|'), relay.turn?.teams.map(x => x.destination).join('|'), relay.turn?.events.length, relay.turn?.log.length, relay.stage].join('/');
   const dynamicSceneKey = useMemo(() => {
     const edgeSig = Object.values(map.edges)
       .map((e) => `${e.id}:${e.kind}:${e.ownerTrainId ?? ''}`)
@@ -433,6 +434,38 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
             subTextColor: owner?.textOnColor ?? '#fff',
             accent: true,
           } : {}),
+          // 턴제: 이 역을 노리는 모둠을 모두에게 보여 준다.
+          ...(relay.turn && relay.stage !== 'watch' && relay.turn.teams.some(x => x.destination === id) ? {
+            subText: '← ' + relay.turn.teams.filter(x => x.destination === id)
+              .map(x => curTrains.find(t => t.id === x.id)?.numberLabel).join('·') + '호',
+            subColor: '#143849',
+            subTextColor: '#fff',
+          } : {}),
+        });
+      }
+      const railMid = (edgeId: string, y: number) => {
+        const edge = curMap.edges[edgeId];
+        return curStationWorld(edge.from, y).lerp(curStationWorld(edge.to, y), 0.5);
+      };
+      for (const x of relay.turn?.barriers ?? []) {
+        if (x.brokenAt !== undefined) continue;
+        const owner = curTrains.find(t => t.id === x.teams[0]);
+        // 배송역 이름표를 가리지 않도록 반대쪽 역으로 붙인다.
+        const { from, to } = curMap.edges[x.edge];
+        const lean = deliverySet.has(from) ? 0.85 : deliverySet.has(to) ? 0.15 : 0.5;
+        list.push({
+          id: 'wall-' + x.edge, kind: 'relayMarker',
+          worldPos: curStationWorld(from, 0.7).lerp(curStationWorld(to, 0.7), lean),
+          text: '🚧 ' + x.teams.map(id => curTrains.find(t => t.id === id)?.numberLabel).join('·') + '호',
+          color: owner?.color ?? '#ff9f1c', textColor: owner?.textOnColor ?? '#fff', accent: true,
+        });
+      }
+      for (const ev of relay.turn?.events ?? []) {
+        list.push({
+          id: 'event-' + ev.team, kind: 'relayMarker',
+          worldPos: ev.kind === 'deliver' ? curStationWorld(ev.station, 1.7) : railMid(ev.edge, 1.7),
+          text: ev.kind === 'deliver' ? '+' + ev.points + '점!' : ev.kind === 'break' ? '−2칸!' : '멈춤!',
+          color: ev.kind === 'deliver' ? '#00695c' : '#c52f22', textColor: '#fff', accent: true,
         });
       }
       for (const w of relay.works ?? []) {
@@ -2114,7 +2147,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
         stripe.scale.set(len * 0.74, 0.06, 0.38);
         railGroup.add(stripe);
       }
-
+      // 관람: 공개된 동선을 모둠 색 띠로 나란히 깐다.
       const isSelected = selectedEdgeId === edge.id;
       const isDraft = draftRouteSet.has(edge.id);
       const isBuildable = buildableEdgeIds?.has(edge.id) ?? false;
@@ -2573,6 +2606,19 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
     };
   }, [fleetKey, dynamicSceneKey]);
 
+  useWatchShow({
+    board,
+    scene: sceneRef,
+    camera: cameraRef,
+    controls: controlsRef,
+    cameraGoal: cameraGoalRef,
+    host: canvasHostRef,
+    render: requestRenderRef,
+    fleet: relayFleet,
+    stationWorld,
+    homePose: computePresetCamera,
+  });
+
   const accessibleSummary = useMemo(() => {
     const trainSummary = trains
       .slice(0, 12)
@@ -2628,7 +2674,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
               <div
                 key={a.id}
                 ref={bindRef}
-                className={`b3d-tag rl-marker${a.subText ? ' has-work' : ''}`}
+                className={`b3d-tag rl-marker${a.subText ? ' has-work' : ''}${a.id.startsWith('wall-') ? ' is-wall' : ''}`}
                 style={{ background: a.color, color: a.textColor }}
               >
                 <span>{a.text}</span>

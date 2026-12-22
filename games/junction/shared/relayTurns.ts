@@ -1,0 +1,193 @@
+// 턴제 배송: 회의 → 채굴 → 확정 → 관람. 화면과 엔진이 같은 수치를 쓴다.
+import { bestPath } from './relayMap.js';
+import { getAdjacentEdges, getOtherStation } from './maps.js';
+import type { JunctionMapState, MapPresetId } from './types.js';
+
+export type TurnStage = 'meet' | 'mine' | 'commit' | 'watch';
+export const TURN_STAGES: readonly TurnStage[] = ['meet', 'mine', 'commit', 'watch'];
+export const isTurnStage = (stage: string): stage is TurnStage =>
+  (TURN_STAGES as readonly string[]).includes(stage);
+
+export const TURN_ROUNDS = 5;
+export const TURN_SECONDS = { meet: 30, mine: 40, commit: 20 } as const;
+/** 관람 시작 때 모든 동선과 바리케이드를 먼저 보여 주는 시간 */
+export const REVEAL_SECONDS = 4;
+/** 마지막 열차가 멈춘 뒤 결과를 보는 시간 */
+export const SETTLE_SECONDS = 6;
+
+/** 석탄 1칸 = 100 E */
+export const COAL = 100;
+/**
+ * 모둠 전체가 초마다 캐는 양과 정답 하나의 보너스. 접속한 인원으로 나눈다.
+ * 8×8은 배송 거리가 3분의 2라서 채굴량도 그만큼 낮춘다. 많이 캐면 석탄이 남아돌아
+ * 이동과 길막기 사이의 고민이 사라진다. 수치는 scripts/relay-turns.ts로 맞췄다.
+ */
+export const mineYield = (rows: number) => (rows >= 10 ? { rate: 8, bonus: 100 } : { rate: 5, bonus: 70 });
+export const BARRIER_COST = 1;
+/** 바리케이드를 뚫는 값. 그대로 놓은 모둠이 받는다. */
+export const BREAK_COST = 2;
+export const MAX_VIAS = 3;
+const MAX_ROUTE = 30;
+
+export const wholeCoal = (energy: number) => Math.floor(energy / COAL + 1e-9);
+/** 이 턴이 시작될 때 모든 역의 선착 기회가 다시 열린다. */
+export const reopenRound = (totalRounds: number) => Math.floor(totalRounds / 2) + 1;
+
+const RINGS: Partial<Record<MapPresetId, string>> = {
+  '8x8': 'B2 D2 F2 F4 F6 D6 B6 B4',
+  '10x10': 'B2 E2 H2 H5 H8 E8 B8 B5',
+};
+export function turnRing(map: JunctionMapState, size: MapPresetId) {
+  return (RINGS[size]?.split(' ') ?? []).map(
+    (code) => Object.values(map.stations).find((s) => s.code === code)!.id,
+  );
+}
+/**
+ * 다음 배송 후보 두 곳. 고리에서 양쪽으로 세 번째 역이라 거리가 같고 가는 길이 반드시 꺾인다.
+ * 출발역처럼 고리 밖이면 가장 가까운 모서리 역을 기준으로 삼는다.
+ */
+export function turnGoals(map: JunctionMapState, ring: string[], at: string) {
+  let i = ring.indexOf(at);
+  if (i < 0) {
+    const near = (k: number) => bestPath(map, at, [ring[k]]).length;
+    i = [0, 2, 4, 6].reduce((a, b) => (near(b) < near(a) ? b : a));
+  }
+  return [ring[(i + 3) % 8], ring[(i + 5) % 8]];
+}
+
+function permutations<T>(items: T[]): T[][] {
+  if (items.length < 2) return [items];
+  return items.flatMap((x, i) =>
+    permutations([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [x, ...rest]),
+  );
+}
+/**
+ * 들를 역을 모두 지나 목적지까지 가는 가장 짧은 동선. 누른 순서는 상관없다.
+ * 같은 선로를 두 번 지나야만 하거나 너무 길면 null.
+ */
+export function planRoute(map: JunctionMapState, from: string, vias: string[], to: string) {
+  let best: string[] | null = null;
+  for (const order of permutations(vias)) {
+    const route: string[] = [];
+    let at = from;
+    for (const stop of [...order, to]) {
+      if (stop === at) continue;
+      const leg = bestPath(map, at, [stop], route);
+      if (!leg.length) {
+        at = '';
+        break;
+      }
+      route.push(...leg);
+      at = stop;
+    }
+    // 중간에 목적지를 지나면 거기서 배송이 끝나므로 그 뒤는 동선이 아니다.
+    if (at !== to || !route.length || stationsOn(map, from, route).slice(1, -1).includes(to)) continue;
+    if (route.length <= MAX_ROUTE && (!best || route.length < best.length)) best = route;
+  }
+  return best;
+}
+/** 동선이 지나는 역. 출발역을 포함한다. */
+export function stationsOn(map: JunctionMapState, from: string, route: string[]) {
+  const stops = [from];
+  for (const id of route) stops.push(getOtherStation(map.edges[id], stops[stops.length - 1]));
+  return stops;
+}
+/** 열차가 서 있는 역에 닿은 선로에는 놓을 수 없다. 막힌 모둠에게도 돌아갈 기회를 남긴다. */
+export function barrierBlockReason(map: JunctionMapState, edge: string, trainStations: string[]) {
+  const rail = map.edges[edge];
+  if (!rail) return '선로를 다시 골라 주세요.';
+  if (trainStations.includes(rail.from) || trainStations.includes(rail.to))
+    return '열차가 서 있는 역 바로 옆은 막을 수 없어요.';
+  return null;
+}
+export function barrierRails(map: JunctionMapState, trainStations: string[]) {
+  return Object.keys(map.edges).filter((id) => !barrierBlockReason(map, id, trainStations));
+}
+/** 석탄을 캔 비율대로 1칸씩 나눈다. 남는 칸은 나머지가 큰 사람부터 받는다. */
+export function dealCoal(total: number, dug: Record<string, number>) {
+  const people = Object.keys(dug);
+  const sum = people.reduce((a, p) => a + dug[p], 0);
+  const exact = people.map((p) => ({ p, x: sum ? (total * dug[p]) / sum : total / people.length }));
+  const out = Object.fromEntries(exact.map(({ p, x }) => [p, Math.floor(x + 1e-9)]));
+  let left = total - Object.values(out).reduce((a, b) => a + b, 0);
+  for (const { p } of exact.sort((a, b) => (b.x % 1) - (a.x % 1))) {
+    if (left-- <= 0) break;
+    out[p]++;
+  }
+  return out;
+}
+/** 두 역이 이웃인지 확인할 때 쓰는 선로 */
+export const railBetween = (map: JunctionMapState, a: string, b: string) =>
+  getAdjacentEdges(map, a).find((e) => getOtherStation(e, a) === b)?.id;
+
+/** 관람 중 한 박자에 일어난 일 */
+export type TurnEvent =
+  | { team: string; kind: 'deliver'; station: string; points: number; first: boolean; star: boolean }
+  | { team: string; kind: 'break' | 'stop'; edge: string; owners: string[] };
+
+export interface TurnBarrierPublic {
+  edge: string;
+  teams: string[];
+  /** 이번 관람에서 여기에 막힌 모둠 */
+  hits: string[];
+  /** 뚫린 박자. 그 뒤에 오는 열차는 그냥 지나간다. */
+  brokenAt?: number;
+}
+export interface TurnPublic {
+  coalUnit: number;
+  /** 관람에서 동선을 먼저 보여 주는 중 */
+  reveal: boolean;
+  reopen: number;
+  barriers: TurnBarrierPublic[];
+  /** 지난 턴 바리케이드. 회의·확정에서 되짚어 본다. */
+  lastBarriers: TurnBarrierPublic[];
+  /** 방금 한 박자에 일어난 일 */
+  events: TurnEvent[];
+  /** 이번 관람 전체 기록 */
+  log: TurnEvent[];
+  teams: {
+    id: string;
+    destination?: string;
+    planned: boolean;
+    ready: number;
+    members: number;
+    /** 관람 때만 공개하는 동선 전체 */
+    route: string[];
+    /** 동선에서 이미 지난 칸 수 */
+    done: number;
+    /** 이번 관람에서 이동에 쓰는 칸 수. 관람 때만 공개한다. */
+    fuel: number | null;
+    halted: boolean;
+    /** 경기가 끝난 뒤 남은 석탄(동점 가르기) */
+    coal: number | null;
+  }[];
+}
+export interface TurnRival {
+  id: string;
+  coal: number;
+  destination?: string;
+  distance: number;
+  lastRoute: string[];
+}
+export interface TurnPrivate {
+  /** 이번 턴 내 담당 */
+  map: boolean;
+  scout: boolean;
+  signal: boolean;
+  duties: { name: string; me: boolean; map: boolean; scout: boolean; signal: boolean; ready: boolean }[];
+  route: string[];
+  vias: string[];
+  /** 정찰 담당에게만 보인다 */
+  rivals: TurnRival[];
+  /** 신호 담당에게만 보인다 */
+  stars: string[];
+  barrier: string | null;
+  payer: string | null;
+  paidByMe: boolean;
+  /** 확정 때 나눠 받은 내 석탄 칸 */
+  lumps: number;
+  dug: number;
+  coal: number;
+  ready: boolean;
+  assist: number;
+}

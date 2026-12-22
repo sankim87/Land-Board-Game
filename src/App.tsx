@@ -112,7 +112,8 @@ export const App: React.FC = () => {
   const [hostStage, setHostStage] = useState<HostStage>('lobby');
   const followingRef = useRef(false);
   const [guideRelay, setGuideRelay] = useState(true);
-  const openRules = (relay = false) => { setGuideRelay(relay); setTutorialOpen(true); };
+  const [guideTurns, setGuideTurns] = useState(true);
+  const openRules = (relay = false, turns = true) => { setGuideRelay(relay); setGuideTurns(turns); setTutorialOpen(true); };
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [demoCtx, setDemoCtx] = useState<DemoSwitchContext | null>(null);
   const [transportMode, setTransportMode] = useState<TransportMode | null>(null);
@@ -773,7 +774,7 @@ export const App: React.FC = () => {
           onOpenTutorial={openRules}
           onExit={() => void exitToPortal({ clearHost: true })}
         />
-        <GuidedTutorial relay={guideRelay} open={tutorialOpen} context="teacher" onClose={() => setTutorialOpen(false)} />
+        <GuidedTutorial relay={guideRelay} turns={guideTurns} open={tutorialOpen} context="teacher" onClose={() => setTutorialOpen(false)} />
         {demoBar}
         {overlays}
       </>
@@ -791,7 +792,7 @@ export const App: React.FC = () => {
           onOpenTutorial={openRules}
           onExit={() => void exitToPortal({ clearStudent: true })}
         />
-        <GuidedTutorial relay={guideRelay} open={tutorialOpen} context="student" onClose={() => setTutorialOpen(false)} />
+        <GuidedTutorial relay={guideRelay} turns={guideTurns} open={tutorialOpen} context="student" onClose={() => setTutorialOpen(false)} />
         {refreshGuard}
         {demoBar}
         {overlays}
@@ -964,7 +965,7 @@ export const App: React.FC = () => {
           </div>
         </main>
 
-        <GuidedTutorial relay={guideRelay} open={tutorialOpen} context="student" onClose={() => setTutorialOpen(false)} />
+        <GuidedTutorial relay={guideRelay} turns={guideTurns} open={tutorialOpen} context="student" onClose={() => setTutorialOpen(false)} />
         {overlays}
       </div>
     );
@@ -1277,7 +1278,7 @@ export const App: React.FC = () => {
 
       </main>
 
-      <GuidedTutorial relay={guideRelay} open={tutorialOpen} context="portal" onClose={() => setTutorialOpen(false)} />
+      <GuidedTutorial relay={guideRelay} turns={guideTurns} open={tutorialOpen} context="portal" onClose={() => setTutorialOpen(false)} />
       {overlays}
     </div>
   );

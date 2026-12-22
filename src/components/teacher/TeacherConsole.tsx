@@ -29,7 +29,7 @@ import {
   TrainIcon,
   UsersIcon,
 } from '../icons/GameIcons.js';
-import { RELAY_SCENE_BEATS } from '@junction/shared/briefing.js';
+import { RELAY_SCENE_BEATS, TURN_SCENE_BEATS } from '@junction/shared/briefing.js';
 import { TUTORIAL_STEP_BEATS as CLASSIC_BEATS } from '../tutorial/GuidedTutorial.js';
 import { CsvUploadModal } from './CsvUploadModal.js';
 import { AudioControls } from '../../audio/AudioControls.js';
@@ -40,7 +40,7 @@ interface TeacherConsoleProps {
   roomCode: string;
   hostToken: string;
   onOpenDisplayWindow: (roomCode: string) => void;
-  onOpenTutorial: (relay?: boolean) => void;
+  onOpenTutorial: (relay?: boolean, turns?: boolean) => void;
   onExit: () => void;
 }
 
@@ -80,22 +80,23 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
   useAnnounceHostStage(!stagePhase ? null : stagePhase === 'LOBBY' ? 'lobby' : stagePhase === 'DEBRIEF' ? 'result' : 'playing');
   const [classic3D, setClassic3D] = useState(false);
   const live = view?.publicBoard.phase === 'LOBBY' && view.publicBoard.relayLobby !== false;
-  const setLive = (live: boolean) => {
+  const turns = view?.publicBoard.relayTurns !== false;
+  const setLive = (live: boolean, nextTurns = turns) => {
     setAutoGuide(false);
-    send('teacher:setRelayLobby', { live });
+    send('teacher:setRelayLobby', { live, turns: nextTurns });
   };
-  const TUTORIAL_STEP_BEATS = live ? RELAY_SCENE_BEATS : CLASSIC_BEATS;
+  const TUTORIAL_STEP_BEATS = !live ? CLASSIC_BEATS : turns ? TURN_SCENE_BEATS : RELAY_SCENE_BEATS;
   const TUTORIAL_STEP_COUNT = TUTORIAL_STEP_BEATS.length;
   const [autoGuide, setAutoGuide] = useState(false);
   const sync = view?.publicBoard.tutorialSync;
   useEffect(() => {
-    if (!live || !autoGuide || !sync?.active || sync.stepIdx >= RELAY_SCENE_BEATS.length - 1) return;
-    const last = sync.beatIdx + 1 >= RELAY_SCENE_BEATS[sync.stepIdx];
+    if (!live || !autoGuide || !sync?.active || sync.stepIdx >= TUTORIAL_STEP_BEATS.length - 1) return;
+    const last = sync.beatIdx + 1 >= TUTORIAL_STEP_BEATS[sync.stepIdx];
     const timer = window.setTimeout(() => send('teacher:setTutorialSync', {
       active: true, stepIdx: sync.stepIdx + Number(last), beatIdx: last ? 0 : sync.beatIdx + 1,
     }), beatDuration(last));
     return () => window.clearTimeout(timer);
-  }, [live, autoGuide, sync?.active, sync?.stepIdx, sync?.beatIdx, send]);
+  }, [live, turns, autoGuide, sync?.active, sync?.stepIdx, sync?.beatIdx, send]);
   const [csvOpen, setCsvOpen] = useState(false);
   const { joinUrl: studentUrl, dataUrl: qrDataUrl } = useRoomJoinQr(roomCode, 220);
   const [adjustReason, setAdjustReason] = useState('');
@@ -288,7 +289,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
           <button className="btn btn-sm btn-outline" onClick={() => window.open(studentUrl, '_blank')}>
             학생 폰
           </button>
-          <button className="btn btn-sm btn-ghost" onClick={() => onOpenTutorial(live)}>
+          <button className="btn btn-sm btn-ghost" onClick={() => onOpenTutorial(live, turns)}>
             <BookIcon size={15} /> 규칙·Q&amp;A
           </button>
           <AudioControls buttonStyle={{ padding: '6px 10px', minHeight: 38 }} />
@@ -359,7 +360,7 @@ export const TeacherConsole: React.FC<TeacherConsoleProps> = ({
               </div>
 
               <div className="rl-mode"><button aria-pressed={live} onClick={()=>setLive(true)}>릴레이 배송</button><button aria-pressed={!live} onClick={()=>setLive(false)}>철도 협상</button></div>
-              {live ? <RelayLaunch count={view.participants.length} send={send} pack={view.csvStats.packName}/> : <>
+              {live ? <RelayLaunch turns={turns} setTurns={(v) => setLive(true, v)} count={view.participants.length} send={send} pack={view.csvStats.packName}/> : <>
               {/* PAIRING MODE PILLS */}
               <div className="jx-mode-strip" role="radiogroup" aria-label="열차 편성 모드">
                 {(

@@ -1,6 +1,10 @@
+import type { TurnPrivate, TurnPublic, TurnStage } from './relayTurns.js';
 import type { QuizQuestionPublicForStudent } from './types.js';
 export type QuizOrder = 'tiered' | 'random' | 'sequence';
-export type RelayStage = 'drive' | 'plan' | 'vote' | 'reveal' | 'finish';
+export type RelayStage = 'drive' | 'plan' | 'vote' | 'reveal' | 'finish' | TurnStage;
+/** 1초마다 판이 달라져서 시계만이 아니라 전체 상태를 보내야 하는 단계 */
+export const isLiveStage = (stage?: RelayStage) =>
+  stage === 'drive' || stage === 'mine' || stage === 'watch';
 export const RELAY_ROUND_LIMIT = 12;
 export const REGROUP_SECONDS = 15;
 // Timer-only packets update remaining time without refreshing the relay snapshot.
@@ -16,6 +20,8 @@ export function regroupSeconds(board: {
 }
 export interface RelayPublic {
   stage: RelayStage;
+  /** 턴제 경기에서만 있다 */
+  turn?: TurnPublic;
   paired?: boolean;
   signals: boolean;
   /** 공사 구간 켜짐 */
@@ -50,6 +56,7 @@ export interface RelayPublic {
 }
 export interface RelayPrivate {
   id: string;
+  turn?: TurnPrivate;
   role: 'driver' | 'power';
   energy: number;
   myTurn: boolean;

@@ -1,0 +1,466 @@
+// 턴제 학생 폰. 회의와 확정 때는 담당마다 다른 정보를 보고 말로 나눈다.
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { soundEngine } from '@platform/audio/soundEngine.js';
+import type { StudentPrivateView } from '@junction/shared/types.js';
+import {
+  BARRIER_COST,
+  BREAK_COST,
+  COAL,
+  MAX_VIAS,
+  barrierRails,
+  stationsOn,
+} from '@junction/shared/relayTurns.js';
+import { bestPath } from '@junction/shared/relayMap.js';
+import { STAR_POINTS } from '@junction/shared/relayRoutes.js';
+import { TransitBoardCanvas } from '../board/TransitBoardCanvas.js';
+import { GuidedTutorial } from '../tutorial/GuidedTutorial.js';
+import { FlameIcon } from '../icons/GameIcons.js';
+import { RelayPodium } from './RelayStage.js';
+import { RelayQuiz } from './RelayQuiz.js';
+import { EventLine, TurnScores, TurnSteps } from './TurnHost.js';
+import { Clock, Tag, code, headings, railName, type Send } from './RelayParts.js';
+
+const DUTY = { map: '지도', scout: '정찰', signal: '신호' } as const;
+type Duty = keyof typeof DUTY;
+const dutyNames = (d: Record<Duty, boolean>) =>
+  (Object.keys(DUTY) as Duty[])
+    .filter((k) => d[k])
+    .map((k) => DUTY[k])
+    .join('·');
+
+export function TurnPhone({
+  view,
+  send,
+  error,
+  connected = true,
+}: {
+  view: StudentPrivateView;
+  send: Send;
+  error?: string | null;
+  connected?: boolean;
+}) {
+  const b = view.publicBoard,
+    r = b.relay!,
+    turn = r.turn!,
+    me = view.relay!,
+    own = me.turn!;
+  const t = b.trains.find((x) => x.id === me.id)!,
+    team = r.teams.find((x) => x.id === me.id)!,
+    shared = turn.teams.find((x) => x.id === me.id)!;
+  const [guide, setGuide] = useState(false);
+  const [mode, setMode] = useState<'route' | 'block'>('route');
+  const [spy, setSpy] = useState<string | null>(null);
+  const page = useRef<HTMLElement>(null);
+  useEffect(() => {
+    page.current?.scrollTo(0, 0);
+    setGuide(false);
+    setSpy(null);
+    // 혼자 지도와 정찰을 함께 맡으면 회의는 동선부터, 확정은 길막기부터 연다.
+    setMode(r.stage === 'commit' ? 'block' : 'route');
+  }, [r.stage, b.round, b.paused]);
+  const prev = useRef({ steps: team.steps, score: t.score });
+  useEffect(() => {
+    if (t.score > prev.current.score) soundEngine.playDelivery();
+    else if (team.steps > prev.current.steps) soundEngine.playRailClack();
+    prev.current = { steps: team.steps, score: t.score };
+  }, [team.steps, t.score]);
+
+  const act = (action: string, more: Record<string, unknown> = {}) =>
+    send('student:' + action, { round: b.round, ...more });
+  const planning = r.stage === 'meet' || r.stage === 'commit';
+  const drawing = planning && own.map && !!me.destination && !b.paused && (!own.scout || mode === 'route');
+  const blocking = planning && own.scout && !b.paused && !drawing;
+  const stops = stationsOn(b.map, t.stationId, own.route);
+  const need = own.route.length;
+  const fuel = own.coal - (own.payer ? BARRIER_COST : 0);
+  const here = code(b, t.stationId);
+  const rails = blocking
+    ? barrierRails(
+        b.map,
+        b.trains.map((x) => x.stationId),
+      )
+    : [];
+  const spied = own.rivals.find((x) => x.id === spy);
+
+  const toggleVia = (station: string) => {
+    const vias = own.vias.includes(station)
+      ? own.vias.filter((v) => v !== station)
+      : [...own.vias, station].slice(-MAX_VIAS);
+    act('turnRoute', { vias });
+  };
+  const map = (
+    <div className="rl-sheet rl-track tn-map">
+      <TransitBoardCanvas
+        board={b}
+        relayRoute={me}
+        phone
+        fill
+        rulers={false}
+        defaultTilted={false}
+        highlightTrainId={t.id}
+        fitStationIds={
+          blocking || spied
+            ? Object.keys(b.map.stations)
+            : [t.stationId, ...(me.destination ? stops : []), ...team.goals]
+        }
+        cameraKey={b.round + r.stage + mode + (spy ?? '')}
+        ghostPathEdgeIds={spied?.lastRoute}
+        onStationClick={drawing ? toggleVia : undefined}
+        pickableStationIds={
+          drawing
+            ? new Set(Object.keys(b.map.stations).filter((id) => id !== t.stationId && id !== me.destination))
+            : undefined
+        }
+        selectedEdgeId={blocking ? own.barrier : null}
+        onEdgeClick={
+          blocking
+            ? (e) => {
+                if (rails.includes(e.id)) act('turnBarrier', { edge: own.barrier === e.id ? null : e.id });
+              }
+            : undefined
+        }
+      />
+    </div>
+  );
+  const modes = own.map && own.scout && planning && !!me.destination && (
+    <div className="tn-modes" role="group" aria-label="지도에서 할 일">
+      <button aria-pressed={mode === 'route'} onClick={() => setMode('route')}>
+        동선 그리기
+      </button>
+      <button aria-pressed={mode === 'block'} onClick={() => setMode('block')}>
+        길막기 고르기
+      </button>
+    </div>
+  );
+
+  const goalButtons = r.stage === 'meet' && (
+    <div className="tn-goals">
+      {team.goals.map((id) => {
+        const rivals = turn.teams.filter((x) => x.destination === id && x.id !== t.id);
+        return (
+          <button
+            key={id}
+            disabled={!own.map || b.paused}
+            aria-pressed={me.destination === id}
+            onClick={() => act('turnDestination', { station: id })}
+          >
+            <b>
+              {code(b, id)} · {bestPath(b.map, t.stationId, [id]).length}칸
+            </b>
+            <small>
+              {r.claimed.includes(id) ? '3점' : '선착 5점'}
+              {rivals.length > 0 && ' · 경쟁 ' + rivals.length + '팀'}
+            </small>
+          </button>
+        );
+      })}
+    </div>
+  );
+  const pilot = own.duties.find((d) => d.map)?.name;
+  const needCoal = Math.max(0, need * COAL - Math.floor(me.energy) - own.assist);
+  const budget = r.stage === 'meet' && (
+    <p className="tn-budget">
+      {!me.destination ? (
+        own.map ? (
+          <>두 역 가운데 한 곳을 골라요. 거리는 같아요.</>
+        ) : (
+          <>{pilot} 님이 목적지를 골라요. 의견을 말해 주세요.</>
+        )
+      ) : (
+        <>
+          동선 <b>{need}칸</b> · 지금 석탄 <b>{Math.floor((me.energy + own.assist) / COAL)}칸</b>
+          {own.assist > 0 && ' (추격 지원 포함)'} ·{' '}
+          {needCoal ? (
+            <>
+              이번 턴에 <b>{Math.ceil(needCoal / COAL)}칸</b> 더 캐면 도착
+            </>
+          ) : (
+            <b>지금도 도착할 수 있어요</b>
+          )}
+        </>
+      )}
+    </p>
+  );
+
+  const scouting = own.scout && (!own.map || mode === 'block' || !me.destination);
+  const hint = (
+    <>
+      {drawing && (
+        <div className="tn-line">
+          <span>
+            역을 누르면 그 역을 거쳐 가요{' '}
+            <b>
+              {own.vias.length}/{MAX_VIAS}
+            </b>
+          </span>
+          {own.vias.length > 0 && <button onClick={() => act('turnRoute', { vias: [] })}>최단길로</button>}
+        </div>
+      )}
+      {scouting && (
+        <div className="tn-line">
+          <span>
+            {own.barrier ? (
+              <>
+                막을 선로 <b>{railName(b, own.barrier)}</b>
+              </>
+            ) : (
+              '지도에서 선로를 누르면 막을 곳으로 골라요'
+            )}
+          </span>
+          {own.barrier && <button onClick={() => act('turnBarrier', { edge: null })}>지우기</button>}
+        </div>
+      )}
+    </>
+  );
+  const duty = (
+    <>
+      {scouting && (
+        <section className="tn-card" aria-label="정찰 정보">
+          <h2>
+            정찰 <small>상대를 읽고 막을 선로를 골라요</small>
+          </h2>
+          <div className="tn-rivals">
+            {own.rivals.map((x) => (
+              <button
+                key={x.id}
+                className="tn-rival"
+                aria-pressed={spy === x.id}
+                disabled={!x.lastRoute.length}
+                onClick={() => setSpy(spy === x.id ? null : x.id)}
+              >
+                <Tag b={b} id={x.id} />
+                <span>
+                  석탄 <b>{x.coal}칸</b>
+                </span>
+                <span>
+                  {x.destination ? code(b, x.destination) + '까지 ' + x.distance + '칸' : '목적지 고르는 중'}
+                </span>
+                <small>{x.lastRoute.length ? (spy === x.id ? '닫기' : '지난 길') : ''}</small>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+      {own.signal && (
+        <section className="tn-card" aria-label="신호 정보">
+          <h2>
+            신호 <small>내 폰에만 보여요. 말로 알려 주세요</small>
+          </h2>
+          <p>
+            ★길{' '}
+            {me.star ? (
+              <b>확보했어요. 다음 배송 +{STAR_POINTS}점</b>
+            ) : own.stars.length ? (
+              <>
+                <b>{own.stars.map((id) => railName(b, id)).join(' · ')}</b> 지나면 다음 배송 +{STAR_POINTS}점
+              </>
+            ) : (
+              '이번 턴에는 없어요'
+            )}
+          </p>
+          <p>
+            지난 바리케이드{' '}
+            {turn.lastBarriers.length
+              ? turn.lastBarriers.map((x) => (
+                  <span key={x.edge} className="tn-past">
+                    {x.teams.map((id) => (
+                      <Tag key={id} b={b} id={id} />
+                    ))}{' '}
+                    {railName(b, x.edge)}
+                    {x.hits.length ? ' ' + x.hits.length + '팀 막음' : ' 빗나감'}
+                  </span>
+                ))
+              : '없었어요'}
+          </p>
+        </section>
+      )}
+    </>
+  );
+
+  const commit = r.stage === 'commit' && (
+    <section className="tn-card tn-commit" aria-label="석탄 나누기">
+      <div className="tn-coal" aria-hidden>
+        {Array.from({ length: Math.min(14, own.coal) }, (_, i) => (
+          <i key={i} className={own.payer && i === Math.min(14, own.coal) - 1 ? 'is-wall' : ''} />
+        ))}
+      </div>
+      <p>
+        석탄 <b>{own.coal}칸</b> = 이동 <b>{fuel}칸</b> + 길막기 <b>{own.payer ? 1 : 0}칸</b>
+        <br />
+        {fuel >= need ? (
+          <>
+            <b className="tn-good">{code(b, stops[need])} 도착!</b> {fuel - need}칸 남아요
+          </>
+        ) : (
+          <>
+            <b>{code(b, stops[Math.max(0, fuel)])}</b>까지 가요. 목적지까지 {need - fuel}칸 남아요
+          </>
+        )}
+      </p>
+      {own.payer ? (
+        <div className="tn-line">
+          <span>
+            🚧 {own.barrier && railName(b, own.barrier)} · {own.payer} 님이 석탄 1칸을 넣었어요
+          </span>
+          {own.paidByMe && (
+            <button disabled={b.paused} onClick={() => act('turnPay', { on: false })}>
+              빼기
+            </button>
+          )}
+        </div>
+      ) : (
+        <button
+          className="tn-pay"
+          disabled={b.paused || !own.barrier || own.lumps < BARRIER_COST}
+          onClick={() => act('turnPay')}
+        >
+          {own.barrier
+            ? own.lumps
+              ? '내 석탄 1칸으로 ' + railName(b, own.barrier) + ' 막기'
+              : '내 석탄이 없어요. 친구에게 부탁하세요'
+            : '막을 선로를 고르면 길막기를 할 수 있어요'}
+          <small>
+            내가 캔 석탄 {own.lumps}칸 · 부딪힌 열차가 {BREAK_COST}칸을 우리에게 내요
+          </small>
+        </button>
+      )}
+      <button
+        className="tn-ready"
+        aria-pressed={own.ready}
+        disabled={b.paused}
+        onClick={() => act('turnReady', { on: !own.ready })}
+      >
+        {own.ready ? '✓ 확정했어요' : '이대로 확정'}
+        <small>
+          {shared.ready}/{shared.members}명
+        </small>
+      </button>
+    </section>
+  );
+
+  const events = turn.log.filter(
+    (ev) => ev.team === me.id || (ev.kind !== 'deliver' && ev.owners.includes(me.id)),
+  );
+  const watching = r.stage === 'watch' && (
+    <section className="tn-watch">
+      <strong>고개를 들어 전광판을 보세요</strong>
+      <div className="tn-train" style={{ background: t.color, color: t.textOnColor }}>
+        {t.numberLabel}호 · {here}
+      </div>
+      <p>
+        {turn.reveal
+          ? '모든 동선을 공개하고 있어요'
+          : shared.halted && shared.destination
+            ? '바리케이드 앞에 멈췄어요'
+            : shared.destination
+              ? shared.done + '/' + shared.route.length + '칸 이동 · 석탄 ' + shared.fuel + '칸'
+              : '배송 완료!'}
+      </p>
+      {events.length > 0 && (
+        <ul>
+          {events.map((ev, i) => (
+            <li key={i}>
+              <EventLine b={b} ev={ev} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+  const mining = r.stage === 'mine' && (
+    <>
+      <div className="rl-meter">
+        <div>
+          <strong>
+            <FlameIcon /> 석탄 {own.coal}칸
+          </strong>
+          <span>
+            {own.coal >= need ? '도착할 만큼 모았어요' : '도착까지 ' + (need - own.coal) + '칸 더'} · 내가 캔{' '}
+            {(own.dug / COAL).toFixed(1)}칸
+          </span>
+        </div>
+        <progress max={need * COAL} value={Math.min(me.energy, need * COAL)} />
+      </div>
+      {me.question && (
+        <RelayQuiz
+          q={me.question}
+          paused={b.paused}
+          error={error}
+          right="정답! 석탄을 더 캤어요."
+          charging="자동 채굴"
+          onAnswer={(answer, serial) => act('relayAnswer', { answer, serial })}
+        />
+      )}
+    </>
+  );
+  return (
+    <main
+      ref={page}
+      className={
+        'rl rl-mobile tn-phone' + (r.stage === 'finish' || r.stage === 'commit' ? ' is-' + r.stage : '')
+      }
+    >
+      {guide &&
+        createPortal(<GuidedTutorial relay turns open onClose={() => setGuide(false)} />, document.body)}
+      <div className="rl-device">
+        <header>
+          <b style={{ background: t.color, color: t.textOnColor }}>{t.numberLabel}호</b>
+          <strong>{headings[r.stage]}</strong>
+          <span className="rl-fill" />
+          <span>
+            {b.round}/{b.totalRounds}턴
+          </span>
+          <Clock b={b} />
+        </header>
+        {r.stage !== 'finish' && <TurnSteps b={b} />}
+        {!connected && (
+          <div role="alert" className="rl-offline">
+            연결이 잠시 끊겼어요. 자동으로 다시 연결하고 있어요…
+          </div>
+        )}
+        {error && <div role="alert">{error}</div>}
+        <div className="rl-body">
+          {(b.paused || r.stage === 'finish') && (
+            <button onClick={() => setGuide(true)}>모션 규칙 다시 보기</button>
+          )}
+          {planning && (
+            <>
+              <div className="tn-duty">
+                {own.duties.map((d, i) => (
+                  <span key={i} className={(d.ready ? 'is-ready' : '') + (d.me ? ' is-me' : '')}>
+                    <b>{dutyNames(d)}</b> {d.name}
+                    {d.me && '(나)'}
+                    {d.ready && ' ✓'}
+                  </span>
+                ))}
+              </div>
+              {goalButtons}
+              {budget}
+              {modes}
+              {map}
+              {hint}
+              {r.stage === 'commit' ? (
+                <>
+                  {own.scout ? duty : null}
+                  {commit}
+                  {own.scout ? null : duty}
+                </>
+              ) : (
+                duty
+              )}
+            </>
+          )}
+          {mining}
+          {watching}
+          {r.stage === 'finish' && (
+            <>
+              <RelayPodium b={b} mine={me.id} />
+              <TurnScores b={b} mine={me.id} />
+            </>
+          )}
+        </div>
+      </div>
+    </main>
+  );
+}
