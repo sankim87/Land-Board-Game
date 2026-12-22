@@ -9,11 +9,13 @@ const teamStyle = (t: PublicTrainSummary) =>
 
 /** 경기를 시작할 때와 다시 들어왔을 때 우리 열차를 화면 가득 보여 준다. 5초 뒤 저절로 닫힌다. */
 export function TeamIntro({
+  auto,
   t,
   here,
   me,
   onClose,
 }: {
+  auto: boolean;
   t: PublicTrainSummary;
   here: string;
   me: string;
@@ -24,9 +26,14 @@ export function TeamIntro({
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     button.current?.focus();
-    const timer = window.setTimeout(() => close.current(), 5000);
-    return () => window.clearTimeout(timer);
-  }, []);
+    const timer = auto ? window.setTimeout(() => close.current(), 5000) : undefined;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close.current(); };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [auto]);
   return (
     <div className="tn-intro" role="dialog" aria-modal="true" aria-label="우리 열차" style={teamStyle(t)} onClick={onClose}>
       <p>우리 열차는</p>

@@ -474,6 +474,7 @@ export function fbSubscribeDisplayWith(
 }
 
 export interface PlayerFeedHandlers {
+  canRedial?: () => boolean;
   onState: (view: StudentPrivateView | null) => void;
   onToast: (ok: boolean, message: string) => void;
   onConnection: (connected: boolean) => void;
@@ -500,6 +501,7 @@ export function fbSubscribePlayerWith(
   /** 답을 기다리는 접속 신호를 보낸 시각. 0이면 기다리지 않는다. */
   let waiting = 0;
   let silent = false;
+  let acknowledged = false;
   /** 마지막으로 새로 이은 시각 */
   let dialed = Date.now();
   let closed = false;
@@ -517,37 +519,48 @@ export function fbSubscribePlayerWith(
     });
   };
 
+  // 이전 연결의 늦은 응답이 새 연결 상태를 덮어쓰지 않게 한다.
+  let generation = 0;
+  let registered = false;
+  const beat = async () => {
+    if (!online || waiting || closed) return;
+    const current = generation;
+    waiting = Date.now();
+    try {
+      if (!registered) {
+        await onDisconnect(presRef).remove();
+        if (closed || current !== generation) return;
+        registered = true;
+      }
+      await set(presRef, { at: serverTimestamp() });
+      if (closed || current !== generation) return;
+      waiting = 0;
+      if (!acknowledged || silent) h.onConnection(true);
+      acknowledged = true;
+      silent = false;
+    } catch {
+      if (closed || current !== generation) return;
+      waiting = 0;
+      silent = true;
+      h.onConnection(false);
+    }
+  };
   unsubs.push(
     onValue(ref(db, '.info/connected'), (s) => {
-      const ok = s.val() === true;
-      online = ok;
+      generation++;
+      online = s.val() === true;
       dialed = Date.now();
       waiting = 0;
+      registered = false;
+      acknowledged = false;
       silent = false;
-      h.onConnection(ok);
-      if (ok) {
-        onDisconnect(presRef)
-          .remove()
-          .then(() => set(presRef, { at: serverTimestamp() }))
-          .then(() => setTimeout(beat, 1_000))
-          .catch(() => undefined);
-      }
+      if (online) void beat();
+      else h.onConnection(false);
     }),
   );
-  // 와이파이가 조용히 끊기면 Firebase는 1분 가까이 모른다. 8초마다 살아 있다고 알려 교사가 바로 알게 한다.
-  const beat = () => {
-    if (!online || waiting || closed) return;
-    waiting = Date.now();
-    set(presRef, { at: serverTimestamp() })
-      .catch(() => undefined)
-      .then(() => {
-        waiting = 0;
-        if (silent && online) h.onConnection(true);
-        silent = false;
-      });
-  };
   const beatTimer = setInterval(beat, PRESENCE_BEAT_MS);
   const redial = () => {
+    if (globalThis.navigator?.onLine === false || h.canRedial?.() === false) return;
     dialed = Date.now();
     goOffline(db);
     goOnline(db);

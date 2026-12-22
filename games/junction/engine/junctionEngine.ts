@@ -164,9 +164,6 @@ export class JunctionEngine {
       }
     }
 
-    if (this.participants.size >= 30) {
-      return { ok: false, error: '최대 30명까지 입장할 수 있어요.' };
-    }
     const late = this.phase !== 'LOBBY';
     if (late && !options?.allowLateJoin) {
       return { ok: false, error: '이미 게임이 시작되었어요. 기존 이름과 4자리 PIN으로 재접속해 주세요.' };
@@ -183,6 +180,9 @@ export class JunctionEngine {
       }
     }
 
+    if (this.participants.size >= 30) {
+      return { ok: false, error: '최대 30명까지 입장할 수 있어요.' };
+    }
     this.idCounter += 1;
     const participant: RoomParticipant = {
       id: `p_${this.idCounter}`,

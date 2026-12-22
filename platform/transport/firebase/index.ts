@@ -163,6 +163,7 @@ export async function fbSubscribePlayer(
   const uid = await ensureUid();
   return fbSubscribePlayerWith(ensureApp().db, uid, code, {
     ...h,
+    canRedial: () => !activeHostSessions.size,
     onConnection: (ok) => {
       connectedNow = ok;
       h.onConnection(ok);
@@ -172,7 +173,7 @@ export async function fbSubscribePlayer(
 
 /** 끊겨 있으면 재시도 간격을 기다리지 않고 바로 다시 잇는다. */
 export function fbWake(force = false): void {
-  if (!db || (connectedNow && !force)) return;
+  if (!db || activeHostSessions.size || globalThis.navigator?.onLine === false || (connectedNow && !force)) return;
   goOffline(db);
   goOnline(db);
 }

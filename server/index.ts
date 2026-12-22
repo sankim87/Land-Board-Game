@@ -227,6 +227,7 @@ app.post('/api/rooms/:code/join', (req, res) => {
     return;
   }
   if (pin) clearPinFailures(room.engine.roomCode, ip);
+  roomManager.awaitStudent(room, joined.participant.id);
   roomManager.broadcastRoomState(room);
   res.status(200).json({
     ok: true,
@@ -269,6 +270,7 @@ app.post('/api/rooms/:code/reconnect', (req, res) => {
     return;
   }
   clearPinFailures(room.engine.roomCode, ip);
+  roomManager.awaitStudent(room, reconnected.participant.id);
   roomManager.broadcastRoomState(room);
   res.json({
     ok: true,

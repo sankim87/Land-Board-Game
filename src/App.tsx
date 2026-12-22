@@ -256,7 +256,7 @@ const AppViews: React.FC = () => {
       });
     look();
     // 입장 화면을 보는 동안 끊긴 자리 목록을 3초마다 새로 읽는다.
-    const timer = active.kind === 'portal' ? window.setInterval(look, 3000) : 0;
+    const timer = active.kind === 'portal' ? window.setInterval(() => { if (!document.hidden) look(); }, 3000) : 0;
     return () => {
       alive = false;
       window.clearInterval(timer);

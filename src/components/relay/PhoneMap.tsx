@@ -15,9 +15,11 @@ type Point = { x: number; y: number };
 
 /** 내용이 같으면 예전 객체를 돌려준다. 서버가 초마다 새 객체를 보내도 다시 그리지 않는다. */
 export function useSame<T>(value: T): T {
+  const kept = useRef<{ input: T; text: string | undefined; value: T } | null>(null);
+  if (kept.current && Object.is(kept.current.input, value)) return kept.current.value;
   const text = JSON.stringify(value);
-  const kept = useRef({ text, value });
-  if (kept.current.text !== text) kept.current = { text, value };
+  if (!kept.current || kept.current.text !== text) kept.current = { input: value, text, value };
+  else kept.current.input = value;
   return kept.current.value;
 }
 
@@ -219,7 +221,10 @@ export function PhoneMap({
     from.current = fingers.current.size ? { cam, ...middle() } : null;
   };
   const down = (e: PointerEvent) => {
+    cancelAnimationFrame(frame.current);
     if (!fingers.current.size) moved.current = false;
+    // 누른 SVG 요소에서 캡처해야 짧은 탭도 원래 역에 전달된다.
+    (e.target as Element).setPointerCapture(e.pointerId);
     fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     grab();
   };
@@ -232,7 +237,6 @@ export function PhoneMap({
       if (Math.hypot(now.at.x - start.at.x, now.at.y - start.at.y) < 8 && Math.abs(now.gap - start.gap) < 8) return;
       moved.current = true;
       setFree(true);
-      box.current?.setPointerCapture(e.pointerId);
     }
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
@@ -247,7 +251,8 @@ export function PhoneMap({
     });
   };
   const up = (e: PointerEvent) => {
-    fingers.current.delete(e.pointerId);
+    if (!fingers.current.delete(e.pointerId)) return;
+    cancelAnimationFrame(frame.current);
     grab();
   };
   const zoom = (k: number) => {
@@ -270,6 +275,7 @@ export function PhoneMap({
       onPointerMove={move}
       onPointerUp={up}
       onPointerCancel={up}
+      onLostPointerCapture={up}
     >
       <svg viewBox={`${cam.x - w / 2} ${cam.y - h / 2} ${w} ${h}`} role="group" aria-label="작전 지도">
         <Ground map={map} />

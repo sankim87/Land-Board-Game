@@ -49,6 +49,7 @@ export interface TurnTeam {
   lumps: Record<string, number>;
   dug: Record<string, number>;
   ready: string[];
+  late?: string[];
   /** 지난 관람에서 실제로 지난 선로 */
   lastRoute: string[];
   done: number;
@@ -144,9 +145,12 @@ function isBotTeam(e: JunctionEngine, t: Team) {
 /** 담당은 턴마다 한 자리씩 돈다. 끊긴 학생은 건너뛰므로 담당이 비지 않는다. */
 function duties(e: JunctionEngine, t: Team) {
   const people = crew(e, t);
-  const n = people.length;
+  // 턴 도중 합류한 학생은 신호를 함께 보고 다음 회의부터 순번에 넣는다.
+  const late = e.relay!.turn.teams[t.id].late;
+  const original = people.filter((id) => !late?.includes(id));
+  const n = original.length || people.length;
   return people.map((pid, i) => {
-    const seat = (((i - (e.round - 1)) % n) + n) % n;
+    const seat = original.length && late?.includes(pid) ? 4 : (((i - (e.round - 1)) % n) + n) % n;
     return {
       pid,
       map: seat === 0,
@@ -184,6 +188,7 @@ export function openMeeting(e: JunctionEngine) {
   s.events = [];
   for (const t of r.teams) {
     const x = s.teams[t.id];
+    x.late = [];
     x.vias = [];
     x.route = t.destination ? (planRoute(e.map, t.at, [], t.destination) ?? []) : [];
     x.barrier = null;
@@ -658,6 +663,7 @@ export function boardLate(e: JunctionEngine, pid: string) {
   const here = (t: Team) => t.miners.filter((p) => connected(e, p)).length;
   const t = r.teams.reduce((a, b) => (here(b) < here(a) ? b : a));
   t.miners.push(pid);
+  (r.turn.teams[t.id].late ??= []).push(pid);
   if (r.stage === 'mine') draw(r, pid, e.round);
 }
 

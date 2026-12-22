@@ -602,6 +602,7 @@ export class FirebaseHostSession {
     this.quietUids.delete(uid);
     if (!online) this.lastBeat.delete(uid);
     if (online) {
+      this.lastBeat.set(uid, Date.now());
       this.presentUids.add(uid);
       const pid = this.bindings[uid];
       if (pid && this.room.engine.participants.has(pid)) {
@@ -775,6 +776,7 @@ export class FirebaseHostSession {
       const sess = this.sessionForStudent(uid, playerId);
       this.manager.attachClient(sess);
     } else {
+      this.manager.awaitStudent(this.room, playerId, PRESENCE_STALE_MS);
       const priv = this.room.engine.projectStudentPrivate(playerId);
       if (priv) this.pendingPriv.set(uid, stripPublicBoard(priv));
     }

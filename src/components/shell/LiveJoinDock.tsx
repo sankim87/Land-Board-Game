@@ -174,7 +174,7 @@ export const LiveJoinDock: React.FC<LiveJoinDockProps> = ({ roomCode, qrSrc, joi
                       ? `연결이 ${a.value}초째 끊겨 있어요.`
                       : `3분 안에 연결이 ${a.value}번 끊겼어요.`}
                   </p>
-                  <p>QR을 다시 찍고 자기 이름을 누르면 돌아와요.</p>
+                  <p>{rejoinNote ?? 'QR을 다시 찍어 입장해 주세요.'}</p>
                 </div>
                 <div className="lbg-drop-actions">
                   <button type="button" onClick={() => setBig(true)}>QR 크게</button>
@@ -205,8 +205,7 @@ export const LiveJoinDock: React.FC<LiveJoinDockProps> = ({ roomCode, qrSrc, joi
               <small>방 코드</small>
               <strong className="lbg-livejoin-code">{roomCode}</strong>
               {joinHint && <span className="lbg-livejoin-hint">{joinHint}</span>}
-              <p>나갔던 학생은 QR을 다시 찍고 자기 이름을 누르면 돌아와요.</p>
-              {rejoinNote && <p>{rejoinNote}</p>}
+              <p>{rejoinNote ?? 'QR을 다시 찍어 입장해 주세요.'}</p>
               <div className="lbg-livejoin-off">
                 <b>지금 끊긴 학생 {offline.length}명</b>
                 {offline.length > 0 ? (

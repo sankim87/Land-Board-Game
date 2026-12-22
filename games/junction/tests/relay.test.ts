@@ -191,6 +191,19 @@ describe('저장과 복구', () => {
 });
 
 describe('방 연동', () => {
+  it('구독 없이 끝난 입장만 만료하고 접속을 마친 학생은 유지한다', () => {
+    const manager = new RoomManager(false);
+    const room = manager.adoptRoom(game(4));
+    const [a, b] = [...room.engine.participants.values()];
+    manager.awaitStudent(room, a.id, 0);
+    manager.awaitStudent(room, b.id, 0);
+    manager.attachClient({ roomCode: room.engine.roomCode, role: 'student', playerId: b.id, ws: { readyState: 1, send() {} } });
+    manager.tickNow();
+    expect(a.connected).toBe(false);
+    expect(b.connected).toBe(true);
+    expect(room.engine.reclaimSeat(a.id).ok).toBe(true);
+    manager.destroy();
+  });
   it('학생은 교사 명령을 쓸 수 없고, 없어진 명령은 경기 상태를 바꾸지 않는다', () => {
     const manager = new RoomManager(false);
     try {

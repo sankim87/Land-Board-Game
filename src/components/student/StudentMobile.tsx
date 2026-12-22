@@ -22,7 +22,7 @@ interface StudentMobileProps {
 }
 
 export const StudentMobile: React.FC<StudentMobileProps> = ({ roomCode, playerId, pin, onExit }) => {
-  const { view, connected, error, toast, transportMode, send, retryConnection } =
+  const { view, connected, error, toast, toastId, transportMode, send, retryConnection } =
     useRoomConnection<StudentPrivateView>({
       roomCode,
       role: 'student',
@@ -60,7 +60,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({ roomCode, playerId
   }
 
   if (pub.relay && view.relay)
-    return <TurnPhone view={view} send={send} error={error || toast} connected={connected} onRetry={retryConnection} />;
+    return <TurnPhone view={view} send={send} error={error || toast} toastId={toastId} connected={connected} onRetry={retryConnection} />;
   // 결과 화면에 새로 온 학생은 모둠이 없어서 교실 화면과 같은 판을 본다.
   if (pub.relay)
     return (

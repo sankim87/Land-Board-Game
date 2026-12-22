@@ -44,13 +44,13 @@ const dutyNames = (d: Partial<Record<Duty, boolean>>) =>
 
 /** 내가 누른 결과. 서버가 확인해 주기 전까지만 화면에 먼저 쓴다. */
 type Guess = Partial<TurnPrivate> & { destination?: string };
-function useGuess(sent: NonNullable<StudentPrivateView['relay']>, stage: string, error?: string | null) {
+function useGuess(sent: NonNullable<StudentPrivateView['relay']>, stage: string, toastId?: number) {
   const [draft, setDraft] = useState<Guess | null>(null);
   const real: Guess = { ...sent.turn, destination: sent.destination };
   const settled =
     !!draft &&
     (Object.keys(draft) as (keyof Guess)[]).every((k) => JSON.stringify(draft[k]) === JSON.stringify(real[k]));
-  useEffect(() => setDraft(null), [stage, error, settled]);
+  useEffect(() => setDraft(null), [stage, toastId, settled]);
   useEffect(() => {
     if (!draft) return undefined;
     const timer = window.setTimeout(() => setDraft(null), 4000);
@@ -68,12 +68,14 @@ export function TurnPhone({
   view,
   send,
   error,
+  toastId,
   connected = true,
   onRetry,
 }: {
   view: StudentPrivateView;
   send: Send;
   error?: string | null;
+  toastId?: number;
   connected?: boolean;
   onRetry?: () => void;
 }) {
@@ -81,14 +83,14 @@ export function TurnPhone({
     r = b.relay!,
     turn = r.turn,
     sent = view.relay!;
-  const { me, own, guess } = useGuess(sent, b.round + r.stage, error);
+  const { me, own, guess } = useGuess(sent, b.round + r.stage, toastId);
   const t = b.trains.find((x) => x.id === me.id)!,
     team = r.teams.find((x) => x.id === me.id)!,
     shared = turn.teams.find((x) => x.id === me.id)!;
   const here = code(b, t.stationId);
   const readyCount = shared.ready + Number(own.ready) - Number(sent.turn.ready);
-  const away = (b.presence ?? []).filter((p) => !p.connected && p.trainNumber === t.numberLabel);
-  const [intro, setIntro] = useState(r.stage !== 'finish');
+  const away = (b.presence ?? []).filter((p) => p.id !== view.me.playerId && !p.connected && p.trainNumber === t.numberLabel);
+  const [intro, setIntro] = useState<'auto' | 'manual' | null>(r.stage !== 'finish' ? 'auto' : null);
   const [guide, setGuide] = useState(false);
   const [mode, setMode] = useState<'route' | 'block'>('route');
   const [spy, setSpy] = useState<string | null>(null);
@@ -417,7 +419,8 @@ export function TurnPhone({
   );
   const watching = r.stage === 'watch' && (
     <section className="tn-watch">
-      <strong>고개를 들어 전광판을 보세요</strong>
+      <strong>{turn.act ? (turn.act.team === me.id ? '우리 열차 차례예요!' :
+        <>지금 전광판은 <Tag b={b} id={turn.act.team} /> 차례예요</>) : '고개를 들어 전광판을 보세요'}</strong>
       <TrainTrack t={t} here={here} team={shared} goal={shared.destination && code(b, shared.destination)} />
       <p>
         {turn.reveal
@@ -480,11 +483,11 @@ export function TurnPhone({
           document.body,
         )}
       {intro && (
-        <TeamIntro t={t} here={here} me={view.me.playerName} onClose={() => setIntro(false)} />
+        <TeamIntro auto={intro === 'auto'} t={t} here={here} me={view.me.playerName} onClose={() => setIntro(null)} />
       )}
       <div className="rl-device" style={{ '--team': t.color, '--team-ink': t.textOnColor, '--team-dark': t.darkColor, '--team-soft': t.softBg } as CSSProperties}>
         <header className="tp-head">
-          <button className="tp-mine" onClick={() => setIntro(true)} aria-label="우리 열차 크게 보기">
+          <button className="tp-mine" onClick={() => setIntro('manual')} aria-label="우리 열차 크게 보기">
             <TrainArt t={t} />
             <span>
               <small>우리 열차</small>

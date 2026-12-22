@@ -29,6 +29,7 @@ export interface RoomConnectionState<T extends AnyRoleView> {
   connected: boolean;
   error: string | null;
   toast: string | null;
+  toastId: number;
   transportMode: TransportMode | null;
   /** Firebase 모드에서 학생·전광판이 내려받았을 것으로 추정되는 누적 전송량 (바이트) */
   usageBytes: number | null;
@@ -80,6 +81,7 @@ export function useRoomConnection<T extends AnyRoleView>(
   const [error, setErrorRaw] = useState<string | null>(null);
   // 내부 오류 문구(Firebase·네트워크 등)는 화면에 그대로 내보내지 않는다.
   const setError = useCallback((msg: string | null) => setErrorRaw(msg === null ? null : friendlyError(msg)), []);
+  const [toastId, setToastId] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [transportMode, setTransportMode] = useState<TransportMode | null>(null);
   const [usageBytes, setUsageBytes] = useState<number | null>(null);
@@ -99,6 +101,7 @@ export function useRoomConnection<T extends AnyRoleView>(
   }, []);
 
   const showToast = useCallback((msg: string) => {
+    setToastId((id) => id + 1);
     setToast(friendlyError(msg));
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
@@ -591,6 +594,7 @@ export function useRoomConnection<T extends AnyRoleView>(
     connected,
     error,
     toast,
+    toastId,
     transportMode,
     usageBytes,
     send,
