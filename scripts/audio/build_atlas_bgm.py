@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """컬러 아틀라스 BGM 4곡을 만들고, 자연스럽게 반복되는 파일로 자른다.
 
-1) 새 원본 만들기 (유료, 곡당 0.10달러, 환경변수 GEMINI_API_KEY 필요):
-   python3 scripts/audio/build_atlas_bgm.py generate atlas-lobby --masters /tmp/atlas-bgm
+1) 새 원본 4곡 만들기 (환경변수 GEMINI_API_KEY와 ffmpeg 필요):
+   python3 scripts/audio/build_atlas_bgm.py generate --masters /tmp/atlas-bgm
+   유료 API를 4번 부른다 (곡당 0.10달러, 모두 0.40달러. 2026-12-22 기준).
+   본게임 곡(atlas-play)을 먼저 만들고, 나머지 3곡은 그 곡을 음색 참고로 쓴다.
+   한 곡만 다시 만들 때는 generate 뒤에 곡 이름을 붙인다. 이때 atlas-play.mp3 원본이 이미 있어야 한다.
 2) 원본을 반복 재생용 MP3로 바꾸기 (ffmpeg, numpy 필요):
    python3 scripts/audio/build_atlas_bgm.py build --masters /tmp/atlas-bgm
 
@@ -75,6 +78,8 @@ def generate(name: str, masters: Path) -> None:
     masters.mkdir(parents=True, exist_ok=True)
     parts: list[dict] = [{"text": TRACKS[name][0]}]
     if name != "atlas-play":
+        if not (masters / "atlas-play.mp3").exists():
+            raise SystemExit(f"{name}: 참고할 {masters / 'atlas-play.mp3'}가 없다. 곡 이름 없이 generate를 먼저 실행한다.")
         ref = subprocess.run(
             ["ffmpeg", "-v", "error", "-ss", "40", "-t", "30", "-i", str(masters / "atlas-play.mp3"),
              "-b:a", "192k", "-f", "mp3", "-"], check=True, capture_output=True).stdout
