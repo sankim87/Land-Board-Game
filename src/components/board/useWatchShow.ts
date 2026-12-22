@@ -113,6 +113,7 @@ class Sparks {
   }
 }
 
+type V3 = [number, number, number];
 interface Rail {
   team: number;
   order: number;
@@ -242,22 +243,37 @@ export function useWatchShow(stage: Stage) {
       const group = new THREE.Group();
       group.position.copy(a).lerp(c, 0.5);
       group.rotation.y = -Math.atan2(c.z - a.z, c.x - a.x);
-      const planks = Array.from({ length: 6 }, (_, i) => {
-        const plank = new THREE.Mesh(
-          box,
-          new THREE.MeshBasicMaterial({ color: i % 2 ? '#20242b' : '#ffb521', transparent: true }),
-        );
-        plank.scale.set(0.16, 0.32, 0.2);
-        plank.position.set(0, 0.56, (i - 2.5) * 0.2);
-        group.add(plank);
-        return plank;
-      });
-      for (const z of [-0.45, 0.45]) {
-        const post = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: '#59616b', transparent: true }));
-        post.scale.set(0.1, 0.56, 0.1);
-        post.position.set(0, 0.28, z);
-        group.add(post);
-        planks.push(post);
+      const planks: THREE.Mesh[] = [];
+      const part = (hex: THREE.ColorRepresentation, size: V3, place: V3, turn: V3 = [0, 0, 0]) => {
+        const mesh = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: hex, transparent: true }));
+        mesh.scale.set(...size);
+        mesh.position.set(...place);
+        mesh.rotation.set(...turn);
+        group.add(mesh);
+        planks.push(mesh);
+      };
+      // 모둠이 놓은 바리케이드와 공사는 가로대, 낙석은 바윗돌, 차량 고장은 기울어진 화차로 구분한다.
+      const look = b.teams.length ? 'works' : b.hazard;
+      if (look === 'rocks')
+        for (let i = 0; i < 9; i++) {
+          const size = 0.42 - (i % 4) * 0.06;
+          const up = i < 6 ? 0.18 : 0.46;
+          part(
+            ['#8d8178', '#6f655e', '#a3968b'][i % 3],
+            [size, size * 0.85, size],
+            [Math.sin(i * 2.4) * 0.3, up, Math.cos(i * 2.4) * (i < 6 ? 0.45 : 0.2)],
+            [i * 0.7, i * 1.3, i * 0.4],
+          );
+        }
+      else if (look === 'breakdown') {
+        part('#a8452f', [0.95, 0.42, 0.5], [0, 0.5, 0], [0.32, 0.3, 0.12]);
+        part('#5d2a20', [0.8, 0.12, 0.38], [0, 0.74, -0.08], [0.32, 0.3, 0.12]);
+        for (const [x, z] of [[-0.3, -0.24], [0.3, -0.24], [-0.3, 0.3], [0.45, 0.5]])
+          part('#23272d', [0.22, 0.22, 0.08], [x, 0.2, z], [0, 0.3, 0.78]);
+      } else {
+        const stripe = b.teams.length ? '#ffb521' : '#ff6a2b';
+        for (let i = 0; i < 6; i++) part(i % 2 ? (b.teams.length ? '#20242b' : '#fff4e6') : stripe, [0.16, 0.32, 0.2], [0, 0.56, (i - 2.5) * 0.2]);
+        for (const z of [-0.45, 0.45]) part('#59616b', [0.1, 0.56, 0.1], [0, 0.28, z]);
       }
       const lamp = new THREE.Sprite(
         new THREE.SpriteMaterial({
@@ -269,7 +285,7 @@ export function useWatchShow(stage: Stage) {
           toneMapped: false,
         }),
       );
-      lamp.position.y = 0.86;
+      lamp.position.y = look === 'works' ? 0.86 : 1.05;
       group.add(lamp);
       group.visible = b.brokenAt === undefined;
       root.add(group);

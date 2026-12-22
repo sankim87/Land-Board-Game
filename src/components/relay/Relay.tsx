@@ -46,7 +46,7 @@ export function RelayLaunch({ send, count, pack }: { send: Send; count: number; 
   return (
     <div className="rl-launch">
       <strong>회의 → 채굴 → 확정 → 관람을 5턴 반복해요</strong>
-      <div className="rl-launch-meta">한 턴 약 1분 50초 · 전체 약 9분 · 선착 5점 / 이후 3점</div>
+      <div className="rl-launch-meta">한 턴 약 2분 10초 · 전체 약 11분 · 역마다 3~9점 · 최대 5모둠</div>
       <div className="rl-picks" role="group" aria-label="지도 크기">
         {['8x8', '10x10'].map((s) => (
           <button key={s} aria-pressed={s === size} onClick={() => set(s)}>

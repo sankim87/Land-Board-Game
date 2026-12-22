@@ -1,6 +1,6 @@
 // 관람 자막: 지금 장면 모둠의 상황판, 사건 자막, 이번 턴 결과표.
 import { useEffect, useReducer, useRef } from 'react';
-import { BREAK_COST, type TurnAct } from '@junction/shared/relayTurns.js';
+import { BREAK_COST, HAZARDS, type HazardKind, type TurnAct } from '@junction/shared/relayTurns.js';
 import { actStatus } from '../board/actScene.js';
 import { competitionRank } from './RelayStage.js';
 import './turn-show.css';
@@ -33,15 +33,18 @@ const Tags = ({ b, ids }: { b: Board; ids: string[] }) => (
     ))}
   </>
 );
-/** 길을 막은 것의 이름. 주인이 없으면 길에서 난 사고다. */
-const Cause = ({ b, owners }: { b: Board; owners: string[] }) =>
-  owners.length ? (
-    <>
-      <Tags b={b} ids={owners} /> 바리케이드
-    </>
-  ) : (
-    <>길 위 사고</>
-  );
+/** 길을 막은 것의 이름: 사고, 바리케이드, 또는 둘 다 */
+const Cause = ({ b, by }: { b: Board; by: { owners: string[]; hazard?: HazardKind } }) => (
+  <>
+    {by.hazard && HAZARDS[by.hazard]}
+    {by.hazard && by.owners.length > 0 && ' · '}
+    {by.owners.length > 0 && (
+      <>
+        <Tags b={b} ids={by.owners} /> 바리케이드
+      </>
+    )}
+  </>
+);
 const pips = (n: number, className: string) =>
   Array.from({ length: Math.max(0, n) }, (_, i) => <i key={className + i} className={className} />);
 
@@ -74,7 +77,7 @@ export function ActPanel({ b, act }: { b: Board; act: TurnAct }) {
           <>
             {stop?.kind === 'stop' ? (
               <>
-                <Cause b={b} owners={stop.owners} />에 막혔어요
+                <Cause b={b} by={stop} /> 때문에 막혔어요
               </>
             ) : act.steps.length ? (
               '석탄을 다 썼어요'
@@ -93,7 +96,7 @@ export function ActPanel({ b, act }: { b: Board; act: TurnAct }) {
         tone: 'is-break',
         body: (
           <>
-            🚧 <Cause b={b} owners={s.now.owners} />! <b>석탄 −{BREAK_COST}칸</b>
+            {s.now.hazard ? '⚠' : '🚧'} <Cause b={b} by={s.now} />! <b>석탄 −{BREAK_COST}칸</b>
             {s.now.owners.length > 0 && (
               <small>
                 낸 석탄은 <Tags b={b} ids={s.now.owners} />가 받아요
@@ -107,7 +110,7 @@ export function ActPanel({ b, act }: { b: Board; act: TurnAct }) {
         tone: 'is-break',
         body: (
           <>
-            🚧 <Cause b={b} owners={s.now.owners} />! <b>멈춤</b>
+            {s.now.hazard ? '⚠' : '🚧'} <Cause b={b} by={s.now} />! <b>멈춤</b>
             <small>뚫으려면 석탄 {BREAK_COST}칸이 있어야 해요</small>
           </>
         ),
@@ -215,7 +218,8 @@ export function TurnResults({ b }: { b: Board }) {
               (sum, ev) => sum + (ev.kind === 'break' && ev.owners.includes(t.id) ? BREAK_COST / ev.owners.length : 0),
               0,
             );
-            const cost = caught.reduce((sum, id) => sum + (wall?.lost?.[id] ?? 0), 0);
+            // 사고와 겹친 자리는 누구 때문에 놓쳤는지 나눌 수 없어 적지 않는다.
+            const cost = wall?.hazard ? 0 : caught.reduce((sum, id) => sum + (wall?.lost?.[id] ?? 0), 0);
             return (
               <tr key={t.id} style={{ ['--i' as string]: i }}>
                 <td>{competitionRank(scores, t.score)}</td>
@@ -237,7 +241,8 @@ export function TurnResults({ b }: { b: Board }) {
                   {hits.length
                     ? hits.map((ev) => (
                         <span key={ev.edge} className="is-bad">
-                          {ev.owners.length ? <Tags b={b} ids={ev.owners} /> : '사고'} {ev.kind === 'break' ? '−' + BREAK_COST + '칸' : '멈춤'}
+                          {ev.hazard && HAZARDS[ev.hazard] + ' '}
+                          <Tags b={b} ids={ev.owners} /> {ev.kind === 'break' ? '−' + BREAK_COST + '칸' : '멈춤'}
                         </span>
                       ))
                     : '–'}

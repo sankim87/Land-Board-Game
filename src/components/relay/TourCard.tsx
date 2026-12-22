@@ -1,5 +1,6 @@
 // 결과가 나오기 전, 순회 카메라가 비추는 열차를 소개하는 카드. 공개된 정보만 보여 준다.
 import { bestPath } from '@junction/shared/relayMap.js';
+import { cargoPoints } from '@junction/shared/relayTurns.js';
 import { switchTour, useTour } from '../board/useTrainTour.js';
 import { competitionRank } from './RelayStage.js';
 import './turn-show.css';
@@ -24,7 +25,8 @@ export function TourCard({ b }: { b: Board }) {
             {x.destination ? (
               <>
                 {' → '}
-                <b>{code(b, x.destination)}</b> {bestPath(b.map, t.stationId, [x.destination]).length}칸
+                <b>{code(b, x.destination)}</b> {bestPath(b.map, t.stationId, [x.destination]).length}칸 ·{' '}
+                {cargoPoints(b.relay!.turn.cargo, x.destination, !b.relay!.claimed.includes(x.destination))}점 화물
               </>
             ) : (
               ' · 목적지 고르는 중'
