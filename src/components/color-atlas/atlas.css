@@ -438,18 +438,6 @@
 .atlas-tile.is-captured .atlas-coordinate rect { fill: #172554; stroke: #fff; stroke-width: 2px; }
 .atlas-tile.is-captured .atlas-tile-label { fill: #fff; }
 .atlas-tile.is-flipped .atlas-coordinate rect { fill: #FCD34D; stroke: #422006; stroke-width: 2px; }
-.atlas-stinger { position: absolute; inset: 0; z-index: 8; display: grid; place-items: center; pointer-events: none; background: rgba(15, 23, 42, .25); animation: atlas-st-fade 1.4s ease both; }
-.atlas-stinger-band { display: flex; align-items: baseline; gap: 22px; padding: 22px 56px; width: 100%; justify-content: center; color: #fff;
-  background: linear-gradient(90deg, transparent, #1E293B 12%, #1E293B 88%, transparent); animation: atlas-st-slide 1.4s cubic-bezier(.2, .9, .2, 1) both; }
-.atlas-stinger.is-charge .atlas-stinger-band { background: linear-gradient(90deg, transparent, #0E7490 12%, #0E7490 88%, transparent); }
-.atlas-stinger.is-deploy .atlas-stinger-band { background: linear-gradient(90deg, transparent, #7C3AED 12%, #7C3AED 88%, transparent); }
-.atlas-stinger.is-lightning .atlas-stinger-band { background: linear-gradient(90deg, transparent, #B45309 12%, #B45309 88%, transparent); }
-.atlas-stinger.is-reveal .atlas-stinger-band { background: linear-gradient(90deg, transparent, #BE123C 12%, #BE123C 88%, transparent); }
-.atlas-stinger-band span { font-size: 22px; font-weight: 800; letter-spacing: .2em; opacity: .8; }
-.atlas-stinger-band b { font-size: 56px; letter-spacing: -0.02em; }
-.atlas-stinger-band em { font-style: normal; font-size: 24px; font-weight: 700; opacity: .85; }
-@keyframes atlas-st-fade { 0%, 100% { opacity: 0; } 12%, 82% { opacity: 1; } }
-@keyframes atlas-st-slide { 0% { transform: translateX(-60%) skewX(-12deg); } 18% { transform: translateX(0) skewX(0); } 80% { transform: translateX(0); } 100% { transform: translateX(60%) skewX(12deg); } }
 .atlas-crate-banner { position: absolute; z-index: 6; top: 84px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 14px 24px; border-radius: 20px;
   background: linear-gradient(135deg, #FEF3C7, #FDE68A); border: 3px solid #F59E0B; box-shadow: 0 16px 40px -16px rgba(146, 64, 14, .6); animation: atlas-pop .5s cubic-bezier(.2, 1.6, .4, 1) both; }
 .atlas-crate-banner > span { font-size: 48px; animation: atlas-wiggle 1.2s ease-in-out infinite; }
@@ -701,7 +689,6 @@
   .atlas-room-code.is-huge { justify-content: center; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .atlas-stinger { display: none; }
   .atlas-island-ping { animation: none; }
 }
 
@@ -922,24 +909,11 @@
 
 /* ==========================================================================
  * 2026-12-18 전광판 시네마틱 연출
- * 1. 단계 전환: 레터박스(위아래 띠) → 색 띠가 닦아내듯 열림 → 제목이 흐림에서 또렷해짐 → 퇴장 (2.2초)
- * 2. 카메라: 단계마다 보드가 살짝 확대된 채 들어와 제자리로 (useCameraShot, 1.6초)
+ * 1. 단계 전환: 붓칠 커튼 (PaintCurtain.tsx, atlas-paint.css, 2.5초)
+ * 2. 카메라: 평면 보드는 살짝 확대된 채 들어와 제자리로 (useCameraShot, 1.6초). 3D 섬은 AtlasIsland3D의 scene이 맡는다
  * 3. 객체 등장: 현황판·점수판·언더독 상자·판정 자막이 순서대로 미끄러져 들어온다
  * ========================================================================== */
 .atlas-cam-shot { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; transform-origin: 50% 55%; will-change: transform; }
-.atlas-stinger { background: radial-gradient(ellipse at center, rgba(15, 23, 42, .12), rgba(15, 23, 42, .55)); animation: atlas-st-fade 2.2s ease both; }
-.atlas-letterbox { position: absolute; left: 0; right: 0; height: 9%; background: #020617; }
-.atlas-letterbox.is-top { top: 0; animation: atlas-lb-top 2.2s cubic-bezier(.7, 0, .2, 1) both; }
-.atlas-letterbox.is-bottom { bottom: 0; animation: atlas-lb-bottom 2.2s cubic-bezier(.7, 0, .2, 1) both; }
-@keyframes atlas-lb-top { 0% { transform: translateY(-100%); } 18%, 80% { transform: translateY(0); } 100% { transform: translateY(-100%); } }
-@keyframes atlas-lb-bottom { 0% { transform: translateY(100%); } 18%, 80% { transform: translateY(0); } 100% { transform: translateY(100%); } }
-.atlas-stinger-band { animation: atlas-st-wipe 2.2s cubic-bezier(.2, .9, .2, 1) both; }
-.atlas-stinger-band > * { animation: atlas-st-title 2.2s ease both; }
-.atlas-stinger-band > span { animation-delay: .05s; }
-.atlas-stinger-band > em { animation-delay: .15s; }
-@keyframes atlas-st-fade { 0%, 100% { opacity: 0; } 8%, 86% { opacity: 1; } }
-@keyframes atlas-st-wipe { 0% { clip-path: inset(0 50% 0 50%); opacity: 1; transform: none; } 22%, 78% { clip-path: inset(0 0 0 0); opacity: 1; transform: none; } 100% { clip-path: inset(0 0 0 0); opacity: 0; transform: scale(1.04); } }
-@keyframes atlas-st-title { 0%, 14% { opacity: 0; filter: blur(8px); letter-spacing: .3em; } 34%, 80% { opacity: 1; filter: blur(0); } 100% { opacity: 0; filter: blur(4px); } }
 
 /* 현황판: 단계마다 왼쪽에서 흐림 → 또렷 */
 .atlas-phase-banner { animation: atlas-obj-in .7s .35s cubic-bezier(.2, .9, .2, 1) both; }
@@ -1239,10 +1213,13 @@
   justify-items: center;
   gap: 8px;
   text-align: center;
-  background: radial-gradient(circle at 50% 46%, color-mix(in srgb, var(--team) 55%, transparent) 0%, #0b1a26ee 62%);
+  background: radial-gradient(circle at 50% 46%, color-mix(in srgb, var(--team) 55%, transparent) 0%, #0b1a269e 72%);
   pointer-events: none;
   opacity: 0;
 }
+/* 우승 팀이 떠오르면 점수 막대는 물러나고, 뒤에서 섬과 물감 폭죽이 보인다 */
+.af-bars { transition: opacity .5s ease; }
+.atlas-finale.is-won .af-bars { opacity: 0; }
 .af-rays {
   position: absolute;
   left: 50%;
