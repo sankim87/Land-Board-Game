@@ -486,6 +486,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
     .map((t) => ({ tileKey: (t.diplomacy as { tileKey: string }).tileKey, color: t.main, text: t.name.split(' ')[0] }));
   const peace = pub.teams.filter((t) => t.diplomacy?.kind === 'PEACE');
   const crateNow = pub.lastCrate && pub.lastCrate.round === pub.round && pub.phase === 'CHARGE' && crateShownFor !== pub.round ? pub.lastCrate : null;
+  const supportNow = pub.phase === 'CHARGE' && pub.lastSupport?.round === pub.round ? pub.lastSupport : null;
   const teamName = (id: string) => pub.teams.find((t) => t.id === id)?.name ?? '';
 
   return (
@@ -567,6 +568,18 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
                 <span>포위 {reveal.flippedKeys.length}칸</span>
               </div>
             ) : <p>{PHASE_STEPS[stepIdx]?.hint}</p>}
+            {supportNow && (
+              <ul className="atlas-support" aria-label="지원 물감">
+                <li className="is-title">지원 물감</li>
+                {supportNow.teams.map((x) => (
+                  <li key={x.teamId}>
+                    <img src={emblemAsset(x.teamId)} onError={svgFallback} alt="" />
+                    <span>{teamName(x.teamId).split(' ')[0]} {x.missing}명 부족</span>
+                    <b>+{x.total}</b>
+                  </li>
+                ))}
+              </ul>
+            )}
             {pub.phase === 'DEPLOY' && (
               <ul className="atlas-checkin" aria-label="팀별 출격 등록 현황">
                 {pub.teams.map((t) => (

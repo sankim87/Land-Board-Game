@@ -431,6 +431,11 @@
 .atlas-checkin b { text-align: right; }
 .atlas-checkin img { width: 28px; height: 28px; }
 .atlas-checkin i { display: block; height: 10px; border-radius: 5px; background: #E2E8F0; transition: width .25s ease; }
+.atlas-support { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; font-size: clamp(16px, 1.4cqw, 20px); }
+.atlas-support li { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.atlas-support .is-title { font-weight: 800; color: #166534; }
+.atlas-support img { width: 26px; height: 26px; }
+.atlas-support b { margin-left: auto; color: #166534; }
 .atlas-change-key { display: flex; gap: 6px; margin-top: 10px; font-size: clamp(17px, 1.4cqw, 22px); font-weight: 800; }
 .atlas-change-key span { flex: 1; text-align: center; border-radius: 9px; padding: 5px; }
 .atlas-change-key span:first-child, .atlas-island-label.is-captured { background: #172554; color: white; }
@@ -831,6 +836,8 @@
 .st-hero-text b { display: block; font-size: 18px; word-break: keep-all; animation: st-line-in .45s ease both; }
 .st-hero-time { flex: none; font-size: 26px; font-variant-numeric: tabular-nums; }
 .st-hero.is-urgent .st-hero-time { color: #DC2626; animation: atlas-pulse .8s ease-in-out infinite; }
+.st-hero-support { margin: 10px 0 0; padding: 7px 10px; border-radius: 10px; background: #DCFCE7; color: #14532D; font-size: 15px; font-weight: 800; line-height: 1.35; word-break: keep-all; }
+.st-hero-support span { font-weight: 600; }
 .st-hero-bar { margin-top: 10px; height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--phase) 14%, #fff); overflow: hidden; }
 .st-hero-bar i { display: block; height: 100%; border-radius: inherit; background: var(--phase); transform-origin: left; transition: transform .25s linear; }
 .st-hero.is-urgent .st-hero-bar i { background: #DC2626; }
