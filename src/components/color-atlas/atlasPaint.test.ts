@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { FLIGHT_MS, THROW_WAIT_MS, revealDelay } from './atlasRevealTiming.js';
 import { paintCapGeometry } from './atlasPaintMeshes.js';
-import { createFxGovernor } from './atlasPaintFx.js';
+import { createFxGovernor, paintFxButton } from './atlasPaintFx.js';
 import { PaintSplash } from './atlasSplash.js';
 
 describe('물감 던지기 박자', () => {
@@ -35,6 +35,22 @@ describe('느린 기기에서 붓 필터 낮추기', () => {
     expect(feed(17)).toBe(false);
     expect(feed(70)).toBe(true);
     expect(feed(5000)).toBe(false); // 다른 탭에 다녀온 구간은 세지 않는다
+  });
+
+  it('버튼은 실제로 적용된 단계를 보여 준다', () => {
+    const g = createFxGovernor();
+    let level = 2;
+    const seen = [paintFxButton(level, true)];
+    for (let i = 0; i < 90; i += 1) {
+      if (g.push(60)) {
+        level -= 1;
+        seen.push(paintFxButton(level, true));
+      }
+    }
+    expect(level).toBe(0);
+    expect(seen.map((b) => b.on)).toEqual([true, true, false]);
+    expect(new Set(seen.map((b) => b.title)).size).toBe(3);
+    expect(paintFxButton(0, true).title).not.toBe(paintFxButton(0, false).title);
   });
 });
 

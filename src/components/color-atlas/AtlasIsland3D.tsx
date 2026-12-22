@@ -36,6 +36,7 @@ import {
   createPainter,
   mixMood,
   moodColors,
+  paintFxButton,
   readPaintFx,
   savePaintFx,
   type MoodId,
@@ -900,7 +901,10 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
   idle.current.delay = orbitDelayMs;
   idle.current.enabled = orbit && !freezeCamera && !onTileClick && !selectedKey && !capturedKeys.length && !flippedKeys.length && !ink.length;
   const [zoomPct, setZoomPct] = useState(100);
-  const [paintOn, setPaintOn] = useState(() => readPaintFx() !== 'off');
+  /** 지금 화면에 적용된 붓 필터 단계. 렌더 루프가 자동으로 낮추면 함께 바뀐다 */
+  const [fxLevel, setFxLevel] = useState(() => (readPaintFx() === 'off' ? 0 : 2));
+  const [fxAuto, setFxAuto] = useState(() => readPaintFx() === 'auto');
+  const paintButton = paintFxButton(fxLevel, fxAuto);
   const selectedKeyRef = useRef<string | null | undefined>(selectedKey);
   selectedKeyRef.current = selectedKey;
 
@@ -1244,6 +1248,8 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       if (slowFrames) {
         slowFrames = false;
         R.fxLevel -= 1;
+        R.dirty = true;
+        setFxLevel(R.fxLevel); // 버튼 표시도 실제 단계를 따라간다
       }
       lastT = now;
       elapsed += dt;
@@ -2263,11 +2269,13 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
   }, [celebrateKey, radius]);
 
   const togglePaint = () => {
-    const next = !paintOn;
-    setPaintOn(next);
-    savePaintFx(next ? 'on' : 'off');
     const R = rt.current;
+    // 화면에 적용된 단계가 기준이다. 자동으로 꺼진 뒤에 누르면 다시 켜진다.
+    const next = R.fxLevel === 0;
+    savePaintFx(next ? 'on' : 'off');
     R.fxLevel = next ? 2 : 0;
+    setFxLevel(R.fxLevel);
+    setFxAuto(false);
     R.fxAuto = false;
     R.dirty = true;
   };
@@ -2388,8 +2396,8 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         <button type="button" onClick={() => rotateBy(30)} aria-label="오른쪽으로 30도 돌리기">⟳</button>
         <button type="button" onClick={topView} aria-label="위에서 내려다보기">위</button>
         <button type="button" onClick={reset} aria-label="처음 보기로 맞춤">맞춤</button>
-        <button type="button" className={'atlas-cam-coord' + (paintOn ? ' is-on' : '')} aria-pressed={paintOn} onClick={togglePaint}
-          title="화면이 느리면 꺼 주세요">붓 터치</button>
+        <button type="button" className={'atlas-cam-coord' + (paintButton.on ? ' is-on' : '')} aria-pressed={paintButton.on} onClick={togglePaint}
+          title={paintButton.title}>{paintButton.label}</button>
         {onToggleLabels && (
           <button type="button" className={`atlas-cam-coord ${showLabels ? 'is-on' : ''}`} onClick={onToggleLabels} aria-pressed={showLabels} aria-label={`좌표 ${showLabels ? '끄기' : '켜기'}`}>
             좌표 {showLabels ? 'ON' : 'OFF'}

@@ -416,6 +416,13 @@ export function savePaintFx(v: PaintFxSetting): void {
   }
 }
 
+/** 보기 도구의 붓 터치 버튼에 보일 내용. level은 지금 화면에 적용된 단계다. */
+export function paintFxButton(level: number, auto: boolean): { on: boolean; label: string; title: string } {
+  if (level >= 2) return { on: true, label: '붓 터치', title: '화면이 느리면 꺼 주세요' };
+  if (level === 1) return { on: true, label: '종이 질감만', title: '화면이 느려서 붓 터치를 자동으로 껐어요. 누르면 종이 질감도 꺼져요' };
+  return { on: false, label: '붓 터치', title: auto ? '화면이 느려서 자동으로 껐어요. 누르면 다시 켜요' : '누르면 켜요' };
+}
+
 /**
  * 화면 간격을 재서 느리면 한 단계 낮춘다.
  * 간격 45개의 가운데 값이 limitMs보다 길면 낮추고, 다시 올리지는 않는다 (왔다 갔다 하지 않게).
