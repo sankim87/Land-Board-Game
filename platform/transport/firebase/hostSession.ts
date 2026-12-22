@@ -314,6 +314,25 @@ export class FirebaseHostSession {
     for (const p of engine.participants.values()) {
       if (!p.isBot) p.connected = false;
     }
+    // 1초 틱(adoptRoom)이 돌기 전에 현재 접속 중인 학생을 먼저 복원한다.
+    const presRef = ref(this.db, this.path('pres'));
+    const initialPresentUids: string[] = [];
+    try {
+      const presSnap = await get(presRef);
+      presSnap.forEach((c) => {
+        if (!c.key) return;
+        initialPresentUids.push(c.key);
+        const pid = this.bindings[c.key];
+        const p = pid ? engine.participants.get(pid) : undefined;
+        if (p) {
+          p.connected = true;
+          p.disconnectedAt = null;
+        }
+      });
+    } catch {
+      // onChildAdded가 곧 같은 정보를 전달한다.
+    }
+
     this.room = this.manager.adoptRoom(
       engine,
       snap.botActedPhaseKey ?? null,
@@ -334,7 +353,6 @@ export class FirebaseHostSession {
     );
 
     // 학생 접속 표시 (탭을 닫거나 네트워크가 끊기면 Firebase onDisconnect가 자동 삭제)
-    const presRef = ref(this.db, this.path('pres'));
     this.unsubs.push(onChildAdded(presRef, (s) => this.onPresence(s.key!, true)));
     this.unsubs.push(onChildRemoved(presRef, (s) => this.onPresence(s.key!, false)));
 
@@ -348,15 +366,7 @@ export class FirebaseHostSession {
     this.unsubs.push(onChildAdded(actRef, (s) => this.onActions(s)));
     this.unsubs.push(onChildChanged(actRef, (s) => this.onActions(s)));
 
-    // 첫 브로드캐스트 전에 현재 접속 중인 학생을 반영한다.
-    try {
-      const presSnap = await get(presRef);
-      presSnap.forEach((c) => {
-        if (c.key) this.onPresence(c.key, true);
-      });
-    } catch {
-      // onChildAdded가 곧 같은 정보를 전달한다.
-    }
+    for (const u of initialPresentUids) this.onPresence(u, true);
 
     // 기존에 바인딩된 모든 학생의 개인 상태도 최신으로 보낸다 (예: 데모 모드·새로고침 복구 직후)
     for (const [boundUid, pid] of Object.entries(this.bindings)) {

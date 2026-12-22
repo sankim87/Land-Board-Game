@@ -131,6 +131,7 @@ export function useWatchShow(stage: Stage) {
   const { board } = stage;
   const turn = board.relay?.turn;
   const on = !!turn && board.relay!.stage === 'watch';
+  const wakeRef = useRef<(() => void) | null>(null);
 
   // 1. 관람이 시작되면 교실 조명을 낮추듯 보드를 어둡게 하고, 끝나면 되돌린다.
   const mood = useRef({ level: 0, base: new WeakMap<THREE.Light, number>() });
@@ -317,7 +318,6 @@ export function useWatchShow(stage: Stage) {
 
     // --- 카메라 ---
     const { camera, controls, cameraGoal } = latest.current;
-    const home = latest.current.homePose('diorama');
     let held = false;
     const hold = () => (held = true);
     controls.current?.addEventListener('start', hold);
@@ -329,6 +329,7 @@ export function useWatchShow(stage: Stage) {
       };
     };
     const swing = new THREE.Vector3();
+    const upAxis = new THREE.Vector3(0, 1, 0);
 
     const seen = { log: first.log.length };
     const last = new Map<string, THREE.Vector3>();
@@ -341,7 +342,9 @@ export function useWatchShow(stage: Stage) {
       before = now;
       const live = latest.current.board.relay?.turn;
       if (!live) return;
-      if (!latest.current.board.paused) time += dt;
+      const paused = latest.current.board.paused;
+      const step = paused ? 0 : dt;
+      time += step;
       // 공개 장면이 늦게 그려져도 출발하면 바로 따라잡는다.
       if (!live.reveal) time = Math.max(time, 8);
 
@@ -378,17 +381,19 @@ export function useWatchShow(stage: Stage) {
         const broken = live.barriers.find((b) => b.edge === w.edge)?.brokenAt !== undefined;
         if (broken && w.gone < 0 && w.group.visible) w.gone = 0;
         if (w.gone >= 0) {
-          w.gone += dt;
           w.lamp.visible = false;
-          w.planks.forEach((p, k) => {
-            const side = k % 2 ? 1 : -1;
-            p.position.x += side * (1.6 + k * 0.3) * dt;
-            p.position.z += (k - 3) * 0.7 * dt;
-            p.position.y = Math.max(0.1, 0.56 + 3.4 * w.gone - 6 * w.gone * w.gone);
-            p.rotation.x += 7 * dt;
-            p.rotation.z += side * 9 * dt;
-            (p.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - w.gone / 1.3);
-          });
+          if (step > 0) {
+            w.gone += step;
+            w.planks.forEach((p, k) => {
+              const side = k % 2 ? 1 : -1;
+              p.position.x += side * (1.6 + k * 0.3) * step;
+              p.position.z += (k - 3) * 0.7 * step;
+              p.position.y = Math.max(0.1, 0.56 + 3.4 * w.gone - 6 * w.gone * w.gone);
+              p.rotation.x += 7 * step;
+              p.rotation.z += side * 9 * step;
+              (p.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - w.gone / 1.3);
+            });
+          }
           if (w.gone > 1.3 || calm) {
             w.group.visible = false;
             w.gone = -1;
@@ -407,62 +412,72 @@ export function useWatchShow(stage: Stage) {
         w.lamp.scale.setScalar(calm ? 1 : 0.8 + 0.6 * Math.max(0, Math.sin(time * 9 + i)));
       });
 
-      for (let i = pending.length - 1; i >= 0; i--)
-        if ((pending[i].wait -= dt) <= 0) pending.splice(i, 1)[0].run();
-      for (let i = ripples.length - 1; i >= 0; i--) {
-        const r = ripples[i];
-        const p = Math.min(1, (r.age += dt) / r.span);
-        r.mesh.scale.setScalar(0.2 + r.size * (1 - (1 - p) ** 3));
-        r.mesh.material.opacity = 1 - p;
-        if (p === 1) {
-          root.remove(r.mesh);
-          r.mesh.material.dispose();
-          ripples.splice(i, 1);
-        }
-      }
-      for (let i = beams.length - 1; i >= 0; i--) {
-        const b = beams[i];
-        const p = Math.min(1, (b.age += dt) / 1.6);
-        b.mesh.material.opacity = 0.6 * (1 - p);
-        b.mesh.scale.set(1 - p * 0.6, Math.min(1, p * 6), 1 - p * 0.6);
-        if (p === 1) {
-          root.remove(b.mesh);
-          b.mesh.material.dispose();
-          beams.splice(i, 1);
-        }
-      }
-      // 달리는 열차는 모둠 색 불티를 뒤로 흘린다.
-      if (!calm && (puff += dt) > 0.035) {
-        puff = 0;
-        for (const [id, model] of latest.current.fleet.current) {
-          const old = last.get(id);
-          if (old && old.distanceTo(model.position) > 0.015) {
-            v.copy(model.position).setY(0.55);
-            for (let k = 0; k < 2; k++)
-              sparks.emit(v, k ? white : neon(id), [(Math.random() - 0.5) * 0.7, 0.9, (Math.random() - 0.5) * 0.7], 0.75, 0);
+      if (step > 0) {
+        for (let i = pending.length - 1; i >= 0; i--)
+          if ((pending[i].wait -= step) <= 0) pending.splice(i, 1)[0].run();
+        for (let i = ripples.length - 1; i >= 0; i--) {
+          const r = ripples[i];
+          const p = Math.min(1, (r.age += step) / r.span);
+          r.mesh.scale.setScalar(0.2 + r.size * (1 - (1 - p) ** 3));
+          r.mesh.material.opacity = 1 - p;
+          if (p === 1) {
+            root.remove(r.mesh);
+            r.mesh.material.dispose();
+            ripples.splice(i, 1);
           }
-          last.set(id, model.position.clone());
         }
-      }
-      sparks.step(dt);
+        for (let i = beams.length - 1; i >= 0; i--) {
+          const b = beams[i];
+          const p = Math.min(1, (b.age += step) / 1.6);
+          b.mesh.material.opacity = 0.6 * (1 - p);
+          b.mesh.scale.set(1 - p * 0.6, Math.min(1, p * 6), 1 - p * 0.6);
+          if (p === 1) {
+            root.remove(b.mesh);
+            b.mesh.material.dispose();
+            beams.splice(i, 1);
+          }
+        }
+        // 달리는 열차는 모둠 색 불티를 뒤로 흘린다.
+        if (!calm && (puff += step) > 0.035) {
+          puff = 0;
+          for (const [id, model] of latest.current.fleet.current) {
+            const old = last.get(id);
+            if (old && old.distanceTo(model.position) > 0.015) {
+              v.copy(model.position).setY(0.55);
+              for (let k = 0; k < 2; k++)
+                sparks.emit(v, k ? white : neon(id), [(Math.random() - 0.5) * 0.7, 0.9, (Math.random() - 0.5) * 0.7], 0.75, 0);
+            }
+            last.set(id, model.position.clone());
+          }
+        }
+        sparks.step(step);
 
-      // 천천히 다가가며 좌우로 흔들린다. 누가 지도를 잡으면 멈춘다.
-      if (!held && !calm && camera.current && controls.current) {
-        const goal = pose();
-        swing.copy(goal.pos).applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.sin(time * 0.22) * 0.13);
-        cameraGoal.current = null;
-        const ease = 1 - Math.exp(-dt * 1.6);
-        camera.current.position.lerp(swing, ease);
-        controls.current.target.lerp(goal.target, ease);
+        // 천천히 다가가며 좌우로 흔들린다. 누가 지도를 잡으면 멈춘다.
+        if (!held && !calm && camera.current && controls.current) {
+          const goal = pose();
+          swing.copy(goal.pos).applyAxisAngle(upAxis, Math.sin(time * 0.22) * 0.13);
+          cameraGoal.current = null;
+          const ease = 1 - Math.exp(-step * 1.6);
+          camera.current.position.lerp(swing, ease);
+          controls.current.target.lerp(goal.target, ease);
+        }
       }
       latest.current.render.current();
-      frame = requestAnimationFrame(draw);
+      if (!calm && !paused) frame = requestAnimationFrame(draw);
+      else frame = 0;
+    };
+    wakeRef.current = () => {
+      if (!frame) {
+        before = performance.now();
+        frame = requestAnimationFrame(draw);
+      }
     };
     draw(before);
     return () => {
       cancelAnimationFrame(frame);
+      wakeRef.current = null;
       controls.current?.removeEventListener('start', hold);
-      if (!held && !calm) cameraGoal.current = home;
+      if (!held && !calm) cameraGoal.current = latest.current.homePose('diorama');
       scene.remove(root);
       root.traverse((o) => {
         const m = (o as THREE.Mesh).material as THREE.Material | undefined;
@@ -473,4 +488,9 @@ export function useWatchShow(stage: Stage) {
       latest.current.render.current();
     };
   }, [on, board.round, board.roomCode]);
+
+  const stepsKey = board.relay?.teams.map((t) => t.steps).join('|') ?? '';
+  useEffect(() => {
+    if (on) wakeRef.current?.();
+  }, [on, board.paused, turn?.reveal, turn?.log.length, stepsKey]);
 }

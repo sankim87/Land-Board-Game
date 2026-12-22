@@ -522,7 +522,7 @@ export function relayPublic(e: JunctionEngine): RelayPublic {
     votes: r.votes,
     teams: r.teams.map((t) => ({
       id: t.id,
-      energy: visible(r) ? Math.floor(t.energy) : null,
+      energy: visible(r) ? Math.floor(Math.max(0, t.energy) + 1e-6) : null,
       goals: goals(t, r),
       earned: t.earned,
       pending: !!t.pending,
@@ -552,7 +552,7 @@ export function relayTrains(e: JunctionEngine): PublicTrainSummary[] {
       passContributionsCount: 0,
       priorityRank: i + 1,
       hasPriorityBoost: false,
-      isReady: visible(e.relay!) && t.energy >= 100,
+      isReady: visible(e.relay!) && t.energy + 1e-6 >= 100,
       connectedCount: members.filter((p) => connected(e, p)).length,
     };
   });

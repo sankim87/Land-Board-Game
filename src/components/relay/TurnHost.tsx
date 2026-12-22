@@ -4,6 +4,7 @@ import {
   BARRIER_COST,
   BREAK_COST,
   TURN_STAGES,
+  wholeCoal,
   type TurnEvent,
 } from '@junction/shared/relayTurns.js';
 import { STAR_POINTS } from '@junction/shared/relayRoutes.js';
@@ -154,15 +155,17 @@ export function TurnScores({ b, mine }: { b: Board; mine?: string }) {
             </span>
             <span>
               {last === '확정'
-                ? x.ready === x.members
-                  ? '✓'
-                  : x.ready + '/' + x.members
+                ? x.members === 0
+                  ? '–'
+                  : x.ready === x.members
+                    ? '✓'
+                    : x.ready + '/' + x.members
                 : last === '연료'
                   ? x.halted && x.destination
                     ? '멈춤'
                     : x.fuel + '칸'
                   : last === '석탄'
-                    ? (done ? x.coal : Math.floor((team.energy ?? 0) / 100)) + '칸'
+                    ? (done ? x.coal : wholeCoal(team.energy ?? 0)) + '칸'
                     : t.deliveriesCompleted + '건'}
             </span>
             <span>{delta[t.id] ? <b className="rl-pop">+{delta[t.id]}점!</b> : '+' + team.earned}</span>
@@ -250,9 +253,11 @@ export function TurnFeed({ b }: { b: Board }) {
   const held = useRef<{ key: string; events: TurnEvent[] }>({ key: '', events: [] });
   if (turn.events.length) held.current = { key: b.round + ':' + turn.log.length, events: turn.events };
   if (r.stage !== 'watch') return null;
-  const over = turn.teams.every(
-    (x) => x.halted || !x.destination || x.done >= x.route.length || (x.fuel ?? 0) < 1,
-  );
+  const over =
+    !turn.events.length &&
+    turn.teams.every(
+      (x) => x.halted || !x.destination || x.done >= x.route.length || (x.fuel ?? 0) < 1,
+    );
   // 첫 도착을 맨 위에 보여 준다.
   const rank = (ev: TurnEvent) => (ev.kind === 'deliver' ? (ev.first ? 0 : 1) : 2);
   const shown = (held.current.key.startsWith(b.round + ':') ? [...held.current.events] : []).sort((x, y) => rank(x) - rank(y));
@@ -265,14 +270,12 @@ export function TurnFeed({ b }: { b: Board }) {
             {turn.barriers.length ? '🚧 바리케이드 ' + turn.barriers.length + '곳' : '바리케이드 없음'}
           </span>
         </div>
-      ) : over ? (
-        <TurnReport b={b} />
       ) : (
         <>
           <div className="tn-title is-go" key="go" aria-hidden>
             <strong>출발!</strong>
           </div>
-          <ul className="tn-calls" aria-live="polite" key={held.current.key}>
+          <ul className={'tn-calls' + (over ? ' is-over' : '')} aria-live="polite" key={held.current.key}>
             {shown.slice(0, 2).map((ev) => (
               <li key={ev.team} className={'is-' + ev.kind + (ev.kind === 'deliver' && ev.first ? ' is-first' : '')}>
                 <EventLine b={b} ev={ev} />
@@ -280,6 +283,7 @@ export function TurnFeed({ b }: { b: Board }) {
             ))}
             {shown.length > 2 && <li>외 {shown.length - 2}팀</li>}
           </ul>
+          {over && <TurnReport b={b} />}
         </>
       )}
     </div>

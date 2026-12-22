@@ -265,6 +265,9 @@
   .tn-title.is-go {
     display: none;
   }
+  .tn-calls.is-over {
+    display: none;
+  }
   .tn-title span,
   .tn-calls li,
   .tn-report,
@@ -289,12 +292,12 @@
 .tn-phone .tn-steps {
   background: var(--night);
   padding: 0 14px 10px;
-  font-size: 13px;
+  font-size: 14px;
 }
 .tn-phone .tn-steps li {
   flex: 1;
   text-align: center;
-  padding: 3px 0;
+  padding: 4px 0;
 }
 .tn-phone header {
   min-height: 52px;
@@ -308,7 +311,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-  font-size: 13px;
+  font-size: 14px;
 }
 .tn-duty span {
   padding: 4px 9px;
@@ -348,15 +351,15 @@
 .tn-goals small,
 .tn-pay small,
 .tn-ready small {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 650;
 }
 .rl .tn-modes button {
-  min-height: 40px;
-  font-size: 14px;
+  min-height: 44px;
+  font-size: 15px;
 }
 .tn-budget {
-  font-size: 14px;
+  font-size: 15px;
   text-align: center;
 }
 .tn-phone .tn-map {
@@ -367,10 +370,10 @@
   padding-top: 0;
 }
 .rl-mobile .tn-map .jx-zoom-cluster button {
-  width: 34px;
-  min-width: 34px;
-  height: 34px;
-  min-height: 34px;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
   opacity: 0.9;
 }
 .tn-line {
@@ -378,14 +381,14 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 14px;
-  min-height: 34px;
+  font-size: 15px;
+  min-height: 44px;
 }
 .rl .tn-line button {
   flex: none;
-  min-height: 36px;
-  padding: 4px 12px;
-  font-size: 14px;
+  min-height: 44px;
+  padding: 6px 14px;
+  font-size: 15px;
 }
 .tn-card {
   display: grid;
@@ -394,10 +397,10 @@
   border: 1px solid var(--line);
   border-radius: 14px;
   background: #fffef9;
-  font-size: 14px;
+  font-size: 15px;
 }
 .tn-card h2 small {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: #4b636c;
 }
@@ -407,8 +410,9 @@
   gap: 9px;
   align-items: center;
   text-align: left;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
+  min-height: 44px;
   padding: 5px 10px;
 }
 /* 확정은 20초뿐이라 정찰 정보와 확정 단추를 한 화면에 모은다. */
@@ -417,7 +421,7 @@
   gap: 7px;
 }
 .tn-phone.is-commit .tn-map {
-  height: clamp(220px, 34dvh, 380px);
+  height: clamp(210px, 31dvh, 360px);
 }
 .tn-phone.is-commit .tn-rivals {
   grid-template-columns: 1fr 1fr;
@@ -426,7 +430,8 @@
   grid-template-columns: auto 1fr;
   gap: 0 7px;
   padding: 4px 8px;
-  font-size: 13px;
+  font-size: 14px;
+  min-height: 44px;
 }
 .rl.is-commit .tn-rival small {
   display: none;
