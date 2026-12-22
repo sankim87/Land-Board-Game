@@ -187,7 +187,7 @@
   align-items: stretch;
   gap: 14px;
   /* 왼쪽 아래에는 '게임 바꾸기' 버튼이 떠 있다 */
-  padding: 12px clamp(14px, 1.6vw, 28px) max(12px, env(safe-area-inset-bottom)) 250px;
+  padding: 12px clamp(14px, 1.6vw, 28px) max(12px, env(safe-area-inset-bottom)) 280px;
   background: var(--night);
 }
 .hl-foot button {
@@ -374,6 +374,15 @@
 }
 .rl-host > .hc .lbg-livejoin {
   bottom: 9px;
+}
+/* 끊김 알림은 지도 왼쪽 위에 띄운다. 왼쪽 아래에는 열차 소개 카드가 있다. */
+.rl-host .hc .lbg-drop-alerts {
+  position: fixed;
+  top: 18vh;
+  left: 20px;
+  width: clamp(300px, 28vw, 540px);
+  padding: 0;
+  background: none;
 }
 .rl .hc > button,
 .rl .hc-more > button {

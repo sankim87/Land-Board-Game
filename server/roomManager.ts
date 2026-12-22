@@ -23,6 +23,7 @@ export interface ClientSession {
 export interface RoomRecord {
   engine: JunctionEngine;
   clients: Set<ClientSession>;
+  awaitingStudent?: Map<string, number>;
   createdAt: number;
   lastActivityAt: number;
 }
@@ -165,12 +166,19 @@ export class RoomManager {
     }));
   }
 
+  /** 입장 응답 후 구독하지 못한 기기가 자리를 계속 점유하지 않게 한다. */
+  public awaitStudent(room: RoomRecord, playerId: string, timeoutMs = 20_000): void {
+    if ([...room.clients].some((c) => c.role === 'student' && c.playerId === playerId)) return;
+    (room.awaitingStudent ??= new Map()).set(playerId, Date.now() + timeoutMs);
+  }
+
   public attachClient(session: ClientSession): void {
     const room = this.rooms.get(session.roomCode);
     if (!room) return;
     room.clients.add(session);
     room.lastActivityAt = Date.now();
     if (session.role === 'student' && session.playerId) {
+      room.awaitingStudent?.delete(session.playerId);
       const p = room.engine.participants.get(session.playerId);
       if (p && !p.connected) {
         p.connected = true;
@@ -265,6 +273,14 @@ export class RoomManager {
 
   /** 단계가 바뀌었거나 판이 움직이는 단계(채굴·관람)에서만 전체 상태를 보낸다. 나머지는 시계만 보낸다. */
   private tickRoom(room: RoomRecord, now: number): void {
+    let expired = false;
+    for (const [id, deadline] of room.awaitingStudent ?? []) {
+      if (now < deadline) continue;
+      room.awaitingStudent!.delete(id);
+      room.engine.markDisconnected(id);
+      expired = true;
+    }
+    if (expired) this.broadcastRoomState(room);
     if (room.engine.phase !== 'PLAY') return;
     const tick = room.engine.syncClockNow(now);
     if (tick.phaseChanged || (tick.changed && isLiveStage(room.engine.relay?.stage))) {

@@ -1,11 +1,15 @@
-// 턴제 관람 연출(3D): 무대 조명, 차례로 켜지는 동선, 떨어지는 바리케이드, 돌파 파편, 도착 불꽃.
-// 규칙은 계산하지 않는다. 서버가 보낸 관람 상태를 그리기만 한다.
+// 턴제 관람 연출(3D). 동선을 한꺼번에 공개한 뒤, 카메라가 한 모둠씩 따라간다.
+// 규칙은 계산하지 않는다. 서버가 보낸 장면 대본(turn.act)을 시각표대로 그리기만 한다.
+// 새 방해 요소는 대본에 종류를 더하고 아래 play()에 효과를 하나 더하면 된다.
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import * as THREE from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { PublicBoardView } from '@junction/shared/types.js';
 import { getOtherStation } from '@junction/shared/maps.js';
+import type { ActStep, TurnAct } from '@junction/shared/relayTurns.js';
 import { laneOf } from '../relay/TurnMarkers.js';
+import { reducedMotion } from './motion.js';
+import { actPlace, actStatus, cueOf } from './actScene.js';
 
 type Ref<T> = MutableRefObject<T>;
 interface Stage {
@@ -17,18 +21,27 @@ interface Stage {
   host: Ref<HTMLDivElement | null>;
   render: Ref<() => void>;
   fleet: Ref<Map<string, THREE.Group>>;
+  /** 열차를 옮긴 자리. 보드가 다시 그려져도 이름표와 열차가 제자리에 있게 한다. */
+  moved: (id: string, model: THREE.Group | null) => void;
   stationWorld: (id: string, y?: number) => THREE.Vector3;
   homePose: (preset: 'diorama') => { pos: THREE.Vector3; target: THREE.Vector3 };
 }
 
-/** 동선 공개 4초의 시간표(초). 전광판 자막(turns.css)도 같은 시각에 맞춘다. */
+/** 동선 공개 4초의 시간표(초). 교사용 화면 자막(turns.css)도 같은 시각에 맞춘다. */
 const ROUTES_AT = 0.4;
 const ROUTES_FOR = 1.7;
 const WALLS_AT = 2.3;
 const FALL = 0.42;
 
-const reducedMotion = () =>
-  typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+/** 한 역에 여러 열차가 서면 둥글게 비켜 세운다. */
+export function berth(trains: PublicBoardView['trains'], id: string, at: THREE.Vector3) {
+  const here = trains.filter((t) => t.stationId === trains.find((x) => x.id === id)?.stationId);
+  if (here.length < 2) return at;
+  const angle = (2 * Math.PI * here.findIndex((t) => t.id === id)) / here.length;
+  at.x += Math.cos(angle) * 0.42;
+  at.z += Math.sin(angle) * 0.42;
+  return at;
+}
 
 const glowTexture = () => {
   const c = document.createElement('canvas');
@@ -100,6 +113,7 @@ class Sparks {
   }
 }
 
+type V3 = [number, number, number];
 interface Rail {
   team: number;
   order: number;
@@ -117,6 +131,7 @@ interface Wall {
   landed: boolean;
   /** 뚫린 뒤 지난 시간. 뚫리기 전에는 -1 */
   gone: number;
+  home: { p: THREE.Vector3; r: THREE.Euler }[];
 }
 interface Ripple {
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
@@ -150,7 +165,7 @@ export function useWatchShow(stage: Stage) {
         const light = child as THREE.Light;
         if (!light.isLight) return;
         if (!m.base.has(light)) m.base.set(light, light.intensity);
-        const floor = (light as THREE.HemisphereLight).isHemisphereLight ? 0.2 : 0.07;
+        const floor = (light as THREE.HemisphereLight).isHemisphereLight ? 0.3 : 0.16;
         light.intensity = m.base.get(light)! * (1 - (1 - floor) * m.level);
       });
       render.current();
@@ -228,22 +243,37 @@ export function useWatchShow(stage: Stage) {
       const group = new THREE.Group();
       group.position.copy(a).lerp(c, 0.5);
       group.rotation.y = -Math.atan2(c.z - a.z, c.x - a.x);
-      const planks = Array.from({ length: 6 }, (_, i) => {
-        const plank = new THREE.Mesh(
-          box,
-          new THREE.MeshBasicMaterial({ color: i % 2 ? '#20242b' : '#ffb521', transparent: true }),
-        );
-        plank.scale.set(0.16, 0.32, 0.2);
-        plank.position.set(0, 0.56, (i - 2.5) * 0.2);
-        group.add(plank);
-        return plank;
-      });
-      for (const z of [-0.45, 0.45]) {
-        const post = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: '#59616b', transparent: true }));
-        post.scale.set(0.1, 0.56, 0.1);
-        post.position.set(0, 0.28, z);
-        group.add(post);
-        planks.push(post);
+      const planks: THREE.Mesh[] = [];
+      const part = (hex: THREE.ColorRepresentation, size: V3, place: V3, turn: V3 = [0, 0, 0]) => {
+        const mesh = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: hex, transparent: true }));
+        mesh.scale.set(...size);
+        mesh.position.set(...place);
+        mesh.rotation.set(...turn);
+        group.add(mesh);
+        planks.push(mesh);
+      };
+      // 모둠이 놓은 바리케이드와 공사는 가로대, 낙석은 바윗돌, 차량 고장은 기울어진 화차로 구분한다.
+      const look = b.teams.length ? 'works' : b.hazard;
+      if (look === 'rocks')
+        for (let i = 0; i < 9; i++) {
+          const size = 0.42 - (i % 4) * 0.06;
+          const up = i < 6 ? 0.18 : 0.46;
+          part(
+            ['#8d8178', '#6f655e', '#a3968b'][i % 3],
+            [size, size * 0.85, size],
+            [Math.sin(i * 2.4) * 0.3, up, Math.cos(i * 2.4) * (i < 6 ? 0.45 : 0.2)],
+            [i * 0.7, i * 1.3, i * 0.4],
+          );
+        }
+      else if (look === 'breakdown') {
+        part('#a8452f', [0.95, 0.42, 0.5], [0, 0.5, 0], [0.32, 0.3, 0.12]);
+        part('#5d2a20', [0.8, 0.12, 0.38], [0, 0.74, -0.08], [0.32, 0.3, 0.12]);
+        for (const [x, z] of [[-0.3, -0.24], [0.3, -0.24], [-0.3, 0.3], [0.45, 0.5]])
+          part('#23272d', [0.22, 0.22, 0.08], [x, 0.2, z], [0, 0.3, 0.78]);
+      } else {
+        const stripe = b.teams.length ? '#ffb521' : '#ff6a2b';
+        for (let i = 0; i < 6; i++) part(i % 2 ? (b.teams.length ? '#20242b' : '#fff4e6') : stripe, [0.16, 0.32, 0.2], [0, 0.56, (i - 2.5) * 0.2]);
+        for (const z of [-0.45, 0.45]) part('#59616b', [0.1, 0.56, 0.1], [0, 0.28, z]);
       }
       const lamp = new THREE.Sprite(
         new THREE.SpriteMaterial({
@@ -255,11 +285,11 @@ export function useWatchShow(stage: Stage) {
           toneMapped: false,
         }),
       );
-      lamp.position.y = 0.86;
+      lamp.position.y = look === 'works' ? 0.86 : 1.05;
       group.add(lamp);
       group.visible = b.brokenAt === undefined;
       root.add(group);
-      return { edge: b.edge, group, planks, lamp, landed: time > 50, gone: -1 };
+      return { edge: b.edge, group, planks, lamp, landed: time > 50, gone: -1, home: planks.map((k) => ({ p: k.position.clone(), r: k.rotation.clone() })) };
     });
 
     // --- 효과 ---
@@ -293,7 +323,7 @@ export function useWatchShow(stage: Stage) {
       const p = at(station, 0.3);
       const mine = neon(id);
       ripple(p, big ? gold : mine, big ? 3.1 : 1.9, 0.9);
-      const mesh = new THREE.Mesh(tube, light(big ? gold : mine, 0.55));
+      const mesh = new THREE.Mesh(tube, light(big ? gold : mine, 0.4));
       mesh.position.copy(p);
       root.add(mesh);
       beams.push({ mesh, age: 0 });
@@ -308,30 +338,93 @@ export function useWatchShow(stage: Stage) {
           },
         });
     };
-    const crash = (edge: string, stop: boolean) => {
-      const e = map.edges[edge];
-      const p = at(e.from, 0.5).lerp(at(e.to, 0.5), 0.5);
+    /** 막힌 모둠이 낸 석탄이 막은 모둠 열차로 날아간다. 누가 이득을 봤는지 눈으로 따라가게 한다. */
+    const coins: { mesh: THREE.Sprite; from: THREE.Vector3; to: string; age: number }[] = [];
+    const pay = (from: THREE.Vector3, owners: string[]) => {
+      for (let k = 0; k < 6; k++) {
+        const to = owners[k % owners.length];
+        const mesh = new THREE.Sprite(
+          new THREE.SpriteMaterial({ map: dot, color: k % 2 ? gold : neon(to), transparent: true, depthWrite: false, toneMapped: false }),
+        );
+        mesh.scale.setScalar(0.01);
+        root.add(mesh);
+        coins.push({ mesh, from: from.clone(), to, age: -0.12 * k });
+      }
+    };
+    /** 장면 속 동작 하나가 일어나는 순간의 효과 */
+    const play = (act: TurnAct, step: ActStep) => {
+      if (step.kind === 'move') return;
+      if (step.kind === 'deliver') return deliver(act.team, step.station, step.first);
+      const place = actPlace(map, act, cueOf(step));
+      const p = at(place.from, 0.5).lerp(at(place.to, 0.5), 0.5);
+      const stop = step.kind === 'stop';
       burst(p, [new THREE.Color('#ff8a2a'), gold, new THREE.Color('#ff4a2e')], stop ? 40 : 110, stop ? 2.6 : 5, 1.6);
       ripple(p, '#ff6a3a', stop ? 1.2 : 2.3, 0.6);
-      shake(stop ? 3 : 9);
+      shake(stop ? 4 : 9);
+      // 주인이 없는 사고(owners가 빈 배열)는 석탄을 받는 모둠도 없다.
+      if (!stop && step.owners.length) pay(p, step.owners);
     };
+
+    // --- 지금 장면의 주인공: 조명, 목적지 기둥 ---
+    const lamp = new THREE.PointLight('#fff3dc', 0, 11, 1.4);
+    const pool = new THREE.Mesh(flat, light('#ffffff', 0, dot));
+    pool.scale.set(5.2, 1, 5.2);
+    const beacon = new THREE.Mesh(tube, light('#ffffff', 0));
+    const target = new THREE.Mesh(ringShape, light('#ffffff', 0));
+    root.add(lamp, pool, beacon, target);
 
     // --- 카메라 ---
     const { camera, controls, cameraGoal } = latest.current;
     let held = false;
     const hold = () => (held = true);
     controls.current?.addEventListener('start', hold);
-    const pose = () => {
+    const wide = () => {
       const h = latest.current.homePose('diorama');
       return {
         pos: new THREE.Vector3(0, h.pos.y * 0.8, h.pos.z * 0.86),
         target: new THREE.Vector3(0, 0, 0.35),
       };
     };
+    /** target을 dist만큼 떨어져 내려다보는 자리. turn은 좌우로 도는 각도다. */
+    const look = (subject: THREE.Vector3, dist: number, turn: number, height = 0.72) => {
+      // 왼쪽 아래 상황판에 가리지 않도록 주인공을 화면 오른쪽 위로 조금 밀어 둔다.
+      const target = new THREE.Vector3(Math.sin(turn) - 1.3 * Math.cos(turn), 0, Math.cos(turn) + 1.3 * Math.sin(turn))
+        .multiplyScalar(dist * 0.09)
+        .add(subject);
+      return {
+        target,
+        pos: new THREE.Vector3(Math.sin(turn) * dist, dist * height, Math.cos(turn) * dist).add(target),
+      };
+    };
+    /** 지금 장면에서 카메라가 있을 자리 */
+    const shot = (act: TurnAct, t: number) => {
+      const s = actStatus(act, t);
+      const model = latest.current.fleet.current.get(act.team);
+      const here = (model?.position ?? at(act.from)).clone().setY(0.4);
+      const goal = act.goal ? at(act.goal, 0.4) : here;
+      const side = goal.x > here.x ? -0.42 : 0.42;
+      const reached = act.steps.some((x) => x.kind === 'deliver');
+      // 넓은 화면이 아니면 조금 더 물러난다.
+      const fit = Math.max(1, 1.25 / (camera.current?.aspect ?? 1));
+      if (s.phase === 'intro') return look(here, 5 * fit, side + t * 0.25, 0.55);
+      if (s.phase === 'end' && reached) return look(here, 5.4 * fit, side - t * 0.12, 0.62);
+      // 도착하지 못했으면 열차와 목적지를 한 화면에 담아 얼마나 남았는지 보여 준다.
+      if (s.phase === 'end') {
+        const gap = here.distanceTo(goal);
+        return look(here.clone().lerp(goal, 0.5), Math.max(6.5, gap * 1.15 + 3) * fit, side * 0.5, 0.95);
+      }
+      const crash = s.now?.kind === 'break' || s.now?.kind === 'stop';
+      const place = actPlace(map, act, t);
+      const ahead = at(place.to, 0.4).sub(at(place.from, 0.4)).multiplyScalar(crash ? 0.3 : 0.9);
+      return look(here.add(ahead), (crash ? 5.2 : 7.6) * fit, side, crash ? 0.6 : 0.82);
+    };
     const swing = new THREE.Vector3();
     const upAxis = new THREE.Vector3(0, 1, 0);
 
-    const seen = { log: first.log.length };
+    // 화면 시계: 1초마다 오는 서버 시계 사이를 이어 준다.
+    const clock = { server: first.clock, paused: board.paused, got: performance.now(), shown: first.clock };
+    const played = new Set<number>();
+    let current = '';
     const last = new Map<string, THREE.Vector3>();
     let puff = 0;
     let frame = 0;
@@ -348,14 +441,81 @@ export function useWatchShow(stage: Stage) {
       // 공개 장면이 늦게 그려져도 출발하면 바로 따라잡는다.
       if (!live.reveal) time = Math.max(time, 8);
 
-      if (live.log.length > seen.log && !calm)
-        for (const ev of live.log.slice(seen.log))
-          if (ev.kind === 'deliver') deliver(ev.team, ev.station, ev.first);
-          else crash(ev.edge, ev.kind === 'stop');
-      seen.log = live.log.length;
+      if (live.clock !== clock.server || paused !== clock.paused) {
+        clock.paused = paused;
+        clock.server = live.clock;
+        clock.got = now;
+      }
+      const due = clock.server + (paused ? 0 : Math.min(1.1, (now - clock.got) / 1000));
+      clock.shown = Math.abs(due - clock.shown) > 1.5 || calm ? due : clock.shown + step + (due - clock.shown - step) * Math.min(1, dt * 5);
+      const act = live.act;
+      const t = act ? Math.max(0, clock.shown - act.start) : 0;
+      const scene = act ? board.round + act.team : '';
+      if (scene !== current) {
+        // 장면이 바뀌면 선생님이 잡고 있던 카메라를 돌려받는다.
+        current = scene;
+        held = false;
+        played.clear();
+        // 장면 도중에 들어온 화면은 지난 효과를 다시 터뜨리지 않는다.
+        for (const [i, x] of (act?.steps ?? []).entries()) if (cueOf(x) < t - 1.5) played.add(i);
+      }
+      for (const [i, x] of (act?.steps ?? []).entries())
+        if (!played.has(i) && cueOf(x) <= t) {
+          played.add(i);
+          if (!calm) play(act!, x);
+        }
+
+      // 열차: 주인공은 대본대로 달리고, 나머지는 자기 역에 서 있다.
+      const { trains } = latest.current.board;
+      for (const [id, model] of latest.current.fleet.current) {
+        const train = trains.find((x) => x.id === id);
+        if (!train) continue;
+        let goal: THREE.Vector3;
+        const place = act?.team === id ? actPlace(map, act, t) : null;
+        // 서버 위치는 최대 1초 늦게 바뀐다. 장면의 자리와 같아진 뒤에만 역 안의 대기 자리로 옮긴다.
+        if (place && (place.part > 0 || place.from !== train.stationId)) {
+          goal = at(place.from).lerp(at(place.to), place.part);
+          const dir = at(place.to).sub(at(place.from));
+          if (dir.lengthSq() > 0.01) {
+            const want = Math.atan2(dir.x, dir.z);
+            const off = Math.atan2(Math.sin(want - model.rotation.y), Math.cos(want - model.rotation.y));
+            model.rotation.y += off * (calm ? 1 : 1 - Math.exp(-dt * 12));
+          }
+        } else goal = berth(trains, id, at(train.stationId));
+        goal.y = model.position.y;
+        const gap = goal.distanceTo(model.position);
+        if (gap < 0.0005) continue;
+        // 화면이 오래 멈췄다 돌아오면 미끄러지지 않고 바로 제자리로 간다.
+        if (calm || gap > 5) model.position.copy(goal);
+        else model.position.lerp(goal, 1 - Math.exp(-dt * 14));
+        latest.current.moved(id, model);
+      }
+
+      const star = act && latest.current.fleet.current.get(act.team);
+      const glow = 1 - Math.exp(-dt * 5);
+      lamp.intensity += ((star ? 7 : 0) - lamp.intensity) * glow;
+      pool.material.opacity += ((star ? 0.28 : 0) - pool.material.opacity) * glow;
+      const waiting = act?.goal && !act.steps.some((x) => x.kind === 'deliver' && x.at <= t);
+      beacon.material.opacity += ((waiting ? 0.34 : 0) - beacon.material.opacity) * glow;
+      target.material.opacity += ((waiting ? 0.95 : 0) - target.material.opacity) * glow;
+      if (star && act) {
+        lamp.position.copy(star.position).add(v.set(0.8, 2.6, 1.6));
+        pool.position.copy(star.position).setY(0.22);
+        for (const m of [pool, beacon, target]) m.material.color.copy(neon(act.team));
+        if (act.goal) {
+          beacon.position.copy(at(act.goal, 0.2));
+          target.position.copy(at(act.goal, 0.32));
+          target.scale.setScalar(calm ? 0.9 : 0.8 + 0.2 * Math.sin(time * 4));
+        }
+      }
 
       for (const r of rails) {
         const x = live.teams[r.team];
+        const lead = act?.team === r.id;
+        const done = lead ? actStatus(act, t).done : x.done;
+        const fuel = lead ? actStatus(act, t).fuel : (x.fuel ?? 0);
+        // 한 모둠의 장면에서는 그 모둠의 동선만 밝게 남긴다.
+        const dim = live.reveal || lead ? 1 : act ? 0.16 : 0.4;
         const grown = calm
           ? 1
           : THREE.MathUtils.clamp(
@@ -363,22 +523,37 @@ export function useWatchShow(stage: Stage) {
               0,
               1,
             );
-        const passed = r.order < x.done;
+        const passed = r.order < done;
         // 석탄이 모자라 가지 못할 칸은 흐리게 남긴다.
-        const short = !live.reveal && r.order >= x.done + (x.fuel ?? 0);
+        const short = !live.reveal && r.order >= done + fuel;
         const beat = calm ? 1 : 0.78 + 0.22 * Math.sin(time * 7 - r.order * 1.1);
         r.core.visible = r.halo.visible = grown > 0.01;
         const length = r.start.distanceTo(r.end) * grown;
         r.core.position.lerpVectors(r.start, r.end, grown / 2);
-        r.core.scale.set(passed ? 0.05 : 0.15, 0.05, length);
-        r.core.material.opacity = passed ? 0.3 : short ? 0.4 : 1;
+        r.core.scale.set(passed ? 0.05 : lead ? 0.2 : 0.15, 0.05, length);
+        r.core.material.opacity = (passed ? 0.3 : short ? 0.4 : 1) * dim;
         r.halo.position.copy(r.core.position);
         r.halo.scale.set(1.25, 1, length * 1.5);
-        r.halo.material.opacity = passed ? 0.1 : short ? 0.12 : 0.8 * beat;
+        r.halo.material.opacity = (passed ? 0.1 : short ? 0.12 : 0.8 * beat) * dim * dim;
       }
       walls.forEach((w, i) => {
         const since = time - WALLS_AT - i * 0.14;
-        const broken = live.barriers.find((b) => b.edge === w.edge)?.brokenAt !== undefined;
+        // 서버는 돌파를 조금 늦게 알린다. 화면에서는 부딪히는 순간에 맞춰 부순다.
+        const rams = act?.steps.flatMap((x, i) => (x.kind === 'break' || x.kind === 'stop') && x.edge === w.edge ? [{ i, kind: x.kind }] : []) ?? [];
+        const ahead = rams.some((x) => !played.has(x.i));
+        const broken = rams.length
+          ? !ahead && rams[0].kind === 'break'
+          : live.barriers.find((b) => b.edge === w.edge)?.brokenAt !== undefined;
+        // 같은 순간에 부딪힌 다른 모둠의 장면에서는 바리케이드를 다시 세워 둔다.
+        if (ahead && !w.group.visible) {
+          w.group.visible = w.lamp.visible = true;
+          w.gone = -1;
+          w.planks.forEach((p, k) => {
+            p.position.copy(w.home[k].p);
+            p.rotation.copy(w.home[k].r);
+            (p.material as THREE.MeshBasicMaterial).opacity = 1;
+          });
+        }
         if (broken && w.gone < 0 && w.group.visible) w.gone = 0;
         if (w.gone >= 0) {
           w.lamp.visible = false;
@@ -429,12 +604,27 @@ export function useWatchShow(stage: Stage) {
         for (let i = beams.length - 1; i >= 0; i--) {
           const b = beams[i];
           const p = Math.min(1, (b.age += step) / 1.6);
-          b.mesh.material.opacity = 0.6 * (1 - p);
+          b.mesh.material.opacity = 0.4 * (1 - p);
           b.mesh.scale.set(1 - p * 0.6, Math.min(1, p * 6), 1 - p * 0.6);
           if (p === 1) {
             root.remove(b.mesh);
             b.mesh.material.dispose();
             beams.splice(i, 1);
+          }
+        }
+        for (let i = coins.length - 1; i >= 0; i--) {
+          const c = coins[i];
+          const p = (c.age += step) / 1.1;
+          if (p < 0) continue;
+          const home = latest.current.fleet.current.get(c.to)?.position;
+          if (home) c.mesh.position.lerpVectors(c.from, home, Math.min(1, p));
+          c.mesh.position.y = 0.6 + Math.sin(Math.PI * Math.min(1, p)) * 2.4;
+          c.mesh.scale.setScalar(0.75);
+          if (p >= 1) {
+            if (home) ripple(home, neon(c.to), 1.1, 0.5);
+            root.remove(c.mesh);
+            c.mesh.material.dispose();
+            coins.splice(i, 1);
           }
         }
         // 달리는 열차는 모둠 색 불티를 뒤로 흘린다.
@@ -452,15 +642,22 @@ export function useWatchShow(stage: Stage) {
         }
         sparks.step(step);
 
-        // 천천히 다가가며 좌우로 흔들린다. 누가 지도를 잡으면 멈춘다.
+        // 한 모둠의 장면은 열차를 따라가고, 공개와 마무리 때는 지도 전체를 천천히 돈다. 누가 지도를 잡으면 멈춘다.
         if (!held && !calm && camera.current && controls.current) {
-          const goal = pose();
-          swing.copy(goal.pos).applyAxisAngle(upAxis, Math.sin(time * 0.22) * 0.13);
+          const goal = act ? shot(act, t) : wide();
+          if (!act) goal.pos.copy(swing.copy(goal.pos).applyAxisAngle(upAxis, Math.sin(time * 0.22) * 0.13));
           cameraGoal.current = null;
-          const ease = 1 - Math.exp(-step * 1.6);
-          camera.current.position.lerp(swing, ease);
+          const ease = 1 - Math.exp(-step * (act ? 2.8 : 1.6));
+          camera.current.position.lerp(goal.pos, ease);
           controls.current.target.lerp(goal.target, ease);
         }
+      }
+      // 동작 줄이기를 켠 기기는 움직이는 카메라 대신 장면마다 한 번 자리를 바꾼다.
+      if (calm && !held && camera.current && controls.current) {
+        const goal = act ? shot(act, 1e6) : wide();
+        cameraGoal.current = null;
+        camera.current.position.copy(goal.pos);
+        controls.current.target.copy(goal.target);
       }
       latest.current.render.current();
       if (!calm && !paused) frame = requestAnimationFrame(draw);
@@ -477,7 +674,8 @@ export function useWatchShow(stage: Stage) {
       cancelAnimationFrame(frame);
       wakeRef.current = null;
       controls.current?.removeEventListener('start', hold);
-      if (!held && !calm) cameraGoal.current = latest.current.homePose('diorama');
+      for (const id of latest.current.fleet.current.keys()) latest.current.moved(id, null);
+      cameraGoal.current = latest.current.homePose('diorama');
       scene.remove(root);
       root.traverse((o) => {
         const m = (o as THREE.Mesh).material as THREE.Material | undefined;
@@ -492,5 +690,5 @@ export function useWatchShow(stage: Stage) {
   const stepsKey = board.relay?.teams.map((t) => t.steps).join('|') ?? '';
   useEffect(() => {
     if (on) wakeRef.current?.();
-  }, [on, board.paused, turn?.reveal, turn?.log.length, stepsKey]);
+  }, [on, board.paused, turn?.reveal, turn?.act?.team, turn?.log.length, stepsKey]);
 }

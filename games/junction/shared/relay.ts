@@ -37,8 +37,10 @@ export interface RelayPrivate {
     correctAnswer?: string;
   };
 }
+/** 한 모둠씩 관람하고 역을 다툴 수 있도록 최대 5모둠으로 나눈다. */
+export const MAX_TEAMS = 5;
 export function teamCount(n: number) {
-  return Math.min(8, Math.max(1, Math.floor(n / 2)));
+  return Math.min(MAX_TEAMS, Math.max(1, Math.floor(n / 2)));
 }
 
 export type EnergyVisibility = 'private' | 'meeting' | 'live';

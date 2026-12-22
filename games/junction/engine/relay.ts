@@ -3,6 +3,7 @@ import { getMixedSampleQuestions } from '../../../platform/csv/samples.js';
 import { getTrainTheme } from '../shared/themes.js';
 import type { PublicTrainSummary } from '../shared/types.js';
 import { relayMap } from '../shared/relayMap.js';
+import { turnTerrain } from '../shared/turnMap.js';
 import {
   RELAY_ROUND_LIMIT,
   teamCount,
@@ -49,8 +50,9 @@ function start(e: JunctionEngine, m: Record<string, unknown>) {
   if (size !== '8x8' && size !== '10x10') return fail('지도 크기를 골라 주세요.');
   const questions = m.mixed === true ? getMixedSampleQuestions() : e.questions;
   if (!questions.length) return fail('문제팩을 확인해 주세요.');
-  const { map, starts } = relayMap(size);
-  const ring = turnRing(map, size);
+  const { map: base, starts } = relayMap(size);
+  const ring = turnRing(base, size);
+  const map = turnTerrain(base, ring, starts);
   const n = teamCount(members.length);
   const teams: Team[] = shuffled(starts.slice(0, n)).map((at, i) => ({
     id: 'relay-' + i,

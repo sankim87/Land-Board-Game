@@ -108,3 +108,29 @@
   border-radius: 12px;
   background: repeating-linear-gradient(135deg, #ffc43d 0 20px, #1d1d1d 20px 40px);
 }
+.rr-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 0 24px;
+  border-radius: 44px;
+  background: #e4dfd1;
+  color: #5c6668;
+  text-align: center;
+  word-break: keep-all;
+}
+.rr-step strong {
+  font-size: 84px;
+  line-height: 1;
+}
+.rr-step span {
+  font-size: 42px;
+  font-weight: 800;
+}
+.rr-step.is-lit {
+  background: #ffc854;
+  color: #3c2918;
+  box-shadow: 0 15px 0 #be7520;
+}

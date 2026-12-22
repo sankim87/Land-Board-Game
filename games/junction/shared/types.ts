@@ -31,6 +31,8 @@ export interface JunctionMapState {
   riverAfterCol: number; // river flows between riverAfterCol and riverAfterCol + 1
   stations: Record<string, StationNode>;
   edges: Record<string, RailEdge>;
+  /** 호수. 그 자리에는 역도 선로도 없다. */
+  lakes?: { row: number; col: number }[];
 }
 
 export interface QuizQuestionPublicForStudent {

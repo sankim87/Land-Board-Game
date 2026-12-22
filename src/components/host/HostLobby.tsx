@@ -109,7 +109,7 @@ export function HostLobby({
               <p>이름을 넣은 학생이 여기에 나타나요</p>
             </div>
           ) : (
-            <div className="hl-grid" style={{ ['--cols' as string]: count < 4 ? count : Math.ceil(count / 2) }}>
+            <div className="hl-grid" style={{ ['--cols' as string]: count }}>
               {teams.map((team, i) => {
                 const theme = getTrainTheme(i);
                 return (

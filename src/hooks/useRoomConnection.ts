@@ -29,6 +29,7 @@ export interface RoomConnectionState<T extends AnyRoleView> {
   connected: boolean;
   error: string | null;
   toast: string | null;
+  toastId: number;
   transportMode: TransportMode | null;
   /** Firebase 모드에서 학생·전광판이 내려받았을 것으로 추정되는 누적 전송량 (바이트) */
   usageBytes: number | null;
@@ -80,6 +81,7 @@ export function useRoomConnection<T extends AnyRoleView>(
   const [error, setErrorRaw] = useState<string | null>(null);
   // 내부 오류 문구(Firebase·네트워크 등)는 화면에 그대로 내보내지 않는다.
   const setError = useCallback((msg: string | null) => setErrorRaw(msg === null ? null : friendlyError(msg)), []);
+  const [toastId, setToastId] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [transportMode, setTransportMode] = useState<TransportMode | null>(null);
   const [usageBytes, setUsageBytes] = useState<number | null>(null);
@@ -92,12 +94,14 @@ export function useRoomConnection<T extends AnyRoleView>(
     null,
   );
   const toastTimerRef = useRef<number | null>(null);
+  const roomKeyRef = useRef('');
 
   const retryConnection = useCallback(() => {
     setReconnectSeq((n) => n + 1);
   }, []);
 
   const showToast = useCallback((msg: string) => {
+    setToastId((id) => id + 1);
     setToast(friendlyError(msg));
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
@@ -154,10 +158,17 @@ export function useRoomConnection<T extends AnyRoleView>(
     let cancelled = false;
     let cleanupMode: (() => void) | null = null;
 
-    setView(null);
+    // 같은 방을 다시 잇는 동안에는 보던 화면을 지우지 않는다.
+    const roomKey = [params.roomCode, params.role, params.playerId].join(':');
+    if (roomKeyRef.current !== roomKey) setView(null);
+    roomKeyRef.current = roomKey;
     setError(null);
     setConnected(false);
     setUsageBytes(null);
+
+    // 폰이 와이파이를 잃으면 서버 답을 기다리지 않고 바로 알린다.
+    const onOffline = () => setConnected(false);
+    window.addEventListener('offline', onOffline);
 
     detectTransportMode().then(async (detected) => {
       if (cancelled) return;
@@ -258,7 +269,17 @@ export function useRoomConnection<T extends AnyRoleView>(
               },
             });
             if (cancelled) off();
-            else offs.push(off);
+            else {
+              offs.push(off);
+              // 화면을 다시 켜거나 와이파이가 돌아오면 Firebase의 재시도 간격을 기다리지 않는다.
+              const wake = (ev: Event) => {
+                if (document.visibilityState === 'visible' && navigator.onLine) fb.fbWake(ev.type === 'online');
+              };
+              window.addEventListener('online', wake);
+              document.addEventListener('visibilitychange', wake);
+              offs.push(() => window.removeEventListener('online', wake));
+              offs.push(() => document.removeEventListener('visibilitychange', wake));
+            }
           }
         } catch (err) {
           if (!cancelled) {
@@ -360,10 +381,15 @@ export function useRoomConnection<T extends AnyRoleView>(
         }
       }, 1200);
 
+      let lastMessageAt = Date.now();
+      let playing = false;
       const connect = () => {
         if (cancelled) return;
+        if (retryTimer) window.clearTimeout(retryTimer);
+        retryTimer = null;
         const ws = new WebSocket(getWsUrl(publicQs.toString()));
         wsRef.current = ws;
+        lastMessageAt = Date.now();
 
         ws.onopen = () => {
           if (cancelled) {
@@ -390,7 +416,11 @@ export function useRoomConnection<T extends AnyRoleView>(
           if (cancelled) return;
           try {
             const msg = JSON.parse(ev.data as string) as Record<string, unknown>;
+            lastMessageAt = Date.now();
             if (msg.type === 'state' && msg.view) {
+              const v = msg.view as AnyRoleView;
+              const phase = (v.viewKind === 'public' ? v : v.publicBoard).phase;
+              playing = phase !== 'LOBBY' && phase !== 'DEBRIEF';
               applyIncomingView(msg.view as T);
             } else if (msg.type === 'timer_tick' && typeof msg.timerRemainingSec === 'number') {
               setView((prev) =>
@@ -419,7 +449,7 @@ export function useRoomConnection<T extends AnyRoleView>(
         };
 
         ws.onclose = (ev) => {
-          if (cancelled) return;
+          if (cancelled || wsRef.current !== ws) return;
           setConnected(false);
           if (ev.code === 4004 || ev.code === 4001) {
             setError(ev.reason || '연결이 종료되었어요.');
@@ -431,9 +461,34 @@ export function useRoomConnection<T extends AnyRoleView>(
 
       wsStartTimer = window.setTimeout(connect, 50);
 
+      /** 죽은 연결을 버리고 새로 잇는다. 조용히 끊긴 연결은 닫힘 신호가 늦게 온다. */
+      const renew = () => {
+        const old = wsRef.current;
+        wsRef.current = null;
+        old?.close();
+        setConnected(false);
+        connect();
+      };
+      const wake = () => {
+        if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+        const state = wsRef.current?.readyState;
+        if (state === WebSocket.OPEN) setConnected(true);
+        else if (state !== WebSocket.CONNECTING) renew();
+      };
+      // 게임 중에는 서버가 1초마다 시계를 보낸다. 6초 동안 없으면 끊긴 것이다.
+      const silentTimer = window.setInterval(() => {
+        const silent = Date.now() - lastMessageAt;
+        if (playing && document.visibilityState === 'visible' && silent > 6000) renew();
+      }, 2000);
+      window.addEventListener('online', wake);
+      document.addEventListener('visibilitychange', wake);
+
       cleanupMode = () => {
         inflightCtrl?.abort();
         window.clearInterval(pollTimer);
+        window.clearInterval(silentTimer);
+        window.removeEventListener('online', wake);
+        document.removeEventListener('visibilitychange', wake);
         if (wsStartTimer) window.clearTimeout(wsStartTimer);
         if (retryTimer) window.clearTimeout(retryTimer);
         const sock = wsRef.current;
@@ -446,6 +501,7 @@ export function useRoomConnection<T extends AnyRoleView>(
 
     return () => {
       cancelled = true;
+      window.removeEventListener('offline', onOffline);
       cleanupMode?.();
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
@@ -538,6 +594,7 @@ export function useRoomConnection<T extends AnyRoleView>(
     connected,
     error,
     toast,
+    toastId,
     transportMode,
     usageBytes,
     send,

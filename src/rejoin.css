@@ -1,0 +1,54 @@
+/* QR을 다시 찍은 학생이 끊긴 자리를 고르는 상자 */
+.rejoin {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 14px;
+  background: #e4f4ee;
+  border: 2px solid #0a6e52;
+  text-align: center;
+}
+.rejoin h2,
+.rejoin p {
+  margin: 0;
+}
+.rejoin h2 {
+  font-size: 20px;
+}
+.rejoin p {
+  font-size: 15px;
+}
+.rejoin > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 8px;
+}
+.rejoin button {
+  display: grid;
+  gap: 2px;
+  min-height: 60px;
+  padding: 8px;
+  border: 0;
+  border-radius: 12px;
+  background: #0a6e52;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+.rejoin button:disabled {
+  opacity: 0.6;
+}
+.rejoin b {
+  font-size: 18px;
+}
+.rejoin small {
+  font-size: 14px;
+}
+.rejoin-now {
+  padding: 16px;
+  border-radius: 14px;
+  background: #e4f4ee;
+  font-size: 17px;
+  font-weight: 800;
+  text-align: center;
+}

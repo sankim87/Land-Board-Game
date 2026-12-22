@@ -79,7 +79,7 @@ export function HostControls({
             connected: p.connected,
             group: p.trainNumber ? p.trainNumber + '호' : undefined,
           }))}
-          rejoinNote="다른 휴대폰이면 이름과 PIN이 필요해요. PIN은 더보기 → 학생 관리에 있어요."
+          rejoinNote="QR을 다시 찍고 자기 이름을 누르면 돌아와요."
         />
       )}
       {done ? (

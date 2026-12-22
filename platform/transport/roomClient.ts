@@ -4,6 +4,7 @@
 // ============================================================================
 import type { DemoOptions } from '../../games/junction/engine/bots.js';
 import { detectTransportMode, getApiBase, type TransportMode } from './backendMode.js';
+import type { AwaySeat } from './awaySeats.js';
 import type { RoomPeekResult } from './firebase/roomOps.js';
 
 export interface CreatedRoomResult {
@@ -82,7 +83,8 @@ export async function joinRoom(
   code: string,
   name: string,
   pin?: string,
-  options: { allowLateJoin?: boolean } = {},
+  /** seatId: 끊긴 자리로 PIN 없이 돌아갈 때 그 학생의 id */
+  options: { allowLateJoin?: boolean; seatId?: string } = {},
 ): Promise<StudentJoinResult> {
   const clean = code.trim();
   const mode = await detectTransportMode();
@@ -90,6 +92,7 @@ export async function joinRoom(
     const fb = await import('./firebase/index.js');
     return fb.fbJoinRoom(clean, name, {
       pin: pin?.trim() || undefined,
+      playerId: options.seatId,
       allowLateJoin: options.allowLateJoin,
     });
   }
@@ -97,6 +100,7 @@ export async function joinRoom(
     const local = await import('./localHost.js');
     return local.localJoinRoom(clean, name, {
       pin: pin?.trim() || undefined,
+      playerId: options.seatId,
       allowLateJoin: options.allowLateJoin,
     });
   }
@@ -107,6 +111,7 @@ export async function joinRoom(
     body: JSON.stringify({
       name,
       pin: pin?.trim() || undefined,
+      seatId: options.seatId,
       allowLateJoin: options.allowLateJoin,
     }),
   });
@@ -161,6 +166,7 @@ export async function peekRoom(code: string): Promise<RoomPeekResult | 'NOT_FOUN
         roomCode?: string;
         phase?: string;
         participantsCount?: number;
+        away?: AwaySeat[];
       };
       if (!data.ok) return 'NOT_FOUND';
       return {
@@ -168,6 +174,7 @@ export async function peekRoom(code: string): Promise<RoomPeekResult | 'NOT_FOUN
         phase: data.phase ?? 'LOBBY',
         round: 0,
         participantsCount: data.participantsCount ?? 0,
+        away: data.away,
       };
     } catch {
       return null;

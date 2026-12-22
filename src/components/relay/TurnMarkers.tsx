@@ -1,6 +1,6 @@
 // 턴제 평면 지도 표시: 배송역과 노리는 모둠, 동선, 들를 역, 별길, 바리케이드.
 import { STAR_POINTS } from '@junction/shared/relayRoutes.js';
-import { stationsOn } from '@junction/shared/relayTurns.js';
+import { cargoPoints, stationsOn } from '@junction/shared/relayTurns.js';
 import type { RelayPrivate } from '@junction/shared/relay.js';
 import type { Board } from './RelayParts.js';
 
@@ -38,7 +38,11 @@ export function TurnMarkers({
     const [a, c] = ends(edge);
     return { x: (a.x + c.x) / 2, y: (a.y + c.y) / 2 };
   };
-  const barrier = (edge: string, teams: string[], opts: { faded?: boolean; broken?: boolean } = {}) => {
+  const barrier = (
+    edge: string,
+    teams: string[],
+    opts: { faded?: boolean; broken?: boolean; hazard?: boolean } = {},
+  ) => {
     const [a, c] = ends(edge),
       m = middle(edge),
       upright = Math.abs(a.x - c.x) < 1,
@@ -55,7 +59,7 @@ export function TurnMarkers({
             width={60}
             height={20}
             rx={4}
-            fill="#ffc43d"
+            fill={opts.hazard ? '#ff7a45' : '#ffc43d'}
             stroke="#1d1d1d"
             strokeWidth={3}
           />
@@ -103,7 +107,7 @@ export function TurnMarkers({
               dy = upright ? 0 : shift;
             const line = { x1: a.x + dx, y1: a.y + dy, x2: c.x + dx, y2: c.y + dy };
             return (
-              <g key={t.id + edge} opacity={i < t.done ? 0.28 : 1}>
+              <g key={t.id + edge} opacity={(i < t.done ? 0.28 : 1) * (turn.act && turn.act.team !== t.id ? 0.18 : 1)}>
                 <line {...line} stroke="#fff" strokeWidth={9} strokeLinecap="round" />
                 <line {...line} stroke={train(t.id)?.color} strokeWidth={6} strokeLinecap="round" />
               </g>
@@ -156,7 +160,27 @@ export function TurnMarkers({
       })}
       {own?.signal && !watch && turn.lastBarriers.map((x) => barrier(x.edge, x.teams, { faded: true }))}
       {own?.barrier && !watch && barrier(own.barrier, [mine!])}
-      {turn.barriers.map((x) => barrier(x.edge, x.teams, { broken: x.brokenAt !== undefined }))}
+      {turn.barriers.map((x) =>
+        barrier(x.edge, x.teams, { broken: x.brokenAt !== undefined, hazard: !!x.hazard }),
+      )}
+      {turn.forecasts?.map(({ edge }) => {
+        const m = middle(edge),
+          safe = own?.safe === edge;
+        return (
+          <g key={'forecast-' + edge} transform={`translate(${m.x} ${m.y})`}>
+            <path
+              d="M0 -25 L27 20 H-27 Z"
+              fill={safe ? '#9aebd7' : '#ffc83d'}
+              stroke="#3a2500"
+              strokeWidth={4}
+              strokeLinejoin="round"
+            />
+            <text y={14} fontSize={26} fill="#3a2500">
+              {safe ? '✓' : '!'}
+            </text>
+          </g>
+        );
+      })}
       {watch &&
         turn.events.map((ev) => {
           const p = ev.kind === 'deliver' ? posOf(ev.station) : middle(ev.edge);
@@ -204,7 +228,7 @@ export function TurnMarkers({
           chosen = !own || me?.destination === id,
           aim = turn.teams.filter((t) => t.destination === id && t.id !== mine),
           occupied = b.trains.some((t) => t.stationId === id),
-          pts = (claimed ? 3 : 5) + (me?.star && chosen ? STAR_POINTS : 0);
+          pts = cargoPoints(turn.cargo, id, !claimed) + (me?.star && chosen ? STAR_POINTS : 0);
         return (
           <g
             key={'goal-' + id}

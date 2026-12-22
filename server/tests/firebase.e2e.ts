@@ -201,16 +201,20 @@ async function main() {
   assert.equal(typeof crew.val(), 'string');
   console.log('✅ [3] 보안 규칙 14건: 비밀 격리·위조·미인가 행동·방 삭제 모두 차단');
 
-  // [4] 게임 시작 (30명 8모둠) → 공개 보드 비밀 정보 격리 검증
+  // [4] 게임 시작 (30명 5모둠) → 공개 보드 비밀 정보 격리 검증
   host.sendTeacherCommand('teacher:startRelay', { size: '10x10', mixed: true, balanced: true });
   const stageIs = (stage: string) => () =>
     displayView?.relay?.stage === stage && feeds.every((f) => f.view?.publicBoard.relay?.stage === stage);
   await waitFor('전원 회의 단계 수신', stageIs('meet'));
-  assert.equal(displayView!.trains.length, 8);
+  assert.equal(displayView!.trains.length, 5);
   const readPub = async () =>
     JSON.stringify(unpackWire((await get(ref(display.db, `${base}/pub`))).val() as string));
-  assert.ok(!(await readPub()).includes(joins[0].pin!), '공개 보드에 학생 PIN이 포함됨');
-  console.log('✅ [4] 30명 8모둠 경기 시작 · 전광판(pub) PIN 격리 확인');
+  // 방 코드·시각·색상 값의 일부가 우연히 PIN과 같을 수 있어, 따로 떨어진 값만 찾는다.
+  const opening = await readPub();
+  assert.ok(!/"pin"/i.test(opening), '공개 보드에 pin 항목이 있음');
+  for (const { pin } of joins)
+    assert.ok(!new RegExp(`(?<![\\w.#])${pin}(?![\\w.])`).test(opening), '공개 보드에 학생 PIN이 포함됨');
+  console.log('✅ [4] 30명 5모둠 경기 시작 · 전광판(pub) PIN 격리 확인');
 
   // [5] 학생 행동: 지도 담당이 목적지와 들를 역을 고른다 → 같은 모둠만 동선을 본다
   const act = (i: number, action: string, more: Record<string, unknown>) =>
@@ -325,6 +329,23 @@ async function main() {
   await waitFor('옛 기기 비밀 상태 자동 삭제', () => feeds[targetIdx].view === null);
   unsubNew();
   console.log('✅ [9] 4자리 PIN 새 기기 재입장 & 옛 기기 권한 회수');
+
+  // [9-1] QR을 다시 찍고 이름을 누른 학생: 끊긴 자리만 PIN 없이 돌아온다
+  const seatId = joins[targetIdx].playerId!;
+  const qrPhone = await makeClient('qrphone');
+  let listed = false;
+  for (let i = 0; i < 40 && !listed; i++) {
+    const peek = await fbPeekRoomWith(qrPhone.db, roomCode);
+    listed = peek !== 'NOT_FOUND' && !!peek.away?.some((x) => x.id === seatId);
+    if (!listed) await sleep(100);
+  }
+  assert.ok(listed, '비운 자리가 입장 화면에 나와야 한다');
+  const other = joins[targetIdx + 1].playerId!;
+  const steal = await fbJoinRoomWith(qrPhone.db, qrPhone.uid, roomCode, '남의 자리', { playerId: other });
+  assert.equal(steal.ok, false);
+  const seatBack = await fbJoinRoomWith(qrPhone.db, qrPhone.uid, roomCode, targetName, { playerId: seatId });
+  assert.ok(seatBack.ok && seatBack.playerId === seatId, seatBack.error);
+  console.log('✅ [9-1] PIN 없이 끊긴 자리로 복귀 & 접속 중인 자리 보호');
 
   // [10] 원클릭 데모 방(fbCreateDemoRoomWith) 검증
   const demo = await fbCreateDemoRoomWith(teacher.db, teacher.uid, {

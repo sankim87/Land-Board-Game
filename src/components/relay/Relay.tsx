@@ -10,7 +10,7 @@ import type { Roster } from '../host/HostStudents.js';
 import { Clock, headings, type Board, type Send } from './RelayParts.js';
 import { RelayPodium, useRelayAudio } from './RelayStage.js';
 import { TurnFeed, TurnNotice, TurnScores, TurnSteps } from './TurnHost.js';
-import { TurnPhone } from './TurnPhone.js';
+import { TurnResultBoard } from './TurnResult.js';
 import './relay.css';
 import './turns.css';
 const img = (name: string) => <img src={'./assets/png/' + name + '.png'} alt="" />;
@@ -53,7 +53,7 @@ export function RelayHost({
         </div>
       )}
       {error && <div role="alert">{error}</div>}
-      <div className="rl-layout">
+      <div className={'rl-layout' + (done ? ' is-result' : '')}>
         {done ? (
           <RelayPodium b={b} />
         ) : (
@@ -66,40 +66,24 @@ export function RelayHost({
             )}
           </section>
         )}
-        <aside>
+        {done ? <TurnResultBoard b={b} /> : <aside>
           <section className="rl-sheet">
             <h2>
               <FlagIcon /> 모둠별 운행 기록 <span className="rl-fill" />
               <small>
                 {r.stage === 'watch'
                   ? '연료 공개'
-                  : done
-                    ? '남은 석탄 공개'
-                    : r.stage === 'commit'
-                      ? '확정 현황'
-                      : '석탄 ' + (r.teams[0]?.energy == null ? '비공개' : '공개')}
+                  : r.stage === 'commit'
+                    ? '확정 현황'
+                    : '석탄 ' + (r.teams[0]?.energy == null ? '비공개' : '공개')}
               </small>
             </h2>
             <TurnScores b={b} />
           </section>
           <TurnNotice b={b} />
-        </aside>
+        </aside>}
       </div>
       {send && <HostControls b={b} send={send} roster={roster} three={three} setThree={setThree} />}
     </main>
-  );
-}
-type PhoneProps = {
-  view: StudentPrivateView;
-  send: Send;
-  error?: string | null;
-  connected?: boolean;
-};
-/** 모둠이 있으면 작전 폰, 관전 학생이면 교실 화면과 같은 판을 본다. */
-export function RelayPhone(props: PhoneProps) {
-  return props.view.relay ? (
-    <TurnPhone {...props} />
-  ) : (
-    <RelayHost b={props.view.publicBoard} error={props.error} connected={props.connected} />
   );
 }

@@ -29,6 +29,7 @@ export function useLaunch(pack: string) {
   return { launch, change };
 }
 export const launchSummary = (v: Launch, pack: string, count: number) => [
+  '5턴 약 14분',
   v.size.replace('x', '×') + ' 지도',
   v.mixed ? '통합 샘플 90문항' : pack + ' ' + count + '문항',
   '추격 지원 ' + (v.balanced ? '켬' : '끔'),
