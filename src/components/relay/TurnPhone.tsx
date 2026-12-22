@@ -8,8 +8,8 @@ import {
   BREAK_COST,
   COAL,
   MAX_VIAS,
-  barrierRails,
   stationsOn,
+  wholeCoal,
 } from '@junction/shared/relayTurns.js';
 import { bestPath } from '@junction/shared/relayMap.js';
 import { STAR_POINTS } from '@junction/shared/relayRoutes.js';
@@ -75,12 +75,6 @@ export function TurnPhone({
   const need = own.route.length;
   const fuel = own.coal - (own.payer ? BARRIER_COST : 0);
   const here = code(b, t.stationId);
-  const rails = blocking
-    ? barrierRails(
-        b.map,
-        b.trains.map((x) => x.stationId),
-      )
-    : [];
   const spied = own.rivals.find((x) => x.id === spy);
 
   const toggleVia = (station: string) => {
@@ -115,9 +109,7 @@ export function TurnPhone({
         selectedEdgeId={blocking ? own.barrier : null}
         onEdgeClick={
           blocking
-            ? (e) => {
-                if (rails.includes(e.id)) act('turnBarrier', { edge: own.barrier === e.id ? null : e.id });
-              }
+            ? (e) => act('turnBarrier', { edge: own.barrier === e.id ? null : e.id })
             : undefined
         }
       />
@@ -137,20 +129,23 @@ export function TurnPhone({
   const goalButtons = r.stage === 'meet' && (
     <div className="tn-goals">
       {team.goals.map((id) => {
+        const sameHere = id === t.stationId;
         const rivals = turn.teams.filter((x) => x.destination === id && x.id !== t.id);
         return (
           <button
             key={id}
-            disabled={!own.map || b.paused}
+            disabled={!own.map || b.paused || sameHere}
             aria-pressed={me.destination === id}
             onClick={() => act('turnDestination', { station: id })}
           >
             <b>
-              {code(b, id)} · {bestPath(b.map, t.stationId, [id]).length}칸
+              {code(b, id)} · {sameHere ? '현재 역' : bestPath(b.map, t.stationId, [id]).length + '칸'}
             </b>
             <small>
-              {r.claimed.includes(id) ? '3점' : '선착 5점'}
-              {rivals.length > 0 && ' · 경쟁 ' + rivals.length + '팀'}
+              {sameHere
+                ? '선택 불가'
+                : (r.claimed.includes(id) ? '3점' : '선착 5점') +
+                  (rivals.length > 0 ? ' · 경쟁 ' + rivals.length + '팀' : '')}
             </small>
           </button>
         );
@@ -158,7 +153,8 @@ export function TurnPhone({
     </div>
   );
   const pilot = own.duties.find((d) => d.map)?.name;
-  const needCoal = Math.max(0, need * COAL - Math.floor(me.energy) - own.assist);
+  const have = wholeCoal(Math.max(0, me.energy) + own.assist);
+  const needCoal = Math.max(0, need - have);
   const budget = r.stage === 'meet' && (
     <p className="tn-budget">
       {!me.destination ? (
@@ -169,11 +165,11 @@ export function TurnPhone({
         )
       ) : (
         <>
-          동선 <b>{need}칸</b> · 지금 석탄 <b>{Math.floor((me.energy + own.assist) / COAL)}칸</b>
+          동선 <b>{need}칸</b> · 지금 석탄 <b>{have}칸</b>
           {own.assist > 0 && ' (추격 지원 포함)'} ·{' '}
           {needCoal ? (
             <>
-              이번 턴에 <b>{Math.ceil(needCoal / COAL)}칸</b> 더 캐면 도착
+              이번 턴에 <b>{needCoal}칸</b> 더 캐면 도착
             </>
           ) : (
             <b>지금도 도착할 수 있어요</b>
@@ -288,7 +284,7 @@ export function TurnPhone({
       <p>
         석탄 <b>{own.coal}칸</b> = 이동 <b>{fuel}칸</b> + 길막기 <b>{own.payer ? 1 : 0}칸</b>
         <br />
-        {fuel >= need ? (
+        {need > 0 && fuel >= need ? (
           <>
             <b className="tn-good">{code(b, stops[need])} 도착!</b> {fuel - need}칸 남아요
           </>
@@ -442,9 +438,8 @@ export function TurnPhone({
               {hint}
               {r.stage === 'commit' ? (
                 <>
-                  {own.scout ? duty : null}
                   {commit}
-                  {own.scout ? null : duty}
+                  {duty}
                 </>
               ) : (
                 duty

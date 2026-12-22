@@ -351,4 +351,83 @@ describe('턴제 배송', () => {
     expect(e.relay!.stage).toBe('finish');
     expect(e.relay!.teams.reduce((a, t) => a + t.deliveries, 0)).toBeGreaterThan(8);
   });
+  it('8×8 3인 모둠 부동소수점 오차에도 공개 석탄·잔량이 어긋나거나 음수가 되지 않는다', () => {
+    const e = game(3, { size: '8x8', visibility: 'live', balanced: false });
+    const t = e.relay!.teams[0];
+    advance(e); // mine
+    advance(e); // commit
+    t.energy = 0;
+    for (let i = 0; i < 120; i++) t.energy += 5 / 3;
+    expect(t.energy).toBeLessThan(200);
+    expect(e.projectPublicBoard().relay!.teams[0].energy).toBe(200);
+    expect(me(e, t.miners[0]).coal).toBe(2);
+    advance(e); // watch
+    advance(e); // meet
+    expect(t.energy).toBe(0);
+    expect(me(e, t.miners[0]).coal).toBe(0);
+    expect(e.projectPublicBoard().relay!.teams[0].energy).toBe(0);
+  });
+  it('dealCoal은 이미 올림된 학생에게 나머지를 중복 지급하지 않고 빈 입력을 안전히 처리한다', () => {
+    expect(dealCoal(5, { a: 2 - 1e-12, b: 1.5, c: 1.5 })).toEqual({ a: 2, b: 2, c: 1 });
+    expect(dealCoal(3, {})).toEqual({});
+  });
+  it('현재 서 있는 역은 목적지로 고를 수 없다', () => {
+    const e = game(4);
+    const t = e.relay!.teams[0];
+    t.at = t.goals![1];
+    const pilot = who(e, 0, 'map');
+    expect(send(e, pilot, 'turnDestination', { station: t.at }).ok).toBe(false);
+    advance(e);
+    expect(t.destination).toBe(t.goals![0]);
+  });
+  it('planRoute는 목적지 바로 뒤 경유 역도 목적지를 미리 지나지 않고 잇는다', () => {
+    for (const [size, fromCode, viaCode, toCode] of [
+      ['10x10', 'B2', 'H6', 'H5'],
+      ['8x8', 'B2', 'F5', 'F4'],
+    ] as const) {
+      const { map } = relayMap(size);
+      const id = (code: string) => Object.values(map.stations).find((s) => s.code === code)!.id;
+      const from = id(fromCode),
+        via = id(viaCode),
+        to = id(toCode);
+      const route = planRoute(map, from, [via], to);
+      expect(route).not.toBeNull();
+      const stops = stationsOn(map, from, route!);
+      expect(stops).toContain(via);
+      expect(stops.at(-1)).toBe(to);
+      expect(stops.slice(1, -1)).not.toContain(to);
+    }
+  });
+  it('잠시 끊긴 학생 모둠은 봇으로 덮어쓰지 않고, 채굴한 석탄 칸을 보존한다', () => {
+    const e = game(4);
+    const r = e.relay!;
+    const [human, bot] = r.teams;
+    for (const pid of bot.miners) e.participants.get(pid)!.isBot = true;
+    const pilot = who(e, 0, 'map');
+    const goal = human.goals![0];
+    expect(send(e, pilot, 'turnDestination', { station: goal }).ok).toBe(true);
+    advance(e); // mine
+    tick(e, 15);
+    // 전원 잠시 끊김
+    for (const pid of human.miners) e.markDisconnected(pid);
+    advance(e); // commit
+    expect(r.turn!.teams[human.id].lumps[human.miners[0]]).toBeGreaterThanOrEqual(0);
+    expect(Object.values(r.turn!.teams[human.id].lumps).reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
+    // 봇 모둠은 확정 단계에서 자동으로 준비 완료 표시된다
+    const botPub = e.projectPublicBoard().relay!.turn!.teams[1];
+    expect(botPub.ready).toBe(botPub.members);
+    // 사람 모둠이 전원 끊겨도 다음 회의로 넘어가며 봇이 목적지·동선을 덮어쓰지 않는다
+    advance(e); // watch
+    advance(e); // meet
+    expect(human.destination).toBe(goal);
+    expect(r.turn!.teams[human.id].vias).toEqual([]);
+  });
+  it('선착 재개방 후 턴을 늘려도 turnPublic.reopen은 처음 열린 턴으로 유지된다', () => {
+    const e = game(4);
+    while (e.round < 3) advance(e);
+    expect(e.projectPublicBoard().relay!.turn!.reopen).toBe(3);
+    relayAction(e, 'teacher', undefined, 'teacher:setTotalRounds', { totalRounds: 6 });
+    while (e.round < 4) advance(e);
+    expect(e.projectPublicBoard().relay!.turn!.reopen).toBe(3);
+  });
 });

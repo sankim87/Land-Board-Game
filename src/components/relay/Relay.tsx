@@ -32,13 +32,21 @@ import { TurnFeed, TurnNotice, TurnScores, TurnSteps } from './TurnHost.js';
 import './relay.css';
 import './turns.css';
 const img = (name: string) => <img src={'./assets/png/' + name + '.png'} alt="" />;
-function Scope({ value, change }: { value: EnergyVisibility; change: (v: EnergyVisibility) => void }) {
+function Scope({
+  turns = false,
+  value,
+  change,
+}: {
+  turns?: boolean;
+  value: EnergyVisibility;
+  change: (v: EnergyVisibility) => void;
+}) {
   return (
     <label>
-      상대 에너지{' '}
+      {turns ? '상대 석탄' : '상대 에너지'}{' '}
       <select value={value} onChange={(ev) => change(ev.target.value as EnergyVisibility)}>
         <option value="private">비공개</option>
-        <option value="meeting">회의·투표·발표만</option>
+        <option value="meeting">{turns ? '회의·확정만' : '회의·투표·발표만'}</option>
         <option value="live">항상 공개</option>
       </select>
     </label>
@@ -110,7 +118,11 @@ export function RelayLaunch({
           <input type="checkbox" checked={balanced} onChange={(e) => setBalanced(e.target.checked)} />
           <span>
             <strong>추격 지원</strong>
-            <small>1점 차마다 +20 E · ★길 +{STAR_POINTS}점</small>
+            <small>
+              {turns
+                ? '1점 차마다 석탄 +0.2칸 · ★길 +' + STAR_POINTS + '점'
+                : '1점 차마다 +20 E · ★길 +' + STAR_POINTS + '점'}
+            </small>
           </span>
         </label>
         {!turns && <><label className={'rl-launch-rule' + (roadworks ? ' is-on' : '')}>
@@ -132,7 +144,7 @@ export function RelayLaunch({
         <summary>
           <span>출제 · 공개 설정</span>
           <em>
-            {orderText} · 보기 {shuffleChoices ? '섞기' : '유지'} · 에너지 {scopeText}
+            {orderText} · 보기 {shuffleChoices ? '섞기' : '유지'} · {turns ? '석탄' : '에너지'} {scopeText}
           </em>
         </summary>
         <div className="rl-launch-more-body">
@@ -148,7 +160,7 @@ export function RelayLaunch({
             <input type="checkbox" checked={shuffleChoices} onChange={(e) => setShuffle(e.target.checked)} />
             객관식 보기 섞기 · OX 순서 유지
           </label>
-          <Scope value={visibility} change={setScope} />
+          <Scope turns={turns} value={visibility} change={setScope} />
         </div>
       </details>
       <button
@@ -377,8 +389,15 @@ export function RelayHost({
             <h2>
               <FlagIcon /> 모둠별 운행 기록 <span className="rl-fill" />
               <small>
-                {r.turn ? '석탄 ' : '에너지 '}
-                {r.teams[0]?.energy == null ? '비공개' : '공개'}
+                {r.turn
+                  ? r.stage === 'watch'
+                    ? '연료 공개'
+                    : done
+                      ? '남은 석탄 공개'
+                      : r.stage === 'commit'
+                        ? '확정 현황'
+                        : '석탄 ' + (r.teams[0]?.energy == null ? '비공개' : '공개')
+                  : '에너지 ' + (r.teams[0]?.energy == null ? '비공개' : '공개')}
               </small>
             </h2>
             {r.turn ? <TurnScores b={b} /> : <Scores b={b} />}
@@ -421,6 +440,7 @@ export function RelayHost({
           </span>
           {!done && (
             <Scope
+              turns={!!r.turn}
               value={r.visibility}
               change={(visibility) => send('teacher:energyVisibility', { visibility })}
             />

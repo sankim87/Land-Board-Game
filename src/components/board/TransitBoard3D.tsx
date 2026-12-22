@@ -2147,7 +2147,6 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
         stripe.scale.set(len * 0.74, 0.06, 0.38);
         railGroup.add(stripe);
       }
-      // 관람: 공개된 동선을 모둠 색 띠로 나란히 깐다.
       const isSelected = selectedEdgeId === edge.id;
       const isDraft = draftRouteSet.has(edge.id);
       const isBuildable = buildableEdgeIds?.has(edge.id) ?? false;

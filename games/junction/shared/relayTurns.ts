@@ -29,7 +29,7 @@ export const BREAK_COST = 2;
 export const MAX_VIAS = 3;
 const MAX_ROUTE = 30;
 
-export const wholeCoal = (energy: number) => Math.floor(energy / COAL + 1e-9);
+export const wholeCoal = (energy: number) => Math.max(0, Math.floor(energy / COAL + 1e-9));
 /** 이 턴이 시작될 때 모든 역의 선착 기회가 다시 열린다. */
 export const reopenRound = (totalRounds: number) => Math.floor(totalRounds / 2) + 1;
 
@@ -66,13 +66,15 @@ function permutations<T>(items: T[]): T[][] {
  * 같은 선로를 두 번 지나야만 하거나 너무 길면 null.
  */
 export function planRoute(map: JunctionMapState, from: string, vias: string[], to: string) {
+  const goalRails = getAdjacentEdges(map, to).map((e) => e.id);
   let best: string[] | null = null;
   for (const order of permutations(vias)) {
     const route: string[] = [];
     let at = from;
     for (const stop of [...order, to]) {
       if (stop === at) continue;
-      const leg = bestPath(map, at, [stop], route);
+      const blocked = stop === to ? route : [...route, ...goalRails];
+      const leg = bestPath(map, at, [stop], blocked);
       if (!leg.length) {
         at = '';
         break;
@@ -106,11 +108,12 @@ export function barrierRails(map: JunctionMapState, trainStations: string[]) {
 /** 석탄을 캔 비율대로 1칸씩 나눈다. 남는 칸은 나머지가 큰 사람부터 받는다. */
 export function dealCoal(total: number, dug: Record<string, number>) {
   const people = Object.keys(dug);
+  if (!people.length) return {};
   const sum = people.reduce((a, p) => a + dug[p], 0);
   const exact = people.map((p) => ({ p, x: sum ? (total * dug[p]) / sum : total / people.length }));
   const out = Object.fromEntries(exact.map(({ p, x }) => [p, Math.floor(x + 1e-9)]));
   let left = total - Object.values(out).reduce((a, b) => a + b, 0);
-  for (const { p } of exact.sort((a, b) => (b.x % 1) - (a.x % 1))) {
+  for (const { p } of exact.sort((a, b) => (b.x - out[b.p]) - (a.x - out[a.p]))) {
     if (left-- <= 0) break;
     out[p]++;
   }

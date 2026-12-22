@@ -55,6 +55,7 @@ export interface TurnState {
   events: TurnEvent[];
   log: TurnEvent[];
   reopened: boolean;
+  reopenedAt?: number;
 }
 
 export function createTurns(r: Pick<RelayState, 'teams'>, ring: string[]): TurnState {
@@ -93,7 +94,7 @@ function crew(e: JunctionEngine, t: Team) {
   return people.length ? people : here;
 }
 function isBotTeam(e: JunctionEngine, t: Team) {
-  return !t.miners.some((p) => connected(e, p) && !e.participants.get(p)?.isBot);
+  return t.miners.every((p) => e.participants.get(p)?.isBot);
 }
 /** 담당은 턴마다 한 자리씩 돈다. 끊긴 학생은 건너뛰므로 담당이 비지 않는다. */
 function duties(e: JunctionEngine, t: Team) {
@@ -129,6 +130,7 @@ export function openMeeting(e: JunctionEngine) {
   if (!s.reopened && e.round >= reopenRound(e.totalRounds)) {
     r.claimed = {};
     s.reopened = true;
+    s.reopenedAt = e.round;
   }
   s.barriers = [];
   s.events = [];
@@ -152,7 +154,12 @@ function openMine(e: JunctionEngine) {
   const top = Math.max(...r.teams.map((t) => t.score));
   for (const t of r.teams) {
     // 고르지 못한 모둠은 선착이 남은 역으로, 둘 다 같으면 첫 후보로 출발한다.
-    if (!t.destination) setDestination(e, t, t.goals!.find((g) => !r.claimed[g]) ?? t.goals![0]);
+    if (!t.destination)
+      setDestination(
+        e,
+        t,
+        t.goals!.find((g) => g !== t.at && !r.claimed[g]) ?? t.goals!.find((g) => g !== t.at) ?? t.goals![0],
+      );
     if (r.balanced) t.energy += departureEnergy(top - t.score, relayRates.balanced.assist);
   }
   setTurnStage(e, 'mine', TURN_SECONDS.mine);
@@ -163,9 +170,14 @@ function openCommit(e: JunctionEngine) {
   r.tickets = {};
   for (const t of r.teams) {
     const x = r.turn!.teams[t.id];
+    const humans = t.miners.filter((p) => !e.participants.get(p)?.isBot);
+    const pool = humans.length
+      ? humans.filter((p) => connected(e, p) || (x.dug[p] ?? 0) > 0)
+      : crew(e, t);
+    const earners = pool.length ? pool : humans.length ? humans : t.miners;
     x.lumps = dealCoal(
       wholeCoal(t.energy),
-      Object.fromEntries(crew(e, t).map((p) => [p, x.dug[p] ?? 0])),
+      Object.fromEntries(earners.map((p) => [p, x.dug[p] ?? 0])),
     );
   }
   setTurnStage(e, 'commit', TURN_SECONDS.commit);
@@ -182,7 +194,7 @@ function openWatch(e: JunctionEngine) {
     t.earned = 0;
     x.lastRoute = [];
     if (x.barrier && x.payer && wholeCoal(t.energy) >= BARRIER_COST) {
-      t.energy -= BARRIER_COST * COAL;
+      t.energy = Math.max(0, t.energy - BARRIER_COST * COAL);
       const same = s.barriers.find((b) => b.edge === x.barrier);
       if (same) same.teams.push(t.id);
       else s.barriers.push({ edge: x.barrier, teams: [t.id], hits: [] });
@@ -221,7 +233,7 @@ function beat(e: JunctionEngine, r: Track, clock: number) {
       }
       wall.brokenAt = clock;
       x.fuel -= BREAK_COST;
-      t.energy -= BREAK_COST * COAL;
+      t.energy = Math.max(0, t.energy - BREAK_COST * COAL);
       for (const id of owners)
         r.teams.find((o) => o.id === id)!.energy += (BREAK_COST * COAL) / owners.length;
       s.events.push({ team: t.id, kind: 'break', edge, owners });
@@ -230,7 +242,7 @@ function beat(e: JunctionEngine, r: Track, clock: number) {
     x.fuel--;
     x.done++;
     x.lastRoute.push(edge);
-    t.energy -= COAL;
+    t.energy = Math.max(0, t.energy - COAL);
     t.steps++;
     t.lastRail = edge;
     if (t.marks?.includes(edge)) t.star = true;
@@ -287,6 +299,7 @@ export function tickTurn(e: JunctionEngine) {
     const active = t.miners.filter((p) => connected(e, p));
     for (const pid of t.miners) {
       const q = r.tickets[pid];
+      if (!q) continue;
       const here = active.includes(pid);
       // 문제를 16초 넘게 붙들고 있으면 그 학생의 곡괭이가 멈춘다.
       if (here && r.clock - q.issued <= 16) dig(r, t, pid, mineYield(e.map.rows).rate / active.length);
@@ -336,6 +349,7 @@ function botMeeting(e: JunctionEngine, t: Team) {
 function botCommit(e: JunctionEngine, t: Team) {
   const r = e.relay!,
     x = r.turn!.teams[t.id];
+  x.ready = crew(e, t);
   const coal = wholeCoal(t.energy);
   const payer = Object.keys(x.lumps).find((p) => x.lumps[p] >= BARRIER_COST);
   const wouldMiss = coal >= x.route.length && coal - BARRIER_COST < x.route.length;
@@ -402,6 +416,7 @@ export function turnAction(
     if (r.stage !== 'meet') return fail('목적지는 회의 때 정해요.');
     if (typeof m.station !== 'string' || !t.goals!.includes(m.station))
       return fail('제시된 두 역 중 한 곳을 골라 주세요.');
+    if (m.station === t.at) return fail('이미 서 있는 역은 목적지로 고를 수 없어요.');
     if (m.station !== t.destination) setDestination(e, t, m.station);
   } else if (action === 'student:turnRoute') {
     if (!mine?.map) return fail('이번 턴 지도 담당만 바꿀 수 있어요.');
@@ -439,7 +454,11 @@ export function everyoneReady(e: JunctionEngine) {
   if (r.stage !== 'commit') return false;
   const teams = r.teams.filter((t) => !isBotTeam(e, t));
   return (
-    teams.length > 0 && teams.every((t) => crew(e, t).every((p) => r.turn!.teams[t.id].ready.includes(p)))
+    teams.length > 0 &&
+    teams.every((t) => {
+      const people = crew(e, t);
+      return people.length > 0 && people.every((p) => r.turn!.teams[t.id].ready.includes(p));
+    })
   );
 }
 
@@ -452,7 +471,7 @@ export function turnPublic(e: JunctionEngine): TurnPublic {
   return {
     coalUnit: COAL,
     reveal: watch && r.clock <= REVEAL_SECONDS,
-    reopen: reopenRound(e.totalRounds),
+    reopen: s.reopened ? (s.reopenedAt ?? 0) : reopenRound(e.totalRounds),
     barriers: watch ? copy(s.barriers) : [],
     lastBarriers: watch || r.stage === 'finish' ? [] : copy(s.lastBarriers),
     events: watch ? s.events : [],
