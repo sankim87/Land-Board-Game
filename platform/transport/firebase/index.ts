@@ -11,6 +11,7 @@ import {
 } from 'firebase/auth';
 import { connectDatabaseEmulator, getDatabase, type Database } from 'firebase/database';
 import { readFirebaseConfig } from './config.js';
+import type { DemoOptions } from '../../../games/junction/engine/bots.js';
 import type { FirebaseHostSession } from './hostSession.js';
 import {
   fbCreateDemoRoomWith,
@@ -20,7 +21,6 @@ import {
   fbSendPlayerActionWith,
   fbSubscribeDisplayWith,
   fbSubscribePlayerWith,
-  type DemoRoomOptions,
   type DisplayFeedHandlers,
   type PlayerFeedHandlers,
 } from './roomOps.js';
@@ -87,7 +87,7 @@ export async function fbCreateRoom() {
   return fbCreateRoomWith(ensureApp().db, uid);
 }
 
-export async function fbCreateDemoRoom(options: DemoRoomOptions = {}) {
+export async function fbCreateDemoRoom(options: DemoOptions = {}) {
   const uid = await ensureUid();
   const created = await fbCreateDemoRoomWith(ensureApp().db, uid, options);
   // 데모 방은 같은 탭에서 교사/전광판/학생을 전환할 수 있도록 호스트 세션을 미리 열고 유지한다.

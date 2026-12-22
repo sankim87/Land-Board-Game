@@ -53,7 +53,7 @@ export function restTour() {
 }
 
 export const isTourStage = (b: PublicBoardView) =>
-  !!b.relay?.turn && ['meet', 'mine', 'commit'].includes(b.relay.stage);
+  !!b.relay && ['meet', 'mine', 'commit'].includes(b.relay.stage);
 
 /** 순회 순서: 전체 지도 한 번, 열차 네 대, 다시 전체 지도… */
 export function tourStops(teams: string[]) {

@@ -8,7 +8,7 @@ import { code, Tag, type Board } from './RelayParts.js';
 
 /** 장면이 시작된 뒤 지난 초. 상황판이 바뀌는 순간에만 다시 그린다. */
 function useActTime(b: Board, act: TurnAct) {
-  const { clock } = b.relay!.turn!;
+  const { clock } = b.relay!.turn;
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const got = useRef({ clock: -1, at: 0 });
   if (got.current.clock !== clock) got.current = { clock, at: performance.now() };
@@ -46,7 +46,7 @@ const pips = (n: number, className: string) =>
   Array.from({ length: Math.max(0, n) }, (_, i) => <i key={className + i} className={className} />);
 
 export function ActPanel({ b, act }: { b: Board; act: TurnAct }) {
-  const turn = b.relay!.turn!;
+  const turn = b.relay!.turn;
   const s = actStatus(act, useActTime(b, act));
   const train = b.trains.find((t) => t.id === act.team)!;
   const crew = b.relay!.teams.find((t) => t.id === act.team)!;
@@ -186,7 +186,7 @@ export function ActPanel({ b, act }: { b: Board; act: TurnAct }) {
 
 /** 모든 장면이 끝난 뒤: 모둠마다 어디까지 갔고, 막기가 어떤 효과를 냈는지 한 줄씩 */
 export function TurnResults({ b }: { b: Board }) {
-  const turn = b.relay!.turn!;
+  const turn = b.relay!.turn;
   const scores = b.trains.map((t) => t.score);
   const rows = [...b.trains].sort((x, y) => y.score - x.score);
   return (

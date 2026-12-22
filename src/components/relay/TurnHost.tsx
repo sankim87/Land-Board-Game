@@ -31,7 +31,7 @@ export function TurnSteps({ b }: { b: Board }) {
 
 export function TurnNotice({ b }: { b: Board }) {
   const r = b.relay!,
-    turn = r.turn!;
+    turn = r.turn;
   const text = () => {
     switch (r.stage) {
       case 'meet':
@@ -131,7 +131,7 @@ export function TurnScores({ b, mine }: { b: Board; mine?: string }) {
       </div>
       {sorted.map((t) => {
         const team = r.teams.find((x) => x.id === t.id)!;
-        const x = r.turn!.teams.find((v) => v.id === t.id)!;
+        const x = r.turn.teams.find((v) => v.id === t.id)!;
         const left = x.destination ? bestPath(b.map, t.stationId, [x.destination]).length : 0;
         return (
           <div
@@ -203,7 +203,7 @@ export function EventLine({ b, ev }: { b: Board; ev: TurnEvent }) {
 /** 관람 중 지도 위 중계: 동선 공개 → 모둠별 장면 → 이번 턴 결과 */
 export function TurnFeed({ b }: { b: Board }) {
   const r = b.relay!,
-    turn = r.turn!;
+    turn = r.turn;
   if (r.stage !== 'watch') return null;
   return (
     <div className="tn-show">

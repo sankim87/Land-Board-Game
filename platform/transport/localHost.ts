@@ -3,9 +3,8 @@
 // 브라우저 메모리에서 RoomManager를 돌리고, 같은 브라우저의 다른 탭(전광판/학생 폰)과는
 // BroadcastChannel로 실시간 동기화한다.
 // ============================================================================
-import { runBotActionsForPhase, spawnBots } from '../../games/junction/engine/bots.js';
+import { setUpDemo, type DemoOptions } from '../../games/junction/engine/bots.js';
 import type {
-  PairingMode,
   PublicBoardView,
   StudentPrivateView,
   TeacherControlView,
@@ -150,13 +149,7 @@ export function localCreateRoom(): { roomCode: string; hostToken: string } {
   return created;
 }
 
-export function localCreateDemoRoom(options: {
-  studentName?: string;
-  botCount?: number;
-  pairingMode?: PairingMode;
-  autoStart?: boolean;
-  startNegotiate?: boolean;
-}): {
+export function localCreateDemoRoom(options: DemoOptions): {
   roomCode: string;
   hostToken: string;
   demoStudent: { id: string; name: string; pin: string };
@@ -164,17 +157,7 @@ export function localCreateDemoRoom(options: {
   const rm = getManager();
   const { roomCode, hostToken } = rm.createRoom();
   const room = rm.getRoom(roomCode)!;
-  room.engine.setPairingMode(options.pairingMode === 'pair' ? 'pair' : 'auto');
-  const me = room.engine.joinParticipant(options.studentName?.trim() || '지우(나)').participant!;
-  spawnBots(room.engine, Math.max(3, Math.min(23, Number(options.botCount ?? 5))));
-  if (options.autoStart !== false) {
-    room.engine.startGame({ practice: false, totalRounds: 5 });
-    if (options.startNegotiate) {
-      runBotActionsForPhase(room.engine);
-      room.engine.advancePhase();
-      runBotActionsForPhase(room.engine);
-    }
-  }
+  const me = setUpDemo(room.engine, options);
   ensureHostChannel(roomCode);
   return {
     roomCode,

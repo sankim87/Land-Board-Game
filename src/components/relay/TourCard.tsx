@@ -8,9 +8,9 @@ import { code, Tag, type Board } from './RelayParts.js';
 export function TourCard({ b }: { b: Board }) {
   const { on, team } = useTour();
   const t = b.trains.find((x) => x.id === team);
-  const x = b.relay!.turn!.teams.find((v) => v.id === team);
+  const x = b.relay!.turn.teams.find((v) => v.id === team);
   const crew = b.relay!.teams.find((v) => v.id === team);
-  const rivals = b.relay!.turn!.teams.filter((v) => v.id !== team && x?.destination && v.destination === x.destination);
+  const rivals = b.relay!.turn.teams.filter((v) => v.id !== team && x?.destination && v.destination === x.destination);
   return (
     <div className="tn-tour">
       {t && x && (

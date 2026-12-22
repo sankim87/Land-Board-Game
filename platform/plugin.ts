@@ -46,19 +46,7 @@ export interface RoomParticipant {
   kicked?: boolean;
   isSpectator?: boolean;
   isBot?: boolean;
-  botArchetype?: 'cooperative' | 'negotiator' | 'betrayer' | 'cartel' | 'quiet';
   joinedAt: number;
-}
-
-export interface QuizMistakeStat {
-  questionId: string;
-  question: string;
-  answer: string;
-  explanation?: string;
-  category?: string;
-  attempts: number;
-  wrongCount: number;
-  wrongRate: number;
 }
 
 export interface GameModePluginMeta {
@@ -83,7 +71,7 @@ export const PLATFORM_GAME_MODES: GameModePluginMeta[] = [
   {
     id: 'junction',
     title: '분기점',
-    subtitle: '통행권과 크레딧으로 노선을 여는 3D 철도 협상 보드게임',
+    subtitle: '회의하고 석탄을 캐서 상대 길을 막으며 배송하는 3D 철도 보드게임',
     status: 'active',
     minPlayers: 2,
     maxPlayers: 30,

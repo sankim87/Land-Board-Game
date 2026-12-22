@@ -1,7 +1,7 @@
 // 턴제 배송 규칙 극장: 회의 → 채굴 → 확정 → 관람을 한 장면씩, 마지막은 직접 고르는 연습.
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Counter, Pop, Spr, StageSvg, Tag, type TheaterScene } from '../rules-theater/RulesTheater.js';
-import { Rail, Station, Train } from './junctionRuleScenes.js';
+import { Rail, Station, Train } from './ruleStage.js';
 import { FlameIcon } from '../icons/GameIcons.js';
 import './relay-rules.css';
 
@@ -29,13 +29,13 @@ function Field({ route, color = '#d1332e' }: { route?: Pt[]; color?: string }) {
   return (
     <StageSvg>
       {[upper, lower].flatMap((line, k) =>
-        line.slice(1).map((p, i) => <Rail key={k + '-' + i} a={line[i]} b={p} kind="public" />),
+        line.slice(1).map((p, i) => <Rail key={k + '-' + i} a={line[i]} b={p} />),
       )}
       {spurs.map(([a, b], i) => (
-        <Rail key={'s' + i} a={a} b={b} kind="public" />
+        <Rail key={'s' + i} a={a} b={b} />
       ))}
       {route?.slice(1).map((p, i) => (
-        <Rail key={'r' + i} a={route[i]} b={p} kind="private" color={color} glow />
+        <Rail key={'r' + i} a={route[i]} b={p} color={color} glow />
       ))}
       {[...upper, ...lower.slice(1, 4)].map((p, i) => (
         <Station key={i} p={p} big tone={i === 4 ? 'dest' : undefined} />

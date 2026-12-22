@@ -30,7 +30,7 @@ const pick = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 function play(policy: (team: number) => Block) {
   const e = new JunctionEngine('123456', 'teacher');
   for (let i = 0; i < 8 * per; i++) e.joinParticipant('학생' + i);
-  relayAction(e, 'teacher', undefined, 'teacher:startRelay', { size, mode: 'turns', mixed: true, balanced: true });
+  relayAction(e, 'teacher', undefined, 'teacher:startRelay', { size, mixed: true, balanced: true });
   const r = e.relay!;
   const kids: Record<string, { speed: number; right: number; serial: number; at: number }> = {};
   for (const t of r.teams)

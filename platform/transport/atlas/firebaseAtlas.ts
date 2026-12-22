@@ -57,7 +57,6 @@ async function claimRoom(db: Database, uid: string, wanted?: string): Promise<st
           phase: 'LOBBY',
           round: 0,
           participantsCount: 0,
-          pairingMode: 'auto',
           hostClockOffset: 0,
           game: 'color-atlas',
           v: 1,
