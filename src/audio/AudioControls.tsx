@@ -104,7 +104,7 @@ export const AudioControls: React.FC<{ buttonClassName?: string; buttonStyle?: R
             {waiting
               ? '화면을 한 번 누르면 음악이 시작돼요.'
               : playing
-                ? `지금 곡: ${playing.title} · ${playing.artist} (CC0)`
+                ? `지금 곡: ${playing.title} · ${playing.credit}`
                 : snap.wanted && !snap.muted && !snap.musicOff
                   ? '다른 창(전광판)에서 음악이 나오고 있어요.'
                   : '음악이 꺼져 있어요.'}
