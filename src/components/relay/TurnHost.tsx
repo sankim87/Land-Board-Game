@@ -2,7 +2,9 @@
 import { useRef } from 'react';
 import {
   BARRIER_COST,
+  ACCIDENTS,
   BREAK_COST,
+  HAZARDS,
   TURN_STAGES,
   wholeCoal,
   type TurnEvent,
@@ -28,6 +30,20 @@ export function TurnSteps({ b }: { b: Board }) {
   );
 }
 
+/** 이번 관람에서 길을 막는 것. '사고 2곳(공사·낙석) · 바리케이드 3곳' */
+function obstacles(b: Board) {
+  const list = b.relay!.turn!.barriers;
+  const accidents = list.flatMap((x) => (x.hazard ? [HAZARDS[x.hazard]] : []));
+  const walls = list.filter((x) => x.teams.length).length;
+  return (
+    [
+      accidents.length && '사고 ' + accidents.length + '곳(' + [...new Set(accidents)].join('·') + ')',
+      walls && '바리케이드 ' + walls + '곳',
+    ]
+      .filter(Boolean)
+      .join(' · ') || '이번 턴에는 막힌 길이 없어요'
+  );
+}
 export function TurnNotice({ b }: { b: Board }) {
   const r = b.relay!,
     turn = r.turn;
@@ -37,8 +53,13 @@ export function TurnNotice({ b }: { b: Board }) {
         return (
           <>
             <b>목적지를 고르고 동선을 그려요</b>
-            <p>목적지는 모두에게 보여요. 동선은 관람 때까지 비밀이에요.</p>
-            {b.round === turn.reopen && b.round > 1 && <p>모든 역의 선착 5점이 다시 열렸어요.</p>}
+            <p>역에 적힌 점수는 먼저 도착한 모둠이 모두 받아요. 늦으면 절반이에요.</p>
+            {!!turn.forecasts?.length && (
+              <p>
+                ⚠ {turn.forecasts.length}곳 가운데 {Math.min(ACCIDENTS, turn.forecasts.length)}곳에서 사고가 나요.
+              </p>
+            )}
+            {b.round === turn.reopen && b.round > 1 && <p>모든 역의 화물 점수를 새로 섞었어요.</p>}
             {b.round === b.totalRounds && (
               <p>마지막 턴이에요. 총점이 같으면 석탄이 많이 남은 모둠이 앞서요.</p>
             )}
@@ -65,17 +86,13 @@ export function TurnNotice({ b }: { b: Board }) {
       case 'watch':
         return turn.reveal ? (
           <>
-            <b>모든 동선과 바리케이드를 공개해요</b>
-            <p>
-              {turn.barriers.length
-                ? '바리케이드 ' + turn.barriers.length + '곳을 지도에서 찾아보세요.'
-                : '이번 턴에는 바리케이드가 없어요.'}
-            </p>
+            <b>모든 동선과 막힌 길을 공개해요</b>
+            <p>{obstacles(b)}</p>
           </>
         ) : (
           <>
             <b>모든 열차가 동시에 한 칸씩 가요</b>
-            <p>가장 먼저 도착하면 5점, 그다음부터 3점이에요. ★길을 지났으면 {STAR_POINTS}점을 더해요.</p>
+            <p>먼저 도착하면 역에 적힌 점수를 모두 받고 늦으면 절반이에요. ★길을 지났으면 {STAR_POINTS}점을 더해요.</p>
           </>
         );
       default: {
@@ -190,7 +207,8 @@ export function EventLine({ b, ev }: { b: Board; ev: TurnEvent }) {
       <Tag b={b} id={ev.team} />{' '}
       {ev.kind === 'break' ? '−' + BREAK_COST + '칸 내고 돌파' : '석탄이 모자라 멈춤'}{' '}
       <span className="tn-by">
-        {railName(b, ev.edge)} 막은{' '}
+        {railName(b, ev.edge)} {ev.hazard && HAZARDS[ev.hazard] + (ev.owners.length ? ' · ' : ' ')}
+        {ev.owners.length > 0 && '막은 '}
         {ev.owners.map((id) => (
           <Tag key={id} b={b} id={id} />
         ))}
@@ -267,7 +285,8 @@ export function TurnFeed({ b }: { b: Board }) {
         <div className="tn-title" role="status" key="reveal">
           <strong>동선 공개!</strong>
           <span>
-            {turn.barriers.length ? '🚧 바리케이드 ' + turn.barriers.length + '곳' : '바리케이드 없음'}
+            {turn.barriers.length > 0 && '🚧 '}
+            {obstacles(b)}
           </span>
         </div>
       ) : (

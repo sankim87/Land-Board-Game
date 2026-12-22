@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { openMeeting } from '../engine/turns';
 import { JunctionEngine } from '../engine/junctionEngine';
 import { relayAction, syncRelay } from '../engine/relay';
 import { bestPath, relayMap } from '../shared/relayMap';
 import { getAdjacentEdges, getOtherStation } from '../shared/maps';
+import { BRIDGES, LAKES, turnTerrain } from '../shared/turnMap';
+import { teamCount } from '../shared/relay';
 import {
+  ACCIDENTS,
+  CARGO,
+  FORECASTS,
   REVEAL_SECONDS,
   SETTLE_SECONDS,
   barrierRails,
@@ -35,9 +41,17 @@ const send = (e: JunctionEngine, pid: string, action: string, more: Record<strin
 const me = (e: JunctionEngine, pid: string) => e.projectStudentPrivate(pid)!.relay!.turn!;
 const who = (e: JunctionEngine, team: number, job: 'map' | 'scout' | 'signal') =>
   e.relay!.teams[team].miners.find((p) => me(e, p)[job])!;
+/** 물길·사고·화물 점수 차이가 없는 판. 다른 규칙을 정해진 좌표로 확인할 때 쓴다. */
+function plain(e: JunctionEngine) {
+  const s = e.relay!.turn!;
+  e.map = relayMap(e.map.preset).map;
+  s.forecasts = s.accidents = [];
+  s.cargo = undefined;
+  return e;
+}
 /** 관람 직전 상태를 직접 만든다: 0번 모둠만 달리고 나머지는 석탄이 없다. */
 function readyToWatch(n = 6) {
-  const e = game(n);
+  const e = plain(game(n));
   const r = e.relay!;
   advance(e);
   advance(e);
@@ -105,7 +119,7 @@ describe('턴제 배송', () => {
     expect(me(e, other)).toMatchObject({ map: true, scout: true, signal: true });
   });
   it('지도 담당만 목적지를 고르고, 들를 역을 지나는 길을 만든다', () => {
-    const e = game();
+    const e = plain(game());
     const r = e.relay!,
       t = r.teams[0],
       pilot = who(e, 0, 'map'),
@@ -138,7 +152,7 @@ describe('턴제 배송', () => {
     expect(a).toHaveLength(9);
   });
   it('동선·바리케이드는 관람 전까지 다른 모둠과 전광판에 보이지 않는다', () => {
-    const e = game();
+    const e = plain(game());
     const pilot = who(e, 0, 'map');
     send(e, pilot, 'turnDestination', { station: e.relay!.teams[0].goals![0] });
     const scout = who(e, 0, 'scout');
@@ -150,7 +164,10 @@ describe('턴제 배송', () => {
     expect(pub.barriers).toEqual([]);
     expect(JSON.stringify(e.projectPublicBoard().relay)).not.toContain(rail);
     // 상대 석탄은 정찰 담당 폰에만 온다.
-    expect(me(e, scout).rivals).toHaveLength(3);
+    const scouts = e.relay!.teams[0].miners.map((p) => me(e, p)).filter((m) => m.scout);
+    // 정찰 담당 두 명이 상대 네 모둠을 둘씩 나눠 본다.
+    expect(scouts.map((m) => m.rivals.length)).toEqual([2, 2]);
+    expect(new Set(scouts.flatMap((m) => m.rivals.map((o) => o.id))).size).toBe(4);
     expect(me(e, pilot).rivals).toHaveLength(0);
   });
   it('모두 함께 캔다: 초당 8 E, 정답 100 E, 낸 만큼 나눠 갖는다', () => {
@@ -343,6 +360,149 @@ describe('턴제 배송', () => {
     expect(back.round).toBe(2);
     expect(back.relay!.stage).toBe('commit');
   });
+  it('강은 다리 3곳으로만 건너고 호수 4곳에는 역과 선로가 없다. 배송 거리는 4칸 넘게 늘지 않는다', () => {
+    for (const [size, longest] of [['8x8', 10], ['10x10', 13]] as const)
+      for (let k = 0; k < 40; k++) {
+        const { map: base, starts } = relayMap(size);
+        const ring = turnRing(base, size);
+        const map = turnTerrain(base, ring, starts, k === 0 ? () => 0 : Math.random);
+        const crossing = Object.values(map.edges).filter((x) => {
+          const cols = [x.from, x.to].map((id) => map.stations[id].col);
+          return Math.min(...cols) === map.riverAfterCol && Math.max(...cols) === map.riverAfterCol + 1;
+        });
+        expect(crossing).toHaveLength(BRIDGES);
+        expect(crossing.every((x) => x.isBridge)).toBe(true);
+        expect(map.lakes).toHaveLength(LAKES);
+        expect(Object.keys(map.stations)).toHaveLength(map.rows ** 2 - LAKES);
+        for (const x of Object.values(map.edges)) expect(map.stations[x.from] && map.stations[x.to]).toBeTruthy();
+        for (const at of [...ring, ...starts])
+          for (const g of turnGoals(map, ring, at)) expect(bestPath(map, at, [g]).length).toBeGreaterThan(0);
+        ring.forEach((at) => {
+          for (const g of turnGoals(map, ring, at)) expect(bestPath(map, at, [g]).length).toBeLessThanOrEqual(longest);
+        });
+      }
+  });
+  it('모든 목적지가 한 칸 앞이어도 예보 네 곳을 채우고 6인 모둠 모두에게 담당을 준다', () => {
+    const e = game(30);
+    for (const t of e.relay!.teams) t.destination = getOtherStation(getAdjacentEdges(e.map, t.at)[0], t.at);
+    openMeeting(e);
+    expect(new Set(e.relay!.turn.forecasts!.map((f) => f.edge)).size).toBe(FORECASTS);
+    for (const t of e.relay!.teams) {
+      expect(t.miners).toHaveLength(6);
+      for (const p of t.miners) {
+        const d = me(e, p);
+        expect(Boolean(d.map || d.scout || d.safe || d.signal)).toBe(true);
+      }
+    }
+  });
+  it('회의 때 ⚠ 4곳을 모두에게 예고하고, 진짜 사고 2곳은 관람 때만 드러난다', () => {
+    const e = game();
+    const s = e.relay!.turn!;
+    const pub = () => e.projectPublicBoard().relay!.turn!;
+    expect(pub().forecasts).toHaveLength(FORECASTS);
+    expect(s.accidents).toHaveLength(ACCIDENTS);
+    expect(s.forecasts!.filter((f) => e.map.edges[f.edge].isBridge).length).toBeLessThanOrEqual(2);
+    expect(Object.keys(pub())).not.toContain('accidents');
+    expect(pub().barriers).toEqual([]);
+    advance(e);
+    advance(e);
+    const real = [...s.accidents!];
+    advance(e);
+    expect(pub().forecasts).toEqual([]);
+    expect(pub().barriers.map((b) => b.edge).sort()).toEqual(real.sort());
+    expect(pub().barriers.every((b) => b.hazard && !b.teams.length)).toBe(true);
+  });
+  it('사고에 부딪친 열차는 2칸을 내고 지나가며 그 석탄은 아무도 받지 않는다', () => {
+    const { e, r, x } = readyToWatch();
+    const [a, b] = r.teams;
+    a.energy = 500;
+    const rail = x[a.id].route[1];
+    r.turn!.forecasts = [{ edge: rail, kind: 'rocks' }];
+    r.turn!.accidents = [rail];
+    advance(e);
+    tick(e, REVEAL_SECONDS + 2);
+    expect(r.turn!.events).toEqual([{ team: a.id, kind: 'break', edge: rail, owners: [], hazard: 'rocks' }]);
+    expect(b.energy).toBe(0);
+    tick(e, 2);
+    expect([a.energy, a.steps]).toEqual([0, 3]);
+    advance(e);
+    // 사고는 지난 바리케이드 기록에 섞이지 않는다.
+    expect(e.projectPublicBoard().relay!.turn!.lastBarriers).toEqual([]);
+  });
+  it('사고가 난 선로에는 바리케이드를 놓은 모둠도 막히고, 다른 모둠의 석탄은 막은 모둠이 받는다', () => {
+    const { e, r, x } = readyToWatch();
+    const [a, b] = r.teams;
+    a.energy = 600;
+    const rail = x[a.id].route[1];
+    x[a.id].barrier = rail;
+    x[a.id].payer = a.miners[0];
+    r.turn!.forecasts = [{ edge: rail, kind: 'works' }];
+    r.turn!.accidents = [rail];
+    advance(e);
+    advance(e);
+    expect(r.turn!.log[0]).toMatchObject({ team: a.id, kind: 'break', owners: [], hazard: 'works' });
+    expect(b.energy).toBe(0);
+  });
+  it('예보 담당만 안전한 ⚠ 한 곳을 안다. 5명부터 담당이 따로 있다', () => {
+    for (const n of [4, 12, 28]) {
+      const e = game(n);
+      const s = e.relay!.turn!;
+      for (const t of e.relay!.teams) {
+        const knows = t.miners.filter((p) => me(e, p).safe);
+        expect(knows).toHaveLength(1);
+        expect(s.accidents).not.toContain(me(e, knows[0]).safe);
+        expect(me(e, knows[0]).signal).toBe(t.miners.length < 5);
+      }
+    }
+  });
+  it('화물 점수는 3~9점이고 먼저 온 모둠은 전부, 늦으면 절반을 받는다', () => {
+    const { e, r, x } = readyToWatch();
+    const [a, b] = r.teams;
+    const goal = r.turn!.ring[0];
+    const [north, , late] = getAdjacentEdges(e.map, goal).map((v) => getOtherStation(v, goal));
+    r.turn!.cargo = { [goal]: 9 };
+    a.at = north;
+    b.at = late;
+    for (const t of [a, b]) {
+      t.destination = goal;
+      t.energy = 900;
+    }
+    x[a.id].route = planRoute(e.map, north, [], goal)!;
+    const around = Object.keys(e.map.stations).find(
+      (v) => v !== goal && v !== late && planRoute(e.map, late, [v], goal)?.length === 3,
+    )!;
+    x[b.id].route = planRoute(e.map, late, [around], goal)!;
+    advance(e);
+    advance(e);
+    expect([a.score, b.score]).toEqual([9, 5]);
+  });
+  it('3턴에 화물 점수를 다시 섞는다', () => {
+    const e = game(4);
+    const s = e.relay!.turn!;
+    const sorted = () => Object.values(s.cargo!).sort((p, q) => p - q);
+    expect(sorted()).toEqual([...CARGO]);
+    const first = s.cargo;
+    while (e.round < 3) advance(e);
+    expect(s.cargo).not.toBe(first);
+    expect(sorted()).toEqual([...CARGO]);
+  });
+  it('최대 5모둠이다', () => {
+    expect([2, 6, 10, 24, 30].map((n) => teamCount(n))).toEqual([1, 3, 5, 5, 5]);
+    expect(game(30).relay!.teams.map((t) => t.miners.length)).toEqual([6, 6, 6, 6, 6]);
+  });
+  it('화물 점수와 예보가 없던 저장 경기도 이어진다', () => {
+    const e = game(8);
+    const snap = JSON.parse(JSON.stringify(e.exportSnapshot()));
+    const strip = (o: any): void => {
+      if (!o || typeof o !== 'object') return;
+      for (const k of ['cargo', 'forecasts', 'accidents', 'lakes']) delete o[k];
+      Object.values(o).forEach(strip);
+    };
+    strip(snap);
+    const back = JunctionEngine.fromSnapshot(snap);
+    for (let i = 0; i < 9; i++) expect(advance(back).ok).toBe(true);
+    expect(back.relay!.turn!.cargo).toBeUndefined();
+  });
   it('봇만 있어도 끝까지 간다', () => {
     const e = game(16);
     for (const p of e.participants.values()) p.isBot = true;
@@ -351,7 +511,7 @@ describe('턴제 배송', () => {
     expect(e.relay!.teams.reduce((a, t) => a + t.deliveries, 0)).toBeGreaterThan(8);
   });
   it('8×8 3인 모둠 부동소수점 오차에도 공개 석탄·잔량이 어긋나거나 음수가 되지 않는다', () => {
-    const e = game(3, { size: '8x8', visibility: 'live', balanced: false });
+    const e = plain(game(3, { size: '8x8', visibility: 'live', balanced: false }));
     const t = e.relay!.teams[0];
     advance(e); // mine
     advance(e); // commit
