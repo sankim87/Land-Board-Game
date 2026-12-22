@@ -29,3 +29,9 @@ export function submissionLabel(phase: AtlasPublicView['phase'], count: number, 
   if (phase === 'DEPLOY') return `등록 ${count} / ${size}명`;
   return null;
 }
+
+/** 자막에 부를 학생 이름. 같은 학생은 한 번만, 다섯 명이 넘으면 나머지는 수로 적는다. */
+export function nameLine(names: string[], max = 5) {
+  const list = [...new Set(names)];
+  return list.length > max ? `${list.slice(0, max).join(' · ')} 외 ${list.length - max}명` : list.join(' · ');
+}

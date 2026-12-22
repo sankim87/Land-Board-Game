@@ -1,5 +1,5 @@
 import { FINALE_BEATS } from '../components/color-atlas/atlasFinaleBeats.js';
-import { FLIGHT_MS, THROW_WAIT_MS } from '../components/color-atlas/atlasRevealTiming.js';
+import { FLIGHT_MS, FLIP_WAIT_MS, THROW_WAIT_MS } from '../components/color-atlas/atlasRevealTiming.js';
 import { useEffect } from 'react';
 import { soundEngine, type MusicTrack, type SfxCue } from '../../platform/audio/soundEngine.js';
 import type { AtlasPhase, AtlasPrivateView, AtlasPublicView } from '../../games/color-atlas/engine/atlasGame.js';
@@ -88,15 +88,18 @@ export function useAtlasHostAudio(pub: AtlasPublicView | null): void {
     else if (prev > 0 && next >= 0 && next < prev) soundEngine.play('leave');
   });
 
-  // One cue per visible beat. Restoring an already resolved room stays silent.
-  useOnChange(pub?.phase ?? null, (phase, prev) => {
-    const result = pub?.lastReveal;
-    if (!prev || phase !== 'REVEAL' || !result || result.round !== pub?.round) return;
-    // 물감이 칸에 터지는 순간(hit)과 포위 칸이 뒤집히는 순간에 소리를 맞춘다
-    const hit = ((result.clashes?.length ? THROW_WAIT_MS.contested : THROW_WAIT_MS.plain) + FLIGHT_MS) / 1000;
-    if (result.capturedKeys.length) soundEngine.play('capture', { delay: hit });
-    if (result.spotlight) soundEngine.play('card-flip', { delay: hit + 0.65 });
-    else if (result.flippedKeys.length) soundEngine.play('card-flip', { delay: 0.12 });
+  // 리빌 장면마다 한 번씩. 이미 끝난 방을 다시 열었을 때는 조용히 있는다.
+  const step = pub?.phase === 'REVEAL' ? pub.lastReveal?.steps?.[pub.revealStep] : undefined;
+  useOnChange(pub ? `${pub.round}:${pub.phase}:${pub.revealStep}` : null, (_next, prev) => {
+    if (prev === null || !step) return;
+    // 물감이 칸에 터지는 순간과 포위 칸이 뒤집히는 순간에 소리를 맞춘다
+    if (step.kind === 'team' && step.captures?.length) soundEngine.play('capture', { delay: (THROW_WAIT_MS.plain + FLIGHT_MS) / 1000 });
+    else if (step.kind === 'duel') {
+      soundEngine.duck(2.4);
+      soundEngine.play('lightning', { gain: 0.6 });
+      soundEngine.play('capture', { delay: (THROW_WAIT_MS.contested + FLIGHT_MS) / 1000 });
+    } else if (step.kind === 'flip') soundEngine.play('card-flip', { delay: FLIP_WAIT_MS / 1000 });
+    else if (step.kind === 'score') soundEngine.play('coin');
   });
 
   // 언더독 보급 상자
@@ -128,10 +131,6 @@ export function useAtlasStudentAudio(pub: AtlasPublicView | null, priv: AtlasPri
       soundEngine.play('mission');
       if (typeof navigator !== 'undefined') navigator.vibrate?.([30, 40, 30]);
     }
-  });
-
-  useOnChange(priv ? (priv.receipt?.round ?? 0) : null, (next, prev) => {
-    if (prev !== null && next) soundEngine.play('coins-pour', { gain: 0.8 });
   });
 
   useOnChange(priv ? (priv.sos.teamPing?.at ?? 0) : null, (next, prev) => {

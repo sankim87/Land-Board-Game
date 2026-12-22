@@ -21,6 +21,9 @@ import {
 } from './boardResolver.js';
 import { getNeighbors } from '../shared/hexGrid.js';
 
+import { buildRevealSteps, openSteps, revealStepAt, revealedSoFar, type RevealCapture, type RevealDuel, type RevealHold, type RevealStep } from './revealStage.js';
+export type { RevealStep } from './revealStage.js';
+
 export type AtlasPhase = 'LOBBY' | 'CHARGE' | 'DEPLOY' | 'LIGHTNING' | 'REVEAL' | 'RESULT';
 export type DeployAction = 'CAPTURE' | 'SHIELD' | 'INK_TRAP';
 export type TeamId = string;
@@ -249,6 +252,15 @@ export interface AtlasPlayer {
   stats: PlayerStats;
   receipt: RoundReceipt | null;
   secret: PlayerSecret;
+  /** 번개 퀴즈를 풀지 않는 학생이 고른 대결 승자 (점수 없음) */
+  guess?: TeamId | null;
+}
+
+/** 번개 퀴즈 동안 전광판과 관전자가 함께 보는 대표 대결 */
+export interface LightningDuel {
+  key: string;
+  label: string;
+  teams: TeamId[];
 }
 
 export interface ScoutReport {
@@ -281,6 +293,8 @@ export interface RevealSummary {
   bountyGains?: Record<TeamId, number>;
   missionsCompleted?: number;
   treasures?: Array<{ tileKey: string; label: string; teamId: TeamId; kind: TreasureKind; title: string }>;
+  /** 결과를 공개하는 장면 순서. 옛 저장본에는 없다 (그때는 한꺼번에 공개한다). */
+  steps?: RevealStep[];
 }
 
 export interface AtlasState {
@@ -321,6 +335,11 @@ export interface AtlasState {
   lakes: string[];
   /** 이번 판 보드 출처: random(공정성 통과 랜덤) · symmetric(고정표 회전) · fixed */
   layoutSource: string;
+  /** 리빌 무대: 시작 시각 · 지금 장면 · 아직 공개하지 않은 판정 전 모습 */
+  revealAt?: number;
+  revealStep?: number;
+  revealHold?: RevealHold | null;
+  duel?: LightningDuel | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -379,6 +398,9 @@ export interface AtlasPublicView {
   /** 이번 라운드 지원 물감 (팀별 부족 인원과 팀 합계) */
   lastSupport: { round: number; teams: Array<{ teamId: TeamId; missing: number; total: number }> } | null;
   lastReveal: RevealSummary | null;
+  /** 리빌에서 지금 보여 줄 장면 (lastReveal.steps의 번호) */
+  revealStep: number;
+  duel: LightningDuel | null;
   log: Array<{ round: number; text: string }>;
   feverRound: boolean;
   blindRanking: boolean;
@@ -427,6 +449,9 @@ export interface AtlasPrivateView {
   legal: { CAPTURE: string[]; SHIELD: string[]; INK_TRAP: string[] };
   lightningQuestion: AskedQuestion | null;
   lightningAnswered: boolean;
+  /** 관전자가 고른 승자. guessOpen이면 지금 고를 수 있다. */
+  guess: TeamId | null;
+  guessOpen: boolean;
   minInvest: Record<string, number>;
   /** 급행 점프 카드로 갈 수 있는 칸 (2칸 거리 포함) */
   expressTargets: string[];
@@ -465,6 +490,7 @@ export type AtlasAction =
   | { type: 'deploy:gate'; answer: string }
   | { type: 'deploy:clear' }
   | { type: 'lightning:answer'; answer: string }
+  | { type: 'lightning:guess'; teamId: TeamId }
   | { type: 'drone:send' }
   | { type: 'quiz:sos' }
   | { type: 'diplo:set'; kind: 'TARGET'; tileKey: string }
@@ -1062,6 +1088,13 @@ export function applyAction(
       s.seq += 1;
       return { ok: true, notice: correct ? '번개 정답! 전투력 +20' : `오답 · 정답: ${q.answer}` };
     }
+    case 'lightning:guess': {
+      if (!canGuess(s, p)) return { ok: false, error: '지금은 승자를 고를 수 없어요.' };
+      if (!s.duel!.teams.includes(action.teamId)) return { ok: false, error: '대결하는 팀만 고를 수 있어요.' };
+      p.guess = action.teamId;
+      s.seq += 1;
+      return { ok: true };
+    }
     case 'drone:send': {
       if (s.phase !== 'CHARGE') return { ok: false, error: '보급 드론은 퀴즈 충전 시간에만 보낼 수 있어요.' };
       if (p.droneUntil !== null) return { ok: false, error: '드론이 이미 날고 있어요.' };
@@ -1282,6 +1315,23 @@ function contestedTileKeys(s: AtlasState): Set<string> {
   return new Set([...byTile.entries()].filter(([, teams]) => teams.size >= 2).map(([k]) => k));
 }
 
+/** 여러 칸에서 부딪히면 팀이 많은 칸, 그다음 점수가 큰 칸을 대표 대결로 보여 준다. */
+function mainDuel(s: AtlasState, keys: Set<string>): LightningDuel | null {
+  const points = (k: string) => (TERRAIN_META as any)[s.tiles[k].terrain]?.points ?? 0;
+  const list = [...keys].map((key) => ({
+    key,
+    label: s.tiles[key].label,
+    teams: s.teams.map((t) => t.id).filter((id) => captureDeployments(s).some((p) => p.teamId === id && p.deployment!.tileKey === key)),
+  }));
+  list.sort((a, b) => b.teams.length - a.teams.length || points(b.key) - points(a.key) || a.key.localeCompare(b.key));
+  return list[0] ?? null;
+}
+
+/** 번개 퀴즈를 받지 않은 학생만 승자를 고른다. 문제를 푸는 학생은 문제에 집중한다. */
+function canGuess(s: AtlasState, p: AtlasPlayer) {
+  return s.phase === 'LIGHTNING' && Boolean(s.duel) && s.pausedRemainingMs === null && Boolean(p.teamId) && !p.lightningQuestionId;
+}
+
 function beginRound(s: AtlasState, now: number, rng: () => number = Math.random) {
   // 이월 상한(30) → 크리스탈 보너스 순환 분배 (감사 #5)
   for (const t of s.teams) {
@@ -1300,6 +1350,7 @@ function beginRound(s: AtlasState, now: number, rng: () => number = Math.random)
     p.gateResults = {};
     p.lightningQuestionId = null;
     p.lightningCorrect = null;
+    p.guess = null;
     p.currentQuestionId = null;
     p.lastResult = null;
     p.streak = 0;
@@ -1307,6 +1358,8 @@ function beginRound(s: AtlasState, now: number, rng: () => number = Math.random)
     p.droneUntil = null;
     p.sosHidden = null;
   }
+  s.duel = null;
+  s.revealHold = null;
   for (const t of s.teams) {
     s.diplomacy[t.id] = null;
     s.sosPings[t.id] = null;
@@ -1380,17 +1433,20 @@ export function advancePhase(s: AtlasState, now: number, rng: () => number = Mat
           if (q) markSeen(p, q.id);
           p.lightningCorrect = null;
         }
+        s.duel = mainDuel(s, contested);
         setPhase(s, 'LIGHTNING', now);
         pushLog(s, now, `충돌 ${contested.size}곳 · 번개 퀴즈 10초!`);
         break;
       }
       resolveRound(s, now, rng);
       setPhase(s, 'REVEAL', now);
+      s.revealAt = now;
       break;
     }
     case 'LIGHTNING':
       resolveRound(s, now, rng);
       setPhase(s, 'REVEAL', now);
+      s.revealAt = now;
       break;
     case 'REVEAL':
       if (s.round >= s.maxRounds) {
@@ -1422,6 +1478,7 @@ export function togglePause(s: AtlasState, now: number) {
     // 멈춘 시간만큼 날고 있던 드론의 도착 시각도 미룬다
     const paused = Math.max(0, now - (s.pausedAt ?? now));
     for (const p of Object.values(s.players)) if (p.droneUntil !== null) p.droneUntil += paused;
+    if (s.revealAt !== undefined) s.revealAt += paused;
     s.pausedAt = null;
   }
   s.seq += 1;
@@ -1452,6 +1509,13 @@ export function tick(s: AtlasState, now: number, rng: () => number = Math.random
   const before = s.seq;
   if (s.phase === 'CHARGE' && s.pausedRemainingMs === null) landDrones(s, now, false);
   runBots(s, now, rng);
+  if (s.phase === 'REVEAL' && s.pausedRemainingMs === null && holding(s)) {
+    const at = revealStepAt(s.lastReveal!.steps!, now - (s.revealAt ?? now));
+    if (at > (s.revealStep ?? 0)) {
+      s.revealStep = at;
+      s.seq += 1;
+    }
+  }
   if (s.phaseEndsAt !== null && now >= s.phaseEndsAt) advancePhase(s, now, rng);
   return s.seq !== before;
 }
@@ -1472,6 +1536,14 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
   const ownerBefore = new Map([...tiles.values()].map((t) => [t.key, t.ownerTeamId]));
   const routeBefore = new Map(s.teams.map((t) => [t.id, calculateLandmarkRouteBonus(tiles, t.id, false).totalBonus]));
   const paintBefore = new Map(players.map((p) => [p.id, p.paint]));
+  const before = {
+    faces: new Map([...tiles.values()].map((t) => [t.key, { owner: t.ownerTeamId as TeamId | null, shield: Boolean(t.shield), treasure: Boolean(t.treasure) }])),
+    scores: structuredClone(s.scores),
+    ranks: competitionRanks(s),
+    cards: { ...s.teamCards },
+    lastLog: s.log[0],
+    progress: new Map(players.map((p) => [p.id, { missionDone: Boolean(p.mission?.done), progress: missionProgress(p).progress }])),
+  };
   // 방어 코팅·먹물 함정을 놓은 학생 (발동 기록용). 이번 라운드 설치분은 아래에서 채운다.
   const placers = new Map<string, { shield?: string; trap?: string }>();
   for (const t of tiles.values()) {
@@ -1574,6 +1646,10 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
   const capturedKeys: string[] = [];
   const flippedKeys: string[] = [];
   const anchorKeys: string[] = [];
+  const captures: Record<TeamId, RevealCapture[]> = {};
+  const duels: RevealDuel[] = [];
+  const flips: Array<{ teamId: TeamId; anchor: string | null; keys: string[] }> = [];
+  const namesOf = (key: string, teamId: TeamId) => contributors(key, teamId).map((id) => s.players[id].name);
   const tileOutcome = new Map<string, any>(); // tileKey -> 판정 이벤트 (영수증용)
   for (const e of events) {
     if (e.tileKey && e.type !== 'ENCIRCLEMENT') {
@@ -1598,6 +1674,19 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
             if (bountyTeam && prevOwner === bountyTeam) st.bountyTakes += 1;
             if (e.type === 'CONFLICT_RESOLVED' && s.players[id].lightningCorrect) st.lightningWins += 1;
           }
+        }
+        if (e.type === 'CONFLICT_RESOLVED') {
+          // 동점이라 그대로면 winnerTeamId가 원래 주인이다. 그 팀이 싸우지 않았으면 승자가 없다.
+          const winner: TeamId | null = e.contenders.some((c: { teamId: string }) => c.teamId === e.winnerTeamId) ? e.winnerTeamId : null;
+          duels.push({
+            key: e.tileKey,
+            teams: e.contenders.map((c: { teamId: string }) => c.teamId),
+            winner,
+            changed: Boolean(changed),
+            names: changed ? namesOf(e.tileKey, e.winnerTeamId) : [],
+          });
+        } else if (changed) {
+          (captures[e.winnerTeamId] ??= []).push({ key: e.tileKey, names: namesOf(e.tileKey, e.winnerTeamId) });
         }
         if (e.type === 'CONFLICT_RESOLVED') {
           // Publish only the team colours already named in the public verdict.
@@ -1639,6 +1728,7 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
         break;
       case 'ENCIRCLEMENT':
         flippedKeys.push(...e.flippedTileKeys);
+        flips.push({ teamId: e.teamId, anchor: e.anchorTileKey ?? null, keys: [...e.flippedTileKeys] });
         anchorKeys.push(e.anchorTileKey);
         s.encircleTotals[e.teamId] = (s.encircleTotals[e.teamId] ?? 0) + e.bonusPoints;
         for (const id of contributors(e.anchorTileKey, e.teamId)) s.players[id].stats.anchors += 1;
@@ -1779,7 +1869,66 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
   if (lines.length === 0) lines.push('이번 라운드는 판세 변화가 없어요.');
   const spotlight = revealSpotlight(events, capturedKeys);
   s.lastReveal = { round: s.round, lines, events, spotlight, clashes, capturedKeys, flippedKeys, anchorKeys, routeGains, bountyGains, missionsCompleted: newlyDone, treasures };
+
+  // 6) 리빌 무대: 판정은 끝났지만 장면 차례가 올 때까지 판정 전 모습을 보여 준다
+  const main = duels.find((d) => d.key === s.duel?.key);
+  if (main) {
+    const guesses = players.filter((p) => p.guess);
+    main.guessed = guesses.length;
+    main.hits = main.winner ? guesses.filter((p) => p.guess === main.winner).length : 0;
+  }
+  const turn = s.teams.length ? s.round % s.teams.length : 0;
+  const order = s.teams.map((t) => t.id);
+  const steps = buildRevealSteps({ teams: [...order.slice(turn), ...order.slice(0, turn)], captures, duels, flips, totalMs: PHASE_SECONDS.REVEAL * 1000 });
+  s.lastReveal.steps = steps;
+  s.revealStep = 0;
+  const last = steps.length - 1;
+  const stepOf = (kind: RevealStep['kind']) => steps.findIndex((x) => x.kind === kind);
+  const openAt = (p: AtlasPlayer) => {
+    const key = p.deployment?.tileKey;
+    if (key && flippedKeys.includes(key)) return stepOf('flip');
+    if (key && duels.some((d) => d.key === key)) return stepOf('duel');
+    const mine = steps.findIndex((x) => x.kind === 'team' && x.teamId === p.teamId);
+    return mine >= 0 ? mine : last;
+  };
+  s.revealHold = {
+    tiles: Object.fromEntries([...before.faces].filter(([k, f]) => f.owner !== tiles.get(k)?.ownerTeamId || capturedKeys.includes(k))),
+    scores: before.scores,
+    ranks: before.ranks,
+    cards: before.cards,
+    bounty: bountyTeam,
+    logs: 0,
+    players: Object.fromEntries(players.map((p) => [p.id, { openAt: openAt(p), paint: paintBefore.get(p.id) ?? p.paint, ...before.progress.get(p.id)! }])),
+  };
   for (const l of lines.slice(0, 6)) pushLog(s, now, l);
+  const known = before.lastLog ? s.log.indexOf(before.lastLog) : s.log.length;
+  s.revealHold.logs = known < 0 ? s.log.length : known;
+}
+
+/** 리빌 장면이 아직 남았는지. 남았으면 공개·비밀 투영은 이미 지나간 장면까지만 내보낸다. */
+function holding(s: AtlasState): boolean {
+  const steps = s.lastReveal?.steps;
+  return s.phase === 'REVEAL' && Boolean(s.revealHold && steps) && (s.revealStep ?? 0) < steps!.length - 1;
+}
+
+function projectReveal(s: AtlasState): RevealSummary | null {
+  const r = s.lastReveal;
+  if (!r) return null;
+  if (!holding(s)) return { ...r, events: [] };
+  const at = s.revealStep ?? 0;
+  const seen = revealedSoFar(r.steps!, at);
+  return {
+    round: r.round,
+    lines: [],
+    events: [],
+    clashes: (r.clashes ?? []).filter((c) => seen.duels.some((d) => d.key === c.key)),
+    capturedKeys: seen.captured,
+    flippedKeys: seen.flipped,
+    anchorKeys: seen.flipped.length ? r.anchorKeys : [],
+    spotlight: seen.flipped.length ? r.spotlight : undefined,
+    routeGains: {},
+    steps: openSteps(r.steps!, at),
+  };
 }
 
 export function competitionRanks(s: AtlasState): Record<TeamId, number> {
@@ -1876,6 +2025,8 @@ function runBots(s: AtlasState, now: number, rng: () => number) {
       if (p.lightningQuestionId && p.lightningCorrect === null) {
         const q = findQ(s, p.lightningQuestionId);
         applyAction(s, p.id, { type: 'lightning:answer', answer: rng() < 0.65 ? q?.answer ?? '' : '모름' }, now, rng);
+      } else if (!p.guess && canGuess(s, p)) {
+        applyAction(s, p.id, { type: 'lightning:guess', teamId: s.duel!.teams[Math.floor(rng() * s.duel!.teams.length)] }, now, rng);
       }
     }
   }
@@ -1944,9 +2095,11 @@ export function computeAwards(s: AtlasState): AtlasAwards {
 
 export function projectPublic(s: AtlasState, now: number): AtlasPublicView {
   normalize(s);
-  const ranks = competitionRanks(s);
+  const hold = holding(s) ? s.revealHold! : null;
+  const owners = hold ? revealedSoFar(s.lastReveal!.steps!, s.revealStep ?? 0).owners : null;
+  const ranks = hold?.ranks ?? competitionRanks(s);
   const blind = s.round >= s.maxRounds - 1 && s.phase !== 'RESULT' && s.phase !== 'LOBBY';
-  const bounty = bountyTarget(s);
+  const bounty = hold ? hold.bounty : bountyTarget(s);
   const lobbyMembers = Object.values(s.players).map((p) => ({ id: p.id, name: p.name, connected: p.connected, isBot: p.isBot }));
   return {
     game: 'color-atlas',
@@ -1957,17 +2110,20 @@ export function projectPublic(s: AtlasState, now: number): AtlasPublicView {
     pausedRemainingSec: s.pausedRemainingMs !== null ? Math.ceil(s.pausedRemainingMs / 1000) : null,
     paused: s.pausedRemainingMs !== null,
     radius: s.radius,
-    tiles: Object.values(s.tiles).map((t) => ({
-      key: t.key,
-      q: t.q,
-      r: t.r,
-      label: t.label,
-      terrain: t.terrain,
-      owner: t.ownerTeamId,
-      base: t.isBase,
-      shield: Boolean(t.shield),
-      treasure: Boolean(t.treasure),
-    })),
+    tiles: Object.values(s.tiles).map((t) => {
+      const wait = owners && !owners.has(t.key) ? hold!.tiles[t.key] : undefined;
+      return {
+        key: t.key,
+        q: t.q,
+        r: t.r,
+        label: t.label,
+        terrain: t.terrain,
+        owner: wait ? wait.owner : owners?.get(t.key) ?? t.ownerTeamId,
+        base: t.isBase,
+        shield: wait ? wait.shield : Boolean(t.shield),
+        treasure: wait ? wait.treasure : Boolean(t.treasure),
+      };
+    }),
     lakes: s.lakes,
     pace: s.pace,
     roundMin: s.phase === 'LOBBY' ? ROUND_MIN : Math.max(ROUND_MIN, s.round),
@@ -1979,14 +2135,14 @@ export function projectPublic(s: AtlasState, now: number): AtlasPublicView {
       header: t.header,
       headerText: t.headerText,
       border: t.border,
-      score: s.scores[t.id] ?? { tilePoints: 0, routeBonus: 0, encircleBonus: 0, bountyBonus: 0, total: 0, tiles: 0 },
+      score: (hold ?? s).scores[t.id] ?? { tilePoints: 0, routeBonus: 0, encircleBonus: 0, bountyBonus: 0, total: 0, tiles: 0 },
       rank: ranks[t.id] ?? 1,
       members: playersOf(s, t.id).map((p) => ({ id: p.id, name: p.name, connected: p.connected, isBot: p.isBot })),
       readyCount: playersOf(s, t.id).filter((p) =>
         s.phase === 'DEPLOY' ? Boolean(p.deployment) : s.phase === 'LIGHTNING' ? p.lightningCorrect !== null : false,
       ).length,
-      cards: s.teamCards[t.id] ?? 0,
-      missionsDone: playersOf(s, t.id).filter((p) => p.mission?.done).length,
+      cards: (hold?.cards ?? s.teamCards)[t.id] ?? 0,
+      missionsDone: playersOf(s, t.id).filter((p) => hold?.players[p.id]?.missionDone ?? p.mission?.done).length,
       diplomacy: s.diplomacy[t.id] ?? null,
     })),
     bountyTeamId: blind ? null : bounty,
@@ -1996,8 +2152,10 @@ export function projectPublic(s: AtlasState, now: number): AtlasPublicView {
     lastSupport: s.lastSupport
       ? { round: s.lastSupport.round, teams: s.lastSupport.teams.map(({ teamId, missing, total }) => ({ teamId, missing, total })) }
       : null,
-    lastReveal: s.lastReveal ? { ...s.lastReveal, events: [] } : null,
-    log: s.log.slice(0, 12).map((l) => ({ round: l.round, text: l.text })),
+    lastReveal: projectReveal(s),
+    revealStep: s.phase === 'REVEAL' ? s.revealStep ?? 0 : 0,
+    duel: s.phase === 'LIGHTNING' ? s.duel ?? null : null,
+    log: s.log.slice(hold?.logs ?? 0).slice(0, 12).map((l) => ({ round: l.round, text: l.text })),
     feverRound: s.round === s.maxRounds && s.phase !== 'LOBBY',
     blindRanking: blind,
     awards: s.phase === 'RESULT' ? computeAwards(s) : null,
@@ -2024,10 +2182,13 @@ export function projectPrivate(s: AtlasState, playerId: string): AtlasPrivateVie
   for (const k of express) minInvest[k] ??= minInvestFor(s.tiles[k].terrain);
   const reserved = p.teamId ? cardReservedBy(s, p.teamId, p.id) : null;
   const mp = missionProgress(p);
+  // 내 장면이 오기 전에는 물감과 영수증을, 점수 장면 전에는 미션 달성을 알리지 않는다
+  const wait = holding(s) ? s.revealHold!.players[p.id] : undefined;
+  const sealed = Boolean(wait) && (s.revealStep ?? 0) < wait!.openAt;
   const recipient = giftTarget(s, p);
   const grant = s.lastSupport?.round === s.round ? s.lastSupport.teams.find((t) => t.shares[p.id]) : undefined;
   return {
-    me: { id: p.id, name: p.name, teamId: p.teamId, paint: p.paint, streak: p.streak, cooldownUntil: p.cooldownUntil, correct: p.correct, wrong: p.wrong },
+    me: { id: p.id, name: p.name, teamId: p.teamId, paint: sealed ? wait!.paint : p.paint, streak: p.streak, cooldownUntil: p.cooldownUntil, correct: p.correct, wrong: p.wrong },
     question: asked,
     lastResult: p.lastResult,
     deployment: p.deployment ? { ...p.deployment, gateQuestion: gq && p.deployment.gateCorrect === null ? ask(gq, choiceSeed(p, gq.id)) : null } : null,
@@ -2038,18 +2199,20 @@ export function projectPrivate(s: AtlasState, playerId: string): AtlasPrivateVie
     legal,
     lightningQuestion: lq && p.lightningCorrect === null ? ask(lq, choiceSeed(p, lq.id)) : null,
     lightningAnswered: p.lightningCorrect !== null,
+    guess: p.guess ?? null,
+    guessOpen: canGuess(s, p),
     minInvest,
     expressTargets: express,
-    teamCards: s.teamCards[p.teamId] ?? 0,
+    teamCards: (wait ? s.revealHold!.cards : s.teamCards)[p.teamId] ?? 0,
     support: grant ? { missing: grant.missing, amount: grant.shares[p.id] } : null,
     cardReservedBy: reserved?.name ?? null,
     drone: { flying: p.droneUntil !== null, usedThisRound: p.dronesThisRound, max: DRONE_MAX_PER_ROUND },
     sos: { usedThisRound: p.sosRound === s.round, teamPing: s.sosPings[p.teamId] ?? null },
     mission: p.mission
-      ? { id: p.mission.id, ...MISSIONS[p.mission.id], done: p.mission.done, progress: mp.progress }
+      ? { id: p.mission.id, ...MISSIONS[p.mission.id], done: wait ? wait.missionDone : p.mission.done, progress: wait ? wait.progress : mp.progress }
       : null,
     diplomacy: { open: s.round >= DIPLOMACY_FROM_ROUND && s.phase === 'DEPLOY', mine: s.diplomacy[p.teamId] ?? null },
-    receipt: p.receipt,
+    receipt: sealed ? null : p.receipt,
     stats: p.stats,
     secret: {
       brushSpot:
