@@ -140,6 +140,7 @@ export function PhoneMap({
   mine,
   me,
   fit,
+  focus,
   cameraKey,
   spyRoute,
   onStation,
@@ -147,6 +148,8 @@ export function PhoneMap({
 }: LayerProps & {
   /** 이 역들이 모두 보이게 맞춘다. */
   fit: string[];
+  /** 단추가 가리면 안 되는 역. 없으면 우리 열차가 있는 역이다. */
+  focus?: string;
   /** 바뀌면 다시 맞춘다. */
   cameraKey: string;
 }) {
@@ -262,8 +265,8 @@ export function PhoneMap({
   const w = width / cam.z,
     h = w * ratio;
   // 0.25 단위로 끊어 확대하는 동안 매번 다시 그리지 않는다.
-  const mySpot = trains.find((t) => t.id === mine)?.stationId;
-  // 우리 열차가 오른쪽 아래에 있으면 단추를 위로 옮겨 가리지 않는다.
+  const mySpot = focus ?? trains.find((t) => t.id === mine)?.stationId;
+  // 보고 있는 열차가 오른쪽 아래에 있으면 단추를 위로 옮겨 가리지 않는다.
   const at = mySpot && map.stations[mySpot] ? place(map, mySpot) : null;
   const low = !!at && at.x > cam.x && at.y > cam.y + h * 0.2;
   const big = Math.min(2, Math.max(1, Math.round(6 / cam.z) / 4));

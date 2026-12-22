@@ -332,13 +332,12 @@
   min-height: 44px;
   padding: 5px 10px;
 }
-/* 확정은 20초뿐이라 정찰 정보와 확정 단추를 한 화면에 모은다. */
 .tn-rivals {
   display: grid;
   gap: 7px;
 }
 .tn-phone.is-commit .tn-map {
-  height: clamp(210px, 31dvh, 360px);
+  height: clamp(200px, 33dvh, 400px);
 }
 .tn-phone.is-commit .tn-rivals {
   grid-template-columns: 1fr 1fr;
@@ -385,6 +384,58 @@
   display: grid;
   justify-items: center;
   line-height: 1.3;
+}
+.tn-tell {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.tn-tell > b:first-child {
+  color: var(--green);
+}
+.tn-tell + .tn-rivals {
+  margin-top: 6px;
+}
+.tn-card summary {
+  min-height: 32px;
+  align-content: center;
+  font-weight: 700;
+  cursor: pointer;
+}
+.rl .tn-line .tn-pay {
+  flex: 1;
+  min-height: 48px;
+}
+/* 확정 단추는 화면 아래에 늘 붙어 있다. */
+.tn-phone.is-commit .rl-device {
+  display: flex;
+  flex-direction: column;
+}
+.tn-phone.is-commit .rl-body {
+  flex: 1;
+  align-content: start;
+}
+.tn-bottom {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  display: grid;
+  gap: 6px;
+  padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
+  border-top: 2px solid var(--team);
+  background: #fffef9;
+  text-align: center;
+}
+.tn-bottom p {
+  margin: 0;
+  font-size: 15px;
+  white-space: nowrap;
+}
+.rl .tn-bottom .tn-ready {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
 }
 .rl .tn-ready {
   background: var(--sun);
