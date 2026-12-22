@@ -11,7 +11,7 @@ export function junctionTrackFor(view: Pick<PublicBoardView, 'phase' | 'round' |
 }
 
 /**
- * 분기점 교사 화면·전광판용 배경음악과 대기실 입장음.
+ * 분기점 교사용 화면의 배경음악과 대기실 입장음.
  * 경기 중·결과 발표 효과음은 화면 순서에 맞춰 useRelayAudio가 낸다.
  */
 export function useJunctionAudio(view: PublicBoardView | null, priority: number): void {

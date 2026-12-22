@@ -57,7 +57,7 @@ function Student({ card }: { card: StudentCard }) {
   );
 }
 
-/** 전광판: 순위대로 모둠 카드를 놓고 카드마다 학생을 모두 싣는다. */
+/** 교사용 화면: 순위대로 모둠 카드를 놓고 카드마다 학생을 모두 싣는다. */
 export function TurnResultBoard({ b }: { b: Board }) {
   const crews = b.relay!.turn.teams;
   const trains = [...b.trains].sort((a, c) => finalScore(b, c) - finalScore(b, a));
@@ -69,7 +69,7 @@ export function TurnResultBoard({ b }: { b: Board }) {
     return sum + (trains[i + 1] ? Math.ceil(Math.max(size(t.id), size(trains[i + 1].id)) / 2) : Math.ceil(size(t.id) / 4));
   }, 0);
   return (
-    <section className={'tr-board' + (rows > 8 ? ' is-dense' : '')} aria-label="모둠별 결과와 학생 장점">
+    <section className={'tr-board' + (rows > 7 ? ' is-dense' : '')} aria-label="모둠별 결과와 학생 장점">
       {trains.map((t) => {
         const x = crews.find((c) => c.id === t.id);
         if (!x) return null;

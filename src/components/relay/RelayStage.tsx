@@ -1,7 +1,7 @@
 // ============================================================================
 // 턴제 배송의 무대 연출: 최종 시상대, 턴 하이라이트, 효과음.
 // - 시상대는 3위 → 2위 → 1위 순서로 단이 올라오고 그 위에 모둠 열차가 내려앉는다.
-// - 효과음은 같은 브라우저에서 음악을 맡은 창(보통 전광판) 한 곳에서만 낸다.
+// - 효과음은 같은 브라우저에서 음악을 맡은 창 한 곳에서만 낸다.
 // ============================================================================
 import { useEffect, useRef } from 'react';
 import { soundEngine, type SfxCue } from '@platform/audio/soundEngine.js';
@@ -128,7 +128,7 @@ export function RelayPodium({ b, mine }: { b: Board; mine?: string }) {
 
 /**
  * 단계·득점·시상대 효과음. 음악을 맡은 창에서만 울린다.
- * 음악을 끈 경우에는 교사 조작 화면이 아닌 전광판(display)만 울린다.
+ * 음악을 끈 경우에는 교사용 화면(display)만 울린다.
  */
 export function useRelayAudio(b: Board | null, display: boolean): void {
   const audio = useAudioSnapshot();

@@ -1,4 +1,4 @@
-// 화면별로 나눠 내려받는다. 학생 폰이 교사·전광판 코드까지 받지 않게 한다.
+// 화면별로 나눠 내려받는다. 학생 폰이 교사용 화면 코드까지 받지 않게 한다.
 import { lazy, type ComponentType } from 'react';
 
 const RELOAD_KEY = 'lbg.chunk.reload';

@@ -1,5 +1,4 @@
-.rl,
-.rl-launch {
+.rl {
   --night: #133344;
   --green: #00695c;
   --sun: #ffcd62;
@@ -16,8 +15,7 @@
   text-align: left;
   line-height: 1.42;
 }
-.rl *,
-.rl-launch * {
+.rl * {
   box-sizing: border-box;
 }
 .rl h1,
@@ -26,8 +24,6 @@
   margin: 0;
 }
 .rl button,
-.rl-launch button,
-.rl-launch select,
 .rl-quiz input {
   border: 1px solid #cfcfc3;
   font: inherit;
@@ -39,58 +35,18 @@
   padding: 8px 14px;
   cursor: pointer;
 }
-.rl button:not(:disabled):hover,
-.rl-launch button:not(:disabled):hover {
+.rl button:not(:disabled):hover {
   box-shadow: 0 0 0 2px #09816d;
 }
-.rl button:disabled,
-.rl-launch button:disabled {
+.rl button:disabled {
   opacity: 0.65;
   cursor: default;
 }
 .rl button[aria-pressed='true'],
-.rl-picks button[aria-pressed='true'],
-.rl-launch .rl-go,
 .rl form button {
   color: white;
   background: #00695c;
   border-color: transparent;
-}
-.rl-launch {
-  display: grid;
-  gap: 10px;
-  font-size: 14px;
-}
-.rl-launch > strong {
-  font-size: 17px;
-}
-.rl-launch label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-}
-.rl-launch select {
-  flex: 1;
-  min-width: 0;
-  width: 0;
-  padding: 6px;
-}
-.rl-launch input {
-  width: 18px;
-  height: 18px;
-  accent-color: #00695c;
-}
-.rl-picks {
-  display: flex;
-  gap: 6px;
-}
-.rl-picks button {
-  flex: 1;
-}
-.rl-launch .rl-go {
-  font-size: 19px;
-  min-height: 53px;
 }
 .rl header,
 .rl footer,
@@ -142,7 +98,7 @@
 .rl-layout {
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1.16fr) minmax(430px, 1fr);
+  grid-template-columns: minmax(0, 1fr) clamp(340px, 31vw, 600px);
   gap: 1.25vw;
   padding: 1.25vw;
   min-height: 545px;
@@ -217,7 +173,7 @@
   border-radius: 8px;
   font-size: 0.91em;
 }
-.rl-row > span:nth-child(5) {
+.rl-row > span:nth-child(4) {
   color: var(--green);
 }
 .rl-row > b:nth-last-child(2) {
@@ -436,12 +392,6 @@
     font-size: 14px;
   }
 }
-.rl-launch {
-  color: #f9f7ed;
-}
-.rl-launch > strong {
-  color: #ffd578;
-}
 .rl .jx-zoom-cluster button {
   padding: 4px;
   min-height: 32px;
@@ -459,26 +409,6 @@
 }
 .rl-mobile header {
   z-index: 40;
-}
-.rl header .rl-view {
-  display: flex;
-  padding: 3px;
-  background: #092636;
-  gap: 3px;
-  border-radius: 12px;
-}
-.rl .rl-view button {
-  min-height: 36px;
-  background: transparent;
-  border: 0;
-  color: #cbdedc;
-  border-radius: 9px;
-  padding: 5px 14px;
-  font-size: 0.89em;
-}
-.rl .rl-view button[aria-pressed='true'] {
-  background: #fff8e6;
-  color: #123849;
 }
 .rl header .rl-audio-btn {
   min-height: 42px;
@@ -523,31 +453,10 @@
   .rl-host header {
     flex-wrap: wrap;
   }
-  .rl .rl-view button {
-    padding: 4px 8px;
-  }
-  .rl-host header > b {
-    font-size: 14px;
-  }
-}
-.rl-quiz-mode {
-  font-size: 0.86em;
-  color: #f3dc9a;
 }
 .rl-host aside h2 small {
   color: var(--green);
   font-size: 0.7em;
-}
-.rl-host footer label {
-  font-size: 0.87em;
-}
-.rl-host footer select {
-  background: #224b5c;
-  border: 1px solid #71919e;
-  color: white;
-  padding: 8px;
-  border-radius: 9px;
-  font: inherit;
 }
 .rl-scores .rl-row:not(.rl-label) {
   background-color: #fffef9;
@@ -732,12 +641,6 @@
   padding: 7px 12px;
   white-space: nowrap;
 }
-.rl-host footer .rl-time {
-  background: #ffdf87;
-  border-color: #ffdf87;
-  color: #143544;
-  font-weight: 900;
-}
 .rl-host .rl-layout {
   flex: 1 0 auto;
   min-height: 460px;
@@ -751,11 +654,6 @@
 }
 .rl-host .rl-row {
   padding-block: 2px;
-}
-@media (max-width: 1450px), (max-height: 740px) {
-  .rl-quiz-mode {
-    display: none;
-  }
 }
 @media (max-width: 900px) {
   .rl-host .rl-map {
@@ -1131,112 +1029,6 @@
   .rl-confetti {
     display: none;
   }
-}
-
-/* ---------- 교사 대기실: 한 화면 런치패드 ---------- */
-.jx-launchpad-card:has(.rl-launch) {
-  gap: 12px;
-  padding: 18px 22px;
-}
-.jx-launchpad-card:has(.rl-launch) .jx-launchpad-qr {
-  width: 128px;
-  height: 128px;
-  padding: 7px;
-  border-radius: 14px;
-}
-.jx-launchpad-card:has(.rl-launch) .rl-picks button,
-.jx-launchpad-card:has(.rl-launch) .rl-launch select {
-  min-height: 38px;
-  padding: 5px 10px;
-}
-.jx-launchpad-card:has(.rl-launch) .rl-launch {
-  gap: 7px;
-}
-.jx-launchpad-card:has(.rl-launch) .rl-launch .rl-go {
-  min-height: 46px;
-  font-size: 18px;
-}
-.rl-launch-meta {
-  font-size: 14px;
-  color: #d6e4e7;
-}
-.rl-launch-row {
-  font-size: 15px;
-  font-weight: 700;
-}
-.rl-launch-rules {
-  display: grid;
-  gap: 6px;
-}
-.rl-launch-rule {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 7px 11px;
-  border-radius: 11px;
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  cursor: pointer;
-}
-.rl-launch-rule.is-on {
-  background: rgba(0, 134, 105, 0.24);
-  border-color: rgba(110, 231, 183, 0.45);
-}
-.rl-launch-rule input {
-  margin: 0;
-  flex-shrink: 0;
-}
-.rl-launch-rule span {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 2px 8px;
-  min-width: 0;
-}
-.rl-launch-rule strong {
-  font-size: 15px;
-  line-height: 1.25;
-  color: #fffef9;
-  white-space: nowrap;
-}
-.rl-launch-rule small {
-  font-size: 14px;
-  line-height: 1.25;
-  color: #d8e7ea;
-}
-.rl-launch-more {
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-}
-.rl-launch-more summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 11px;
-  cursor: pointer;
-  list-style: none;
-  font-size: 14px;
-  font-weight: 800;
-  color: #fce49c;
-}
-.rl-launch-more summary::-webkit-details-marker {
-  display: none;
-}
-.rl-launch-more summary em {
-  font-style: normal;
-  font-weight: 600;
-  color: #d4e3e6;
-  text-align: right;
-}
-.rl-launch-more-body {
-  display: grid;
-  gap: 8px;
-  padding: 4px 11px 10px;
-}
-.rl-launch-check {
-  font-size: 14px;
 }
 
 /* ---------- 평면 지도의 여백과 확대 버튼 ---------- */

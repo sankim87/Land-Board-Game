@@ -421,7 +421,7 @@ export function TurnPhone({
   const watching = r.stage === 'watch' && (
     <section className="tn-watch">
       <strong>{turn.act ? (turn.act.team === me.id ? '우리 열차 차례예요!' :
-        <>지금 전광판은 <Tag b={b} id={turn.act.team} /> 차례예요</>) : '고개를 들어 전광판을 보세요'}</strong>
+        <>지금 교실 화면은 <Tag b={b} id={turn.act.team} /> 차례예요</>) : '고개를 들어 교실 화면을 보세요'}</strong>
       <TrainTrack t={t} here={here} team={shared} goal={shared.destination && code(b, shared.destination)} />
       <p>
         {turn.reveal

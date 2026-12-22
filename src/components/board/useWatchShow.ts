@@ -27,7 +27,7 @@ interface Stage {
   homePose: (preset: 'diorama') => { pos: THREE.Vector3; target: THREE.Vector3 };
 }
 
-/** 동선 공개 4초의 시간표(초). 전광판 자막(turns.css)도 같은 시각에 맞춘다. */
+/** 동선 공개 4초의 시간표(초). 교사용 화면 자막(turns.css)도 같은 시각에 맞춘다. */
 const ROUTES_AT = 0.4;
 const ROUTES_FOR = 1.7;
 const WALLS_AT = 2.3;

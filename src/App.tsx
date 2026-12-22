@@ -1,7 +1,6 @@
 import React, { Suspense, useEffect, useRef, useState } from 'react';
 import {
   buildAppUrl,
-  buildDisplayUrl,
   buildTeacherUrl,
   getAppBaseUrl,
 } from '../platform/shell/joinUrl.js';
@@ -53,7 +52,6 @@ import { lazyView } from './lazyView.js';
 const openStudent = () => import('./components/student/StudentMobile.js');
 const AtlasHost = lazyView(async () => (await import('./components/color-atlas/AtlasHost.js')).AtlasHost);
 const AtlasStudent = lazyView(async () => (await import('./components/color-atlas/AtlasStudent.js')).AtlasStudent);
-const ClassroomDisplay = lazyView(async () => (await import('./components/display/ClassroomDisplay.js')).ClassroomDisplay);
 const StudentMobile = lazyView(async () => (await openStudent()).StudentMobile);
 const TeacherConsole = lazyView(async () => (await import('./components/teacher/TeacherConsole.js')).TeacherConsole);
 const GameLanding = lazyView(async () => (await import('./components/landing/GameLanding.js')).GameLanding);
@@ -75,7 +73,6 @@ type ActiveView =
   | { kind: 'color-atlas'; resumeRoom?: string | null }
   | { kind: 'atlas-student'; roomCode: string }
   | { kind: 'teacher'; roomCode: string; hostToken: string }
-  | { kind: 'display'; roomCode: string }
   | { kind: 'student'; roomCode: string; playerId: string; pin: string };
 
 interface DemoSwitchContext {
@@ -152,7 +149,7 @@ const AppViews: React.FC = () => {
   const [demoCtx, setDemoCtx] = useState<DemoSwitchContext | null>(null);
   const [transportMode, setTransportMode] = useState<TransportMode | null>(null);
   const [retryingMode, setRetryingMode] = useState(false);
-  const [joinTab, setJoinTab] = useState<'student' | 'display' | 'demo'>('student');
+  const [joinTab, setJoinTab] = useState<'student' | 'demo'>('student');
   const [showPinField, setShowPinField] = useState(false);
   // QR로 들어오면 첫 그림부터 입장 화면이다. 큰 첫 화면 그림을 헛되이 받지 않는다.
   const [directStudentRoom, setDirectStudentRoom] = useState<string | null>(qrRoom);
@@ -164,7 +161,6 @@ const AppViews: React.FC = () => {
   const [joinName, setJoinName] = useState('');
   const [joinPin, setJoinPin] = useState('');
   const [roomPeek, setRoomPeek] = useState<RoomPeekResult | 'NOT_FOUND' | null>(null);
-  const [displayCode, setDisplayCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const portalStageRef = useRef<HTMLDivElement | null>(null);
@@ -278,10 +274,6 @@ const AppViews: React.FC = () => {
       setActive({ kind: 'color-atlas', resumeRoom: r || null });
       return;
     }
-    if (v === 'display' && r) {
-      setActive({ kind: 'display', roomCode: r });
-      return;
-    }
     if (v === 'student' && r) {
       setJoinCode(r);
       setDirectStudentRoom(r);
@@ -304,17 +296,21 @@ const AppViews: React.FC = () => {
       }
       return;
     }
-    if (v === 'teacher' && r) {
+    // 예전 전광판 주소(view=display)도 교사용 화면 하나로 연다.
+    if ((v === 'teacher' || v === 'display') && r) {
       const savedHost = loadHostSession();
       if (savedHost && savedHost.roomCode === r) {
+        replaceBrowserUrl(buildTeacherUrl(r));
         setActive({ kind: 'teacher', roomCode: r, hostToken: savedHost.hostToken });
+      } else {
+        setFormError('교사용 화면은 방을 만든 컴퓨터의 같은 브라우저에서만 열려요.');
       }
     }
   }, []);
 
   const exitToPortal = async (opts?: { clearHost?: boolean; clearStudent?: boolean }) => {
     const prevRoomCode =
-      active.kind === 'teacher' || active.kind === 'display' || active.kind === 'student'
+      active.kind === 'teacher' || active.kind === 'student'
         ? active.roomCode
         : null;
     if (opts?.clearHost) {
@@ -575,7 +571,7 @@ const AppViews: React.FC = () => {
     }
   };
 
-  /** 봇 7명과 바로 시작하는 체험 방을 만들고 전광판을 연다. */
+  /** 봇 7명과 바로 시작하는 체험 방을 만들고 교사용 화면을 연다. */
   const launchInstantDemo = async () => {
     setBusy(true);
     setFormError(null);
@@ -599,7 +595,7 @@ const AppViews: React.FC = () => {
         pin: ctx.pin,
         savedAt: Date.now(),
       });
-      setActive({ kind: 'display', roomCode: ctx.roomCode });
+      setActive({ kind: 'teacher', roomCode: ctx.roomCode, hostToken: ctx.hostToken });
     } catch (err) {
       setFormError(`체험 방을 만들지 못했어요. ${friendlyError(err)}`);
     } finally {
@@ -663,10 +659,6 @@ const AppViews: React.FC = () => {
     }
   };
 
-  const openDisplayWindow = (code: string) => {
-    window.open(buildDisplayUrl(code), '_blank');
-  };
-
   const overlays = (
     <>
       {hostGame && hostRoom() && !scene && hostStage !== 'playing' && <GameSwitchDock current={hostGame} onClick={openSwitch} />}
@@ -692,11 +684,11 @@ const AppViews: React.FC = () => {
     </>
   );
 
-  // Floating 3-Screen Demo Switcher
+  // 체험 방에서 교사용 화면과 학생 폰을 오가는 버튼
   const demoBar = demoCtx && active.kind !== 'portal' && active.kind !== 'color-atlas' && (
     <div
       className="demo-switcher-dock"
-      style={active.kind === 'display' ? { left: 26, bottom: 72 } : { left: 18 }}
+      style={active.kind === 'teacher' ? { left: 16, bottom: 84 } : { left: 18 }}
     >
       <span
         style={{
@@ -710,18 +702,12 @@ const AppViews: React.FC = () => {
         화면 전환
       </span>
       <button
-        className={`btn btn-sm ${active.kind === 'display' ? 'btn-agree' : 'btn-ghost'}`}
-        onClick={() => setActive({ kind: 'display', roomCode: demoCtx.roomCode })}
-      >
-        3D 전광판
-      </button>
-      <button
         className={`btn btn-sm ${active.kind === 'teacher' ? 'btn-agree' : 'btn-ghost'}`}
         onClick={() =>
           setActive({ kind: 'teacher', roomCode: demoCtx.roomCode, hostToken: demoCtx.hostToken })
         }
       >
-        교사 콘솔
+        교사용 화면
       </button>
       <button
         className={`btn btn-sm ${active.kind === 'student' ? 'btn-agree' : 'btn-ghost'}`}
@@ -786,20 +772,6 @@ const AppViews: React.FC = () => {
     );
   }
 
-  if (active.kind === 'display') {
-    return (
-      <>
-        <ClassroomDisplay
-          key={`disp-${active.roomCode}`}
-          roomCode={active.roomCode}
-          onExit={() => void exitToPortal()}
-        />
-        {demoBar}
-        {overlays}
-      </>
-    );
-  }
-
   if (active.kind === 'teacher') {
     return (
       <>
@@ -807,11 +779,10 @@ const AppViews: React.FC = () => {
           key={`teach-${active.roomCode}`}
           roomCode={active.roomCode}
           hostToken={active.hostToken}
-          onOpenDisplayWindow={openDisplayWindow}
           onOpenTutorial={() => setTutorialOpen(true)}
           onExit={() => void exitToPortal({ clearHost: true })}
         />
-        <GuidedTutorial open={tutorialOpen} onClose={() => setTutorialOpen(false)} />
+        <GuidedTutorial open={tutorialOpen} projectorMode onClose={() => setTutorialOpen(false)} />
         {demoBar}
         {overlays}
       </>
@@ -1162,18 +1133,6 @@ const AppViews: React.FC = () => {
               <button
                 type="button"
                 role="tab"
-                aria-selected={joinTab === 'display'}
-                className={`portal-join-tab ${joinTab === 'display' ? 'is-active' : ''}`}
-                onClick={() => {
-                  setJoinTab('display');
-                  setFormError(null);
-                }}
-              >
-                전광판 연결
-              </button>
-              <button
-                type="button"
-                role="tab"
                 aria-selected={joinTab === 'demo'}
                 className={`portal-join-tab ${joinTab === 'demo' ? 'is-active' : ''}`}
                 onClick={() => {
@@ -1238,25 +1197,6 @@ const AppViews: React.FC = () => {
                   입장하기
                 </button>
               </form>
-            )}
-
-            {joinTab === 'display' && (
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input
-                  className={`input-field ${displayCode ? 'mono' : ''}`}
-                  placeholder="교실 방 코드 6자리"
-                  value={displayCode}
-                  onChange={(e) => setDisplayCode(e.target.value)}
-                />
-                <button
-                  className="btn btn-dark"
-                  style={{ flexShrink: 0 }}
-                  disabled={!displayCode.trim()}
-                  onClick={() => setActive({ kind: 'display', roomCode: displayCode.trim() })}
-                >
-                  열기
-                </button>
-              </div>
             )}
 
             {joinTab === 'demo' && (
