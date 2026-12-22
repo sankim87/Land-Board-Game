@@ -8,6 +8,7 @@ import { soundEngine, type SfxCue } from '@platform/audio/soundEngine.js';
 import type { PublicBoardView } from '@junction/shared/types.js';
 import { regroupSeconds } from '@junction/shared/relay.js';
 import { WORK_TOLL } from '@junction/shared/relayWorks.js';
+import { cueOf } from '../board/actScene.js';
 import { useAudioSnapshot, useOnChange } from '../../audio/useAudio.js';
 
 type Board = PublicBoardView;
@@ -321,12 +322,27 @@ export function useRelayAudio(b: Board | null, display: boolean): void {
   // 운행 중 어느 모둠이든 배송하면 전광판에서 팡.
   const total = b ? b.trains.reduce((a, t) => a + t.score, 0) : 0;
   useOnChange(total, (next, prev) => {
-    if ((r?.stage === 'drive' || r?.stage === 'watch') && next > prev && ownerRef.current) soundEngine.playDelivery();
+    if (r?.stage === 'drive' && next > prev && ownerRef.current) soundEngine.playDelivery();
   });
-  // 관람 중 열차가 바리케이드에 부딪히면 쿵.
-  const crashes = r?.stage === 'watch' ? (r.turn?.log.filter((x) => x.kind !== 'deliver').length ?? 0) : 0;
-  useOnChange(crashes, (next, prev) => {
-    if (next > prev) play('blocked');
+  // 관람 장면: 서버 시계가 1초 갈 때마다 다음 1초 안에 터질 소리를 화면과 같은 때에 예약한다.
+  // 1초씩만 예약하므로 일시 정지하거나 건너뛰어도 소리가 남지 않는다.
+  const beat = r?.stage === 'watch' && !b!.paused ? (r.turn?.clock ?? null) : null;
+  useOnChange(beat, (next) => {
+    const act = r?.turn?.act;
+    if (next === null || !act) return;
+    const t = next - act.start;
+    if (t === 0) play('whoosh');
+    for (const step of act.steps) {
+      const wait = cueOf(step) - t;
+      if (step.kind === 'move' || wait < 0 || wait >= 1) continue;
+      if (step.kind === 'deliver') {
+        play('fanfare', wait);
+        if (step.first) play('confetti', wait + 0.2);
+      } else {
+        play('blocked', wait);
+        if (step.kind === 'break' && step.owners.length) play('coin', wait + 1);
+      }
+    }
   });
   // 동선 공개: 동선이 켜지고 바리케이드가 떨어진 뒤 기적 소리와 함께 출발한다.
   const reveal = r?.stage === 'watch' ? !!r.turn?.reveal : null;
@@ -335,10 +351,6 @@ export function useRelayAudio(b: Board | null, display: boolean): void {
       play('whoosh', 0.4);
       if (r?.turn?.barriers.length) play('crate', 2.7);
     } else if (prev && next === false && ownerRef.current) soundEngine.playWhistle();
-  });
-  const firsts = r?.stage === 'watch' ? (r.turn?.log.filter((x) => x.kind === 'deliver' && x.first).length ?? 0) : 0;
-  useOnChange(firsts, (next, prev) => {
-    if (next > prev) play('confetti', 0.2);
   });
   // 운행 중 역 공사 통행료가 발생하면 배송음 직후 코인 소리.
   const tollCount = (r?.works ?? []).reduce((sum, w) => sum + w.paid.length, 0);

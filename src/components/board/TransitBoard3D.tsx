@@ -1,5 +1,7 @@
 import { useHops } from '../relay/useHops';
 import { useWatchShow } from './useWatchShow.js';
+import { isTourStage, restTour, useTrainTour } from './useTrainTour.js';
+import { TourCard } from '../relay/TourCard.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BoardToolDrawer } from '../shell/BoardToolDrawer.js';
 import * as THREE from 'three';
@@ -726,6 +728,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
   const selectCameraPreset = useCallback(
     (preset: CameraPreset) => {
       setCameraPreset(preset);
+      restTour();
       const goal = computePresetCamera(preset);
       if (prefersReducedMotion() && cameraRef.current && controlsRef.current) {
         cameraRef.current.position.copy(goal.pos);
@@ -2552,6 +2555,8 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
   }, [hops, staticLayoutKey]);
   // Live moves should not rebuild the rails, scenery, or locomotive meshes.
   useEffect(() => {
+    // 관람 중에는 useWatchShow가 장면 대본대로 열차를 옮긴다.
+    if (relay?.turn && relay.stage === 'watch') return;
     if (!fleetKey) {
       relayHeadingRef.current.clear();
       relayPosRef.current.clear();
@@ -2603,7 +2608,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
       cancelAnimationFrame(frame);
       liveTrainPosRef.current.clear();
     };
-  }, [fleetKey, dynamicSceneKey]);
+  }, [fleetKey, dynamicSceneKey, relay?.stage === 'watch']);
 
   useWatchShow({
     board,
@@ -2614,7 +2619,23 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
     host: canvasHostRef,
     render: requestRenderRef,
     fleet: relayFleet,
+    moved: (id, model) => {
+      if (!model) return void liveTrainPosRef.current.delete('tr_' + id);
+      relayPosRef.current.set(id, model.position.clone());
+      relayHeadingRef.current.set(id, model.rotation.y);
+      liveTrainPosRef.current.set('tr_' + id, new THREE.Vector3(model.position.x, 1.08, model.position.z));
+    },
     stationWorld,
+    homePose: computePresetCamera,
+  });
+
+  useTrainTour({
+    board,
+    camera: cameraRef,
+    controls: controlsRef,
+    cameraGoal: cameraGoalRef,
+    render: requestRenderRef,
+    fleet: relayFleet,
     homePose: computePresetCamera,
   });
 
@@ -2784,6 +2805,8 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
           );
         })}
       </div>
+
+      {isTourStage(board) && <TourCard b={board} />}
 
       {/* 보기 도구: 평소엔 버튼 1개, 누르면 서랍처럼 펼쳐진다 */}
       <BoardToolDrawer compact={compact} label="보드 보기 도구">
