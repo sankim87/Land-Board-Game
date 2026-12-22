@@ -1,4 +1,4 @@
-// 턴제 전광판·교사 화면: 단계 띠, 단계 안내, 모둠 표, 관람 중계.
+// 교사용 화면: 단계 띠, 단계 안내, 모둠 표, 관람 중계.
 import { useRef } from 'react';
 import {
   BARRIER_COST,
@@ -121,10 +121,8 @@ export function TurnScores({ b, mine }: { b: Board; mine?: string }) {
       <div className="rl-row rl-label">
         <span>순위</span>
         <span>열차</span>
-        <span>현재 역</span>
-        <span>목적지</span>
+        <span>{done ? '모둠원' : '목적지'}</span>
         <span>{last}</span>
-        <span>{r.stage === 'watch' || done ? '이번' : '지난 턴'}</span>
         <span>총점</span>
       </div>
       {sorted.map((t) => {
@@ -139,19 +137,23 @@ export function TurnScores({ b, mine }: { b: Board; mine?: string }) {
           >
             <b>{competitionRank(sorted.map(value), value(t))}</b>
             <strong style={{ background: t.color, color: t.textOnColor }}>{t.numberLabel}호</strong>
-            <b>{code(b, t.stationId)}</b>
             <span className="tn-dest">
-              {x.destination ? (
-                <>
-                  <b>{code(b, x.destination)}</b> <small>{left}칸</small>
-                </>
-              ) : r.stage === 'meet' ? (
-                <small>고르는 중</small>
-              ) : r.stage === 'watch' ? (
-                <small>도착</small>
-              ) : (
-                '–'
+              {!done && (
+                <span>
+                  {x.destination ? (
+                    <>
+                      <b>{code(b, x.destination)}</b>까지 {left}칸
+                    </>
+                  ) : r.stage === 'meet' ? (
+                    '고르는 중'
+                  ) : r.stage === 'watch' ? (
+                    '도착'
+                  ) : (
+                    '–'
+                  )}
+                </span>
               )}
+              <small>{t.memberNames.join(' ')}</small>
             </span>
             <span>
               {last === '확정'
@@ -168,8 +170,10 @@ export function TurnScores({ b, mine }: { b: Board; mine?: string }) {
                     ? (done ? x.coal : wholeCoal(team.energy ?? 0)) + '칸'
                     : t.deliveriesCompleted + '건'}
             </span>
-            <span>{delta[t.id] ? <b className="rl-pop">+{delta[t.id]}점!</b> : '+' + team.earned}</span>
-            <b>{t.score}</b>
+            <b className="tn-total">
+              {t.score}
+              {delta[t.id] > 0 && <span className="rl-pop">+{delta[t.id]}</span>}
+            </b>
           </div>
         );
       })}

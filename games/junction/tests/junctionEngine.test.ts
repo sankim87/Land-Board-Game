@@ -5,7 +5,6 @@ import { decodeCsvBytes, gradeAnswer, parseCsvText } from '../../../platform/csv
 import { CSV_TEMPLATE_TEXT, SAMPLE_CSV_PACKS } from '../../../platform/csv/samples.js';
 import { JunctionEngine } from '../engine/junctionEngine.js';
 import { relayAction } from '../engine/relay.js';
-import { TURN_SCENE_BEATS } from '../shared/briefing.js';
 
 const start = (engine: JunctionEngine) =>
   relayAction(engine, 'teacher', undefined, 'teacher:startRelay', { size: '8x8', mixed: true }).ok;
@@ -92,55 +91,7 @@ describe('참가자·문제팩·브리핑', () => {
     expect(engine.joinParticipant('지각생', { allowLateJoin: true }).participant?.isSpectator).toBe(true);
   });
 
-  it('전광판 브리핑은 범위를 벗어나지 않고 경기가 시작되면 닫히며, CSV 양식은 오류 없이 읽힌다', () => {
-    const engine = new JunctionEngine('654321', 'host-key');
-    expect(engine.projectPublicBoard().tutorialSync).toEqual({
-      active: false,
-      stepIdx: 0,
-      beatIdx: 0,
-    });
-
-    engine.setTutorialSync({ active: true, stepIdx: 1, beatIdx: 1 });
-    expect(engine.projectPublicBoard().tutorialSync).toEqual({
-      active: true,
-      stepIdx: 1,
-      beatIdx: 1,
-    });
-
-    // Out-of-bounds indices are safely clamped
-    engine.setTutorialSync({ active: true, stepIdx: 99, beatIdx: -5 });
-    expect(engine.projectPublicBoard().tutorialSync).toEqual({
-      active: true,
-      stepIdx: TURN_SCENE_BEATS.length - 1,
-      beatIdx: 0,
-    });
-
-    // 교사 리모컨처럼 '다음'만 눌러도 마지막 장면의 마지막 문장까지 간다 (PR #26 리뷰)
-    engine.setTutorialSync({ active: true, stepIdx: 0, beatIdx: 0 });
-    let guard = 0;
-    for (;;) {
-      const cur = engine.projectPublicBoard().tutorialSync!;
-      const maxBeat = TURN_SCENE_BEATS[cur.stepIdx] - 1;
-      if (cur.beatIdx < maxBeat) engine.setTutorialSync({ active: true, stepIdx: cur.stepIdx, beatIdx: cur.beatIdx + 1 });
-      else if (cur.stepIdx < TURN_SCENE_BEATS.length - 1) engine.setTutorialSync({ active: true, stepIdx: cur.stepIdx + 1, beatIdx: 0 });
-      else break;
-      const after = engine.projectPublicBoard().tutorialSync!;
-      expect(after).not.toEqual(cur);
-      guard += 1;
-      expect(guard).toBeLessThan(200);
-    }
-    expect(engine.projectPublicBoard().tutorialSync).toEqual({
-      active: true,
-      stepIdx: TURN_SCENE_BEATS.length - 1,
-      beatIdx: TURN_SCENE_BEATS[TURN_SCENE_BEATS.length - 1] - 1,
-    });
-
-    // Auto-closes synced briefing when teacher starts the match
-    engine.joinParticipant('학생1');
-    engine.joinParticipant('학생2');
-    expect(start(engine)).toBe(true);
-    expect(engine.projectPublicBoard().tutorialSync?.active).toBe(false);
-
+  it('CSV 양식은 오류 없이 읽힌다', () => {
     // Downloadable CSV template & static files in public/templates/ parse cleanly with 0 issues
     const templateParsed = parseCsvText(CSV_TEMPLATE_TEXT, 'UTF-8');
     expect(templateParsed.issues).toHaveLength(0);

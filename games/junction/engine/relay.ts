@@ -68,7 +68,6 @@ function start(e: JunctionEngine, m: Record<string, unknown>) {
   e.totalRounds = TURN_ROUNDS;
   e.paused = false;
   e.phase = 'PLAY';
-  e.tutorialSync.active = false;
   e.relay = {
     stage: 'meet',
     balanced: m.balanced === true,
@@ -120,7 +119,7 @@ export function relayAction(
   if (role === 'teacher') {
     if (action === 'teacher:returnToLobby') {
       e.returnToLobby();
-      return { ok: true, notice: '로비로 돌아왔어요.' };
+      return { ok: true, notice: '대기실로 돌아왔어요.' };
     }
     if (action === 'teacher:advancePhase') {
       if (synced.phaseChanged) return ok;

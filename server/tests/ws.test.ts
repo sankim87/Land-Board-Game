@@ -199,7 +199,6 @@ describe('WebSocket 3-Role Switching & State Projection Integration', () => {
         'student:turnRoute',
         'student:turnBarrier',
         'teacher:returnToLobby',
-        'teacher:setTutorialSync',
         // 없어진 명령도 방을 멈추면 안 된다.
         'teacher:startGame',
         'student:submitQuiz',
@@ -225,9 +224,6 @@ describe('WebSocket 3-Role Switching & State Projection Integration', () => {
             playerIdB: v,
             totalRounds: v,
             deltaSec: v,
-            stepIdx: v,
-            beatIdx: v,
-            active: v,
             round: action.startsWith('student:') ? room.engine.round : v,
             serial: v,
             answer: v,

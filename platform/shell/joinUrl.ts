@@ -22,10 +22,6 @@ export function buildStudentJoinUrl(roomCode: string): string {
   return buildAppUrl({ view: 'student', room: roomCode });
 }
 
-export function buildDisplayUrl(roomCode: string): string {
-  return buildAppUrl({ view: 'display', room: roomCode });
-}
-
 export function buildTeacherUrl(roomCode: string): string {
   return buildAppUrl({ view: 'teacher', room: roomCode });
 }

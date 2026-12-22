@@ -2,7 +2,6 @@ import { relayPublic, relayPrivate, relayTrains, syncRelay, trainNumberOf, type 
 import { getSamplePackQuestions } from '../../../platform/csv/samples.js';
 import type { CsvQuestion, RoomParticipant } from '../../../platform/plugin.js';
 import { createJunctionMap } from '../shared/maps.js';
-import { TURN_SCENE_BEATS } from '../shared/briefing.js';
 import { TURN_ROUNDS } from '../shared/relayTurns.js';
 import type {
   JunctionMapState,
@@ -67,7 +66,6 @@ export class JunctionEngine {
 
   public csvPackName = '중학 과학 · 생태·대기·지구';
   public questions: CsvQuestion[];
-  public tutorialSync = { active: false, stepIdx: 0, beatIdx: 0 };
   public map: JunctionMapState;
   public participants = new Map<string, RoomParticipant>();
   private idCounter = 1;
@@ -94,24 +92,6 @@ export class JunctionEngine {
   // 대기실
   // =========================================================================
 
-  public setTutorialSync(patch: { active?: boolean; stepIdx?: number; beatIdx?: number }): EngineActionResult {
-    const int = (v: number | undefined, fallback: number) =>
-      typeof v === 'number' && Number.isFinite(v) ? Math.trunc(v) : fallback;
-    const active = typeof patch.active === 'boolean' ? patch.active : this.tutorialSync.active;
-    const stepIdx = Math.max(
-      0,
-      Math.min(TURN_SCENE_BEATS.length - 1, int(patch.stepIdx, this.tutorialSync.stepIdx)),
-    );
-    const beatIdx = Math.max(
-      0,
-      Math.min(TURN_SCENE_BEATS[stepIdx] - 1, int(patch.beatIdx, this.tutorialSync.beatIdx)),
-    );
-    this.tutorialSync = { active, stepIdx, beatIdx };
-    return {
-      ok: true,
-      notice: active ? `규칙 브리핑 ${stepIdx + 1}단계로 맞췄어요.` : '규칙 브리핑을 닫았어요.',
-    };
-  }
 
   public setCsvQuestions(packName: string, questions: CsvQuestion[]): EngineActionResult {
     if (!Array.isArray(questions) || questions.length < 3) {
@@ -204,7 +184,7 @@ export class JunctionEngine {
       return { ok: false, error: '세션 정보 또는 PIN이 일치하지 않아요.' };
     }
     if (p.kicked) {
-      return { ok: false, error: '퇴장 처리된 참가자예요. 교사 콘솔에서 재입장을 허용해 주세요.' };
+      return { ok: false, error: '퇴장 처리된 참가자예요. 교사용 화면에서 재입장을 허용해 주세요.' };
     }
     return { ok: true, participant: p };
   }
@@ -309,7 +289,6 @@ export class JunctionEngine {
       paused: this.paused,
       csvPackName: this.relay?.packName ?? this.csvPackName,
       csvQuestionCount: this.relay?.questions.length ?? this.questions.length,
-      tutorialSync: { ...this.tutorialSync },
       map: structuredClone(this.map),
       trains: this.relay ? relayTrains(this) : [],
       relay: this.relay ? relayPublic(this) : undefined,

@@ -62,12 +62,6 @@ export interface PublicTrainSummary {
   connectedCount: number;
 }
 
-export interface TutorialSyncState {
-  active: boolean;
-  stepIdx: number;
-  beatIdx: number;
-}
-
 /** 교실 화면에 그대로 비추는 공개 상태. PIN과 모둠의 비밀 작전은 담지 않는다. */
 export interface PublicBoardView {
   /** 경기 중과 결과 화면에서만 있다 */
@@ -85,8 +79,6 @@ export interface PublicBoardView {
   paused: boolean;
   csvPackName: string;
   csvQuestionCount: number;
-  /** 교사가 넘기는 규칙 브리핑 */
-  tutorialSync?: TutorialSyncState;
   map: JunctionMapState;
   trains: PublicTrainSummary[];
   /**

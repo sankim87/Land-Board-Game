@@ -1,7 +1,7 @@
 // ============================================================================
 // 턴제 배송의 무대 연출: 최종 시상대, 턴 하이라이트, 효과음.
 // - 시상대는 3위 → 2위 → 1위 순서로 단이 올라오고 그 위에 모둠 열차가 내려앉는다.
-// - 효과음은 같은 브라우저에서 음악을 맡은 창(보통 전광판) 한 곳에서만 낸다.
+// - 효과음은 같은 브라우저에서 음악을 맡은 창한 곳에서만 낸다.
 // ============================================================================
 import { useRef } from 'react';
 import { soundEngine, type SfxCue } from '@platform/audio/soundEngine.js';
@@ -169,7 +169,7 @@ export function roundHighlights(b: Board): Highlight[] {
 
 /**
  * 단계·득점·시상대 효과음. 음악을 맡은 창에서만 울린다.
- * 음악을 끈 경우에는 교사 조작 화면이 아닌 전광판(display)만 울린다.
+ * 음악을 끈 경우에는 교사용 화면(display)만 울린다.
  */
 export function useRelayAudio(b: Board | null, display: boolean): void {
   const audio = useAudioSnapshot();
@@ -202,7 +202,7 @@ export function useRelayAudio(b: Board | null, display: boolean): void {
   useOnChange(sec, (next) => {
     if (next > 0 && next <= 5) play(next <= 3 ? 'tick-urgent' : 'tick');
   });
-  // 관람 중 어느 모둠이든 배송하면 전광판에서 팡.
+  // 관람 중 어느 모둠이든 배송하면 교사용 화면에서 팡.
   const total = b ? b.trains.reduce((a, t) => a + t.score, 0) : 0;
   useOnChange(total, (next, prev) => {
     if (r?.stage === 'watch' && next > prev && ownerRef.current) soundEngine.playDelivery();

@@ -1,0 +1,435 @@
+/* 교사용 화면: 대기실(.hl) · 진행 막대(.hc) · 설정과 학생 관리 창(.hs) */
+.hl {
+  --night: #133344;
+  --green: #00695c;
+  --sun: #ffcd62;
+  --line: #dedbca;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: #f1ecdf;
+  color: var(--night);
+  word-break: keep-all;
+}
+.hl-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.hl-main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(340px, 0.72fr) minmax(0, 1.28fr);
+  gap: clamp(14px, 1.6vw, 28px);
+  padding: clamp(14px, 1.6vw, 28px);
+}
+.hl-join,
+.hl-teams {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: #fffef9;
+}
+.hl-join {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(12px, 2.2vh, 24px);
+  padding: 20px;
+  text-align: center;
+}
+.hl-join h1 {
+  margin: 0;
+  font-size: clamp(21px, 1.8vw, 34px);
+  font-weight: 900;
+  letter-spacing: -0.03em;
+}
+.hl-qr {
+  width: min(100%, 44vh);
+  aspect-ratio: 1;
+}
+.hl-qr img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+.hl .jx-code {
+  gap: clamp(5px, 0.5vw, 10px);
+}
+.hl .jx-code-digit {
+  width: clamp(42px, 3.7vw, 72px);
+  height: clamp(54px, 4.8vw, 92px);
+  font-size: clamp(32px, 3vw, 58px);
+}
+.hl-url {
+  font-size: clamp(14px, 1vw, 18px);
+  color: #52666f;
+  word-break: break-all;
+}
+.hl-teams {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: clamp(16px, 1.6vw, 28px);
+}
+.hl-teams > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+.hl-teams h2 {
+  margin: 0;
+  font-size: clamp(24px, 2.1vw, 40px);
+  font-weight: 900;
+  letter-spacing: -0.03em;
+}
+.hl-teams h2 strong {
+  color: var(--green);
+}
+.hl-teams header small {
+  font-size: clamp(14px, 1vw, 18px);
+  color: #52666f;
+}
+.hl-empty {
+  flex: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+}
+.hl-empty img {
+  width: clamp(170px, 19vw, 340px);
+}
+.hl-empty p {
+  margin: 0;
+  font-size: clamp(18px, 1.5vw, 28px);
+  font-weight: 700;
+}
+.hl-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  gap: clamp(10px, 1vw, 18px);
+}
+.hl-grid > section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 10px 10px;
+  border: 2px solid var(--team);
+  border-radius: 16px;
+  overflow: hidden;
+}
+.hl-grid h3 {
+  margin: 0 -10px 4px;
+  padding: 6px 12px;
+  background: var(--team);
+  color: var(--on);
+  font-size: clamp(18px, 1.5vw, 28px);
+  font-weight: 900;
+}
+.hl-grid button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 40px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: #f3efe4;
+  color: inherit;
+  font: inherit;
+  font-size: clamp(16px, 1.35vw, 26px);
+  font-weight: 800;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.hl-grid button:hover {
+  border-color: var(--team);
+}
+.hl-grid button[aria-pressed='true'] {
+  background: var(--sun);
+  border-color: #a56a00;
+}
+.hl-grid button.is-off {
+  background: #fbe4de;
+  color: #8a2b16;
+}
+.hl-grid button small {
+  font-size: 14px;
+}
+.hl-picked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #fff0bf;
+  font-size: 17px;
+}
+.hl-picked > span {
+  flex: 1;
+}
+.hl-foot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  /* 왼쪽 아래에는 '게임 바꾸기' 버튼이 떠 있다 */
+  padding: 12px clamp(14px, 1.6vw, 28px) max(12px, env(safe-area-inset-bottom)) 250px;
+  background: var(--night);
+}
+.hl-foot button {
+  min-height: 56px;
+  border: 0;
+  border-radius: 14px;
+  font: inherit;
+  cursor: pointer;
+}
+.hl-settings {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 18px;
+  background: #ffffff17;
+  color: #fff;
+  font-size: 16px;
+  text-align: left;
+}
+.hl-settings b {
+  flex: none;
+  color: var(--sun);
+}
+.hl-settings span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hl-foot .hl-go {
+  flex: none;
+  padding: 0 clamp(20px, 2.6vw, 48px);
+  background: var(--sun);
+  color: var(--night);
+  font-size: clamp(19px, 1.5vw, 28px);
+  font-weight: 900;
+}
+.hl-foot .hl-go:disabled {
+  background: #ffffff2b;
+  color: #dfe9ec;
+  cursor: default;
+}
+
+/* ---------- 설정·학생 관리 창 ---------- */
+.hs-dialog {
+  width: min(680px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 22px;
+  background: #fffef9;
+  color: #133344;
+  font-size: 17px;
+  text-align: left;
+  word-break: keep-all;
+}
+.hs-dialog::backdrop {
+  background: #0b1a26a6;
+}
+.hs-dialog-body {
+  display: grid;
+  gap: 14px;
+  padding: 22px 24px 26px;
+}
+.hs-dialog-body > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0;
+  background: none;
+  color: inherit;
+}
+.hs-dialog h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 900;
+}
+.hs-dialog p {
+  margin: 0;
+}
+.hs-dialog button,
+.hs-dialog select,
+.hl-picked button,
+.hc-menu select {
+  min-height: 42px;
+  padding: 6px 14px;
+  border: 1px solid #cfcfc3;
+  border-radius: 11px;
+  background: #fff;
+  color: #133344;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.hs-dialog .hs-close {
+  width: 42px;
+  padding: 0;
+}
+.hs-field {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  align-items: center;
+  gap: 8px 14px;
+  padding-top: 14px;
+  border-top: 1px solid #eeeadf;
+}
+.hs-field > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.hs-field label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.hs-field input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: #00695c;
+}
+.hs-field select {
+  max-width: 100%;
+}
+.hs-seg {
+  display: flex;
+  gap: 6px;
+}
+.hs-seg button {
+  flex: 1;
+}
+.hs-seg button[aria-pressed='true'] {
+  background: #00695c;
+  border-color: transparent;
+  color: #fff;
+}
+.hs-people {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hs-people li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: #f6f3ea;
+}
+.hs-people li > span {
+  flex: 1;
+  color: #00695c;
+  font-size: 15px;
+}
+.hs-people li > span.is-off {
+  color: #a8321b;
+  font-weight: 800;
+}
+.hs-pin {
+  min-width: 9.6em;
+  touch-action: none;
+  user-select: none;
+}
+.hs-dialog .is-danger,
+.rl .hc-menu .is-danger {
+  border-color: #e5a798;
+  color: #a8321b;
+}
+
+/* ---------- 경기 중 진행 막대 ---------- */
+.rl-host > .hc {
+  justify-content: flex-end;
+  min-height: 66px;
+  /* 왼쪽 아래에는 'QR 입장' 버튼이 떠 있다 */
+  padding: 9px 1.25vw max(9px, env(safe-area-inset-bottom)) 190px;
+}
+.rl-host > .hc .lbg-livejoin {
+  bottom: 9px;
+}
+.rl .hc > button,
+.rl .hc-more > button {
+  min-height: 48px;
+  background: #ffffff17;
+  border-color: #ffffff3d;
+  color: #fff;
+}
+.rl .hc > .hc-next {
+  min-width: 9em;
+  background: var(--sun);
+  border-color: transparent;
+  color: var(--night);
+  font-size: 1.08em;
+  font-weight: 900;
+}
+.hc-more {
+  position: relative;
+}
+.hc-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 14px);
+  display: grid;
+  gap: 8px;
+  width: 300px;
+  padding: 14px;
+  border-radius: 18px;
+  background: #fffef9;
+  color: var(--night);
+  font-size: 16px;
+  box-shadow: 0 14px 44px #0b1a2680;
+}
+.hc-menu label {
+  display: grid;
+  gap: 4px;
+  font-weight: 700;
+}
+@media (max-width: 900px) {
+  .hl-main {
+    grid-template-columns: 1fr;
+  }
+  .hl-qr {
+    width: min(70vw, 300px);
+  }
+  .hl-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hl-foot {
+    flex-direction: column;
+    padding: 12px 14px 74px;
+  }
+  .rl-host > .hc {
+    padding: 9px 12px 74px;
+  }
+  .hs-field {
+    grid-template-columns: 1fr;
+  }
+}

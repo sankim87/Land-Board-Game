@@ -216,6 +216,30 @@ describe('방 연동', () => {
       manager.destroy();
     }
   });
+  it('경기 중에도 교사만 학생을 내보내고 다시 허용할 수 있다', () => {
+    const manager = new RoomManager(false);
+    try {
+      const { roomCode } = manager.createRoom();
+      const { engine } = manager.getRoom(roomCode)!;
+      const kid = engine.joinParticipant('가').participant!;
+      engine.joinParticipant('나');
+      relayAction(engine, 'teacher', undefined, 'teacher:startRelay', { size: '8x8' });
+      const act = (role: 'student' | 'teacher', action: string) =>
+        manager.handleMessage(
+          { roomCode, ws: { readyState: 1, send: () => {} }, role, playerId: role === 'student' ? kid.id : undefined },
+          JSON.stringify({ action, playerId: kid.id }),
+        );
+      act('student', 'teacher:kickParticipant');
+      expect(kid.kicked).toBe(false);
+      act('teacher', 'teacher:kickParticipant');
+      expect(kid.kicked).toBe(true);
+      expect(engine.relay!.stage).toBe('meet');
+      act('teacher', 'teacher:unkickParticipant');
+      expect(engine.reconnectParticipant(kid.id, kid.pin).ok).toBe(true);
+    } finally {
+      manager.destroy();
+    }
+  });
   it('broadcasts finish/DEBRIEF state even when a stale student action triggers the final tick via syncRelay', () => {
     const manager = new RoomManager(false);
     try {

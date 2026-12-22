@@ -33,6 +33,13 @@ export interface SerializedRoomRecord {
   lastActivityAt: number;
 }
 
+/** 경기 중에도 대기실과 똑같이 처리하는 학생 관리 명령 */
+const ROSTER_ACTIONS: ReadonlySet<string> = new Set([
+  'teacher:kickParticipant',
+  'teacher:unkickParticipant',
+  'teacher:resetPin',
+]);
+
 function randomHex(byteLength: number): string {
   const bytes = new Uint8Array(byteLength);
   globalThis.crypto.getRandomValues(bytes);
@@ -317,7 +324,7 @@ export class RoomManager {
     };
 
     try {
-      if (engine.relay || action === 'teacher:startRelay') {
+      if ((engine.relay && !ROSTER_ACTIONS.has(action)) || action === 'teacher:startRelay') {
         result = relayAction(engine, session.role, session.playerId, action, msg);
       } else if (action.startsWith('teacher:')) {
         if (session.role !== 'teacher') {
@@ -370,16 +377,9 @@ export class RoomManager {
             result = { ok: true, notice: `가상 학생 봇 ${added}명이 입장했어요.` };
             break;
           }
-          case 'teacher:setTutorialSync': {
-            const active = typeof msg.active === 'boolean' ? msg.active : undefined;
-            const stepIdx = msg.stepIdx === undefined ? undefined : parseFiniteNumber(msg.stepIdx) ?? undefined;
-            const beatIdx = msg.beatIdx === undefined ? undefined : parseFiniteNumber(msg.beatIdx) ?? undefined;
-            result = engine.setTutorialSync({ active, stepIdx, beatIdx });
-            break;
-          }
           case 'teacher:returnToLobby':
             engine.returnToLobby();
-            result = { ok: true, notice: '로비로 돌아왔어요.' };
+            result = { ok: true, notice: '대기실로 돌아왔어요.' };
             break;
           case 'teacher:kickParticipant':
             if (typeof msg.playerId !== 'string') {

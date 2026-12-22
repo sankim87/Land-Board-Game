@@ -186,7 +186,7 @@
 
 .portal-join-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 4px;
   padding: 3px;
   border-radius: 10px;
@@ -354,30 +354,6 @@
 }
 
 /* -------------------- CLASSROOM DISPLAY (CALM EDITORIAL LAYOUT) -------------------- */
-.display-editorial-shell {
-  display: flex;
-  flex-direction: column;
-  height: 100vh;
-  width: 100vw;
-  overflow: hidden;
-  background: #f5f1e8;
-}
-
-@media (max-width: 1040px) {
-  .display-editorial-shell {
-    height: auto;
-    min-height: 100vh;
-    overflow: auto;
-  }
-}
-
-.editorial-card {
-  background: #fffdf9;
-  border: 1px solid #e4dccb;
-  border-radius: 16px;
-  padding: 14px 16px;
-  box-shadow: 0 3px 12px rgba(24, 34, 45, 0.045);
-}
 
 /* -------------------- BUTTONS & BADGES -------------------- */
 .btn {
@@ -463,24 +439,6 @@
 
 .btn-ghost-dark:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.16);
-}
-
-.btn-danger {
-  background: #c52840;
-  color: #ffffff;
-  border-color: #a61e34;
-}
-
-.btn-amber {
-  background: #e5aa2b;
-  color: #18222d;
-  border-color: #c48914;
-  box-shadow: 0 3px 0 #946408;
-}
-
-.btn-amber:hover:not(:disabled) {
-  background: #ecb43b;
-  transform: translateY(-1px);
 }
 
 .btn-sm {
@@ -576,13 +534,6 @@
   border-radius: 16px;
   padding: 18px 20px;
   box-shadow: 0 4px 16px rgba(24, 34, 45, 0.055);
-}
-
-/* -------------------- TEACHER CONSOLE -------------------- */
-.teacher-shell {
-  max-width: 1420px;
-  margin: 0 auto;
-  padding: 20px 24px 56px;
 }
 
 /* -------------------- STUDENT MOBILE APP -------------------- */
@@ -715,32 +666,6 @@
   z-index: 40;
 }
 
-.pin-reveal-btn {
-  border: 1px dashed #b7ac97;
-  background: #ffffff;
-  color: var(--ink-secondary);
-  border-radius: 7px;
-  padding: 3px 9px;
-  font-size: 13px;
-  font-weight: 800;
-  cursor: pointer;
-  user-select: none;
-  touch-action: none;
-}
-
-.pin-reveal-btn:active,
-.pin-reveal-btn:focus-visible {
-  background: #fdf4dc;
-  color: #18222d;
-  border-color: #c48417;
-}
-
-/* -------------------- U-4: CLASSROOM DISPLAY >=20px LEGIBILITY (1280x720 ZERO SCROLL) -------------------- */
-.display-topbar {
-  height: 64px;
-  padding: 0 20px;
-}
-
 /* -------------------- U-6: MOBILE >=14px FLOOR -------------------- */
 @media (max-width: 520px) {
   .badge {
@@ -843,19 +768,6 @@
 }
 
 /* 3. Teacher Briefing Remote Bar + CSV Template Preview */
-.briefing-remote-bar {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 18px;
-  border-radius: 14px;
-  background: linear-gradient(135deg, #1b2838 0%, #0f172a 100%);
-  border: 1.5px solid #334155;
-  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.2);
-  margin-bottom: 16px;
-}
 
 .csv-picker { overflow-wrap: anywhere; }
 .csv-picker .csv-template-box { grid-template-columns: minmax(0, 1fr); }

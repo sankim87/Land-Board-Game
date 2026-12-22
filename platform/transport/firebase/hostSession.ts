@@ -228,7 +228,7 @@ export class FirebaseHostSession {
 
     if (!tx.committed) {
       throw new Error(
-        '다른 탭에서 교사 콘솔이 이미 진행 중이에요. 기존 교사 탭을 사용하거나 닫은 뒤 다시 시도해 주세요.',
+        '다른 탭에서 교사용 화면이 이미 진행 중이에요. 기존 교사 탭을 사용하거나 닫은 뒤 다시 시도해 주세요.',
       );
     }
 
@@ -669,7 +669,7 @@ export class FirebaseHostSession {
         this.respondJoin(uid, {
           reqId: req.reqId,
           ok: false,
-          error: '퇴장 처리된 참가자예요. 교사 콘솔에서 재입장을 허용해 주세요.',
+          error: '퇴장 처리된 참가자예요. 교사용 화면에서 재입장을 허용해 주세요.',
         });
         return;
       }
