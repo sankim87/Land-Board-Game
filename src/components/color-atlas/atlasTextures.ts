@@ -264,25 +264,10 @@ export function terrainTopTexture(terrain: string, baseHex: string): SurfaceTex 
   return finish(color.c, bump.c);
 }
 
-/** 팀이 칠한 윗면: 물감 붓결 + 색각 보조 무늬 + 가장자리 진한 테. */
-export function teamTopTexture(main: string, border: string, pattern: string | undefined): SurfaceTex {
-  const size = 256;
-  const base = hexToRgb(main);
-  const rim = hexToRgb(border);
-  const cx = size / 2;
-  const { color, bump } = paintPixels(size, size, (x, y) => {
-    // 붓결: 한 방향으로 길게 늘어진 노이즈
-    const stroke = valueNoise(x * 0.35, y * 2.2, 10, 50);
-    const n = fbm(x, y, 51, 40);
-    const d = Math.hypot(x - cx, y - cx) / cx;
-    const rimK = d > 0.8 ? Math.min(1, (d - 0.8) / 0.12) : 0;
-    let c = shade(base, 0.92 + stroke * 0.12 + (n - 0.5) * 0.08);
-    c = mix(c, rim, rimK * 0.55);
-    return [...c, clamp255(120 + stroke * 90 - rimK * 60)];
-  });
-  const g = color.g;
-  g.fillStyle = 'rgba(255,255,255,0.24)';
-  g.strokeStyle = 'rgba(255,255,255,0.3)';
+/** 색각 보조 무늬: 색을 구별하기 어려워도 팀을 알아볼 수 있게 한다. */
+function drawTeamPattern(g: CanvasRenderingContext2D, size: number, pattern: string | undefined) {
+  g.fillStyle = 'rgba(255,255,255,0.34)';
+  g.strokeStyle = 'rgba(255,255,255,0.38)';
   if (pattern === 'diag') {
     g.lineWidth = 12;
     for (let i = -size; i < size * 2; i += 34) {
@@ -319,6 +304,26 @@ export function teamTopTexture(main: string, border: string, pattern: string | u
         g.fill();
       }
   }
+}
+
+/** 팀이 칠한 윗면: 물감 붓결 + 색각 보조 무늬 + 가장자리 진한 테. */
+export function teamTopTexture(main: string, border: string, pattern: string | undefined): SurfaceTex {
+  const size = 256;
+  const base = hexToRgb(main);
+  const rim = hexToRgb(border);
+  const cx = size / 2;
+  const { color, bump } = paintPixels(size, size, (x, y) => {
+    // 붓결: 한 방향으로 길게 늘어진 노이즈
+    const stroke = valueNoise(x * 0.35, y * 2.2, 10, 50);
+    const n = fbm(x, y, 51, 40);
+    const d = Math.hypot(x - cx, y - cx) / cx;
+    const rimK = d > 0.8 ? Math.min(1, (d - 0.8) / 0.12) : 0;
+    let c = shade(base, 0.92 + stroke * 0.12 + (n - 0.5) * 0.08);
+    c = mix(c, rim, rimK * 0.55);
+    return [...c, clamp255(120 + stroke * 90 - rimK * 60)];
+  });
+  const g = color.g;
+  drawTeamPattern(g, size, pattern);
   // 물감 튄 자국 몇 개
   for (let i = 0; i < 7; i++) {
     const x = cx + (hash01(i, 1, base[0]) - 0.5) * size * 0.9;
@@ -400,4 +405,98 @@ export function biomeTopTexture(biome: 'PLAINS' | 'FOREST' | 'HIGHLAND'): Surfac
     color.g.fill();
   }
   return finish(color.c, bump.c);
+}
+
+// ---------------------------------------------------------------------------
+// 붓 자국 (2026-12-22, San: "물감이 칠한 듯한 화면")
+// ---------------------------------------------------------------------------
+
+/**
+ * 색 지도와 요철 지도에 같은 붓질을 겹쳐 그린다.
+ * 붓질 하나는 가는 털 여러 가닥이다. 가닥마다 밝기가 달라 물감 결이 보이고, 요철이 있어 빛을 받으면 두께가 보인다.
+ */
+function dabStrokes(
+  s: SurfaceTex,
+  palette: string[],
+  opts: { count: number; length: number; width: number; seed: number; alpha?: number; angle?: number },
+): SurfaceTex {
+  const cv = s.map.image as HTMLCanvasElement;
+  const g = cv.getContext('2d')!;
+  const b = (s.bump.image as HTMLCanvasElement).getContext('2d')!;
+  const size = cv.width;
+  g.lineCap = b.lineCap = 'round';
+  for (let i = 0; i < opts.count; i++) {
+    const x = hash01(i, 1, opts.seed) * size;
+    const y = hash01(i, 2, opts.seed) * cv.height;
+    const swirl = (hash01(i, 3, opts.seed) - 0.5) * 1.5 + Math.sin(x * 0.018) + Math.cos(y * 0.021);
+    const a = (opts.angle ?? 0) + swirl;
+    const len = opts.length * (0.6 + hash01(i, 4, opts.seed) * 0.8);
+    const rgb = hexToRgb(palette[Math.floor(hash01(i, 5, opts.seed) * palette.length)]);
+    const hairs = 7;
+    for (let h = 0; h < hairs; h++) {
+      const off = (h / (hairs - 1) - 0.5) * opts.width;
+      const k = 0.86 + hash01(i, h, opts.seed + 9) * 0.3;
+      const ox = x - Math.sin(a) * off;
+      const oy = y + Math.cos(a) * off;
+      const bend = a + 0.5;
+      const path = (c: CanvasRenderingContext2D) => {
+        c.lineWidth = (opts.width / hairs) * 1.25;
+        c.beginPath();
+        c.moveTo(ox, oy);
+        c.quadraticCurveTo(ox + Math.cos(a) * len * 0.5, oy + Math.sin(a) * len * 0.5, ox + Math.cos(bend) * len, oy + Math.sin(bend) * len);
+        c.stroke();
+      };
+      g.strokeStyle = `rgba(${shade(rgb, k).join(',')},${opts.alpha ?? 0.7})`;
+      path(g);
+      const ht = clamp255(95 + hash01(h, i, opts.seed + 3) * 150);
+      b.strokeStyle = `rgba(${ht},${ht},${ht},.75)`;
+      path(b);
+    }
+  }
+  s.map.needsUpdate = true;
+  s.bump.needsUpdate = true;
+  return s;
+}
+
+/** 붓으로 칠한 풍경 칸 윗면. */
+export function paintedBiomeTexture(biome: 'PLAINS' | 'FOREST' | 'HIGHLAND'): SurfaceTex {
+  const base = biomeTopTexture(biome);
+  if (biome === 'FOREST') return dabStrokes(base, ['#3E8E4A', '#5DB058', '#2F7A4C', '#86C85A', '#4FA06B'], { count: 95, length: 40, width: 17, seed: 301 });
+  if (biome === 'HIGHLAND') return dabStrokes(base, ['#D9C07A', '#C8A56A', '#E8D79B', '#A8B565', '#C9907A'], { count: 85, length: 44, width: 18, seed: 302 });
+  return dabStrokes(base, ['#A8DD5E', '#8FD062', '#C9EC79', '#74C46A', '#E9EE86'], { count: 95, length: 40, width: 17, seed: 303 });
+}
+
+/** 섬 둘레 풀밭: 붓 자국 + 들꽃 점. */
+export function paintedGrassTexture(size = 256): SurfaceTex {
+  return dabStrokes(grassTexture(size), ['#8BD05A', '#6DBD52', '#B5E46C', '#4FA654', '#D3EC7A'], { count: 90, length: 40, width: 17, seed: 304 });
+}
+
+export function paintedTerrainTexture(terrain: string, baseHex: string): SurfaceTex {
+  const base = terrainTopTexture(terrain, baseHex);
+  const pal: Record<string, string[]> = {
+    CRYSTAL: ['#B9DBFF', '#8FC2FF', '#E6F3FF', '#C5B8FF', '#7FD6F0'],
+    CAPITAL: ['#FFE08A', '#F6C453', '#FFF0B8', '#E9A93C'],
+    LANDMARK: ['#F7DDA0', '#EBC27C', '#FFEFC4', '#E3A977'],
+    HARBOR: ['#BDEBF0', '#8FD8E6', '#E2F8F7', '#F2D9A8'],
+    FOG_RUINS: ['#D6CBF2', '#B9A9E3', '#EFE6FF', '#A9CBB0'],
+  };
+  return dabStrokes(base, pal[terrain] ?? [baseHex], { count: 48, length: 36, width: 14, seed: 305, alpha: 0.45 });
+}
+
+/** 팀 물감 윗면: 두껍게 바른 붓 자국 위에 색각 보조 무늬를 올린다. */
+export function thickPaintTexture(main: string, border: string, pattern: string | undefined): SurfaceTex {
+  const rgb = hexToRgb(main);
+  const tone = (k: number) => '#' + shade(rgb, k).map((v) => v.toString(16).padStart(2, '0')).join('');
+  const s = teamTopTexture(main, border, undefined);
+  const cv = s.map.image as HTMLCanvasElement;
+  const g = cv.getContext('2d')!;
+  dabStrokes(s, [main, tone(1.16), tone(0.86), tone(1.06)], { count: 70, length: 58, width: 24, seed: 306, alpha: 0.42 });
+  drawTeamPattern(g, cv.width, pattern);
+  const cx = cv.width / 2;
+  const grd = g.createRadialGradient(cx, cx, cx * 0.7, cx, cx, cx);
+  grd.addColorStop(0, `rgba(${hexToRgb(border).join(',')},0)`);
+  grd.addColorStop(1, `rgba(${hexToRgb(border).join(',')},.22)`);
+  g.fillStyle = grd;
+  g.fillRect(0, 0, cv.width, cv.height);
+  return s;
 }

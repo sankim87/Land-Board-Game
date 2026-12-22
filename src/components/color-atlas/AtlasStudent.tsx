@@ -101,6 +101,9 @@ const PhaseHero: React.FC<{ pub: AtlasPublicView; priv: AtlasPrivateView }> = ({
         </div>
         <strong className="st-hero-time" role="timer">{pub.paused ? '멈춤' : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`}</strong>
       </div>
+      {pub.phase === 'CHARGE' && priv.support && (
+        <p className="st-hero-support">지원 물감 +{priv.support.amount} <span>우리 팀이 {priv.support.missing}명 적어서 받았어요</span></p>
+      )}
       <div className="st-hero-bar" aria-hidden><i style={{ transform: `scaleX(${frac})` }} /></div>
       <ol className="st-hero-steps" aria-hidden>
         {[1, 2, 3, 4].map((n) => <li key={n} className={n === g.step ? 'is-now' : n < g.step ? 'is-done' : ''} />)}
