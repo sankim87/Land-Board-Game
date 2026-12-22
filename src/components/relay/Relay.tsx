@@ -96,7 +96,7 @@ export function RelayLaunch({
       <strong>{turns ? '회의 → 채굴 → 확정 → 관람을 5턴 반복해요' : '동력은 퀴즈로, 운전은 한 칸씩 교대로'}</strong>
       <div className="rl-launch-meta">
         {turns
-          ? '한 턴 약 1분 50초 · 전체 약 9분 · 선착 5점 / 이후 3점'
+          ? '한 턴 약 2분 10초 · 전체 약 11분 · 선착 5점 / 이후 3점'
           : '60초 × 4라운드 · 선착 5점 / 이후 3점 · 매 라운드 역할 교대'}
       </div>
       <div className="rl-picks">

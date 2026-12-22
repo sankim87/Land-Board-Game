@@ -9,7 +9,7 @@ export const isTurnStage = (stage: string): stage is TurnStage =>
   (TURN_STAGES as readonly string[]).includes(stage);
 
 export const TURN_ROUNDS = 5;
-export const TURN_SECONDS = { meet: 30, mine: 40, commit: 20 } as const;
+export const TURN_SECONDS = { meet: 30, mine: 40, commit: 40 } as const;
 /** 관람 시작 때 모든 동선과 바리케이드를 먼저 보여 주는 시간 */
 export const REVEAL_SECONDS = 4;
 /** 마지막 열차가 멈춘 뒤 결과를 보는 시간 */
