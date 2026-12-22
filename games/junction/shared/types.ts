@@ -109,6 +109,8 @@ export interface JunctionMapState {
   stations: Record<string, StationNode>;
   edges: Record<string, RailEdge>;
   plazas: PlazaBlock[];
+  /** 턴제 지도의 호수. 그 자리에는 역도 선로도 없다. */
+  lakes?: { row: number; col: number }[];
   /** 맵 생성 방식. 없으면 classic(예전 스냅샷 호환). */
   variation?: MapVariation;
   /** 시작 사유 선로를 깔 가로 회랑 행(우선순위 순). 없으면 크기별 고정값을 쓴다. */

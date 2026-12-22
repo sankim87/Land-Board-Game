@@ -180,7 +180,7 @@ export function RelayLaunch({
           })
         }
       >
-        {count < 2 ? '2명부터 출발 가능' : teamCount(count) + '모둠 출발하기 →'}
+        {count < 2 ? '2명부터 출발 가능' : teamCount(count, turns ? undefined : 8) + '모둠 출발하기 →'}
       </button>
     </div>
   );

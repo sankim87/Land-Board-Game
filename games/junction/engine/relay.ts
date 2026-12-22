@@ -5,6 +5,7 @@ import { getTrainTheme } from '../shared/themes.js';
 import type { PublicTrainSummary } from '../shared/types.js';
 import { getAdjacentEdges, getOtherStation } from '../shared/maps.js';
 import { bestPath, targets, relayMap, signalOptions } from '../shared/relayMap.js';
+import { turnTerrain } from '../shared/turnMap.js';
 import { dispatchPair, starRails, STAR_POINTS } from '../shared/relayRoutes.js';
 import { crossSignal } from '../shared/signalRace.js';
 import { workBlockReason, workCost, WORK_TOLL } from '../shared/relayWorks.js';
@@ -68,12 +69,13 @@ function start(e: JunctionEngine, m: Record<string, unknown>) {
   if (size !== '6x6' && size !== '8x8' && size !== '10x10') return fail('지도 크기를 골라 주세요.');
   const turns = m.mode === 'turns';
   const base = relayMap(size);
-  const { map, starts } = base;
-  const ring = turns ? turnRing(map, size) : [];
+  const { starts } = base;
+  const ring = turns ? turnRing(base.map, size) : [];
+  const map = ring.length ? turnTerrain(base.map, ring, starts) : base.map;
   if (turns && !ring.length) return fail('턴제는 8×8이나 10×10 지도에서 해요.');
   const inner = turns ? [] : base.inner,
     outer = turns ? ring : base.outer;
-  const n = teamCount(members.length),
+  const n = teamCount(members.length, turns ? undefined : 8),
     positions = shuffled(starts.slice(0, n));
   const teams: Team[] = positions.map((at, i) => {
     const ids = shuffled(members.filter((_, j) => j % n === i).map((p) => p.id));
