@@ -1,4 +1,4 @@
-// 실시간 운행과 턴제 화면이 함께 쓰는 조각.
+// 교실 화면과 학생 폰이 함께 쓰는 조각.
 import type { ReactNode } from 'react';
 import type { PublicBoardView } from '@junction/shared/types.js';
 import type { RelayStage } from '@junction/shared/relay.js';
@@ -7,10 +7,6 @@ import { ClockIcon } from '../icons/GameIcons.js';
 export type Send = (action: string, payload?: Record<string, unknown>) => void;
 export type Board = PublicBoardView;
 export const headings: Record<RelayStage, string> = {
-  drive: '배송 운행',
-  plan: '모둠 작전 회의',
-  vote: '빨간불 투표',
-  reveal: '신호 발표',
   meet: '작전 회의',
   mine: '석탄 채굴',
   commit: '최종 확정',

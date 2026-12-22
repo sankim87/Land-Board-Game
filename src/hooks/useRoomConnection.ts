@@ -92,8 +92,6 @@ export function useRoomConnection<T extends AnyRoleView>(
     null,
   );
   const toastTimerRef = useRef<number | null>(null);
-  const prevPhaseRef = useRef<string | null>(null);
-  const prevResolutionRoundRef = useRef<number | null>(null);
 
   const retryConnection = useCallback(() => {
     setReconnectSeq((n) => n + 1);
@@ -110,50 +108,13 @@ export function useRoomConnection<T extends AnyRoleView>(
   const applyIncomingView = useCallback((nextView: T) => {
     setView(nextView);
     setError(null);
-
-    const roleView = nextView as AnyRoleView;
-    const pub: PublicBoardView =
-      roleView.viewKind === 'public' ? roleView : roleView.publicBoard;
-
-    if (prevPhaseRef.current && prevPhaseRef.current !== pub.phase) {
-      if (pub.phase === 'RESOLVE') {
-        soundEngine.playWhistle();
-      } else if (pub.phase === 'FINALIZE') {
-        soundEngine.playTick(true);
-      } else if (pub.phase === 'DEBRIEF') {
-        soundEngine.playDelivery();
-      }
-    }
-    prevPhaseRef.current = pub.phase;
-
-    if (pub.lastResolution && prevResolutionRoundRef.current !== pub.lastResolution.round) {
-      prevResolutionRoundRef.current = pub.lastResolution.round;
-      if (pub.lastResolution.newlySurroundedPlazas.length > 0) {
-        setTimeout(() => soundEngine.playPlazaBloom(), 450);
-      }
-      if (pub.lastResolution.movements.some((m) => m.delivered)) {
-        setTimeout(() => soundEngine.playDelivery(), 700);
-      }
-      if (nextView.viewKind === 'student' && nextView.myReceipt) {
-        const hasToll = nextView.myReceipt.tollTransactions.some(
-          (tx) => tx.direction === 'paid' || tx.direction === 'received',
-        );
-        if (hasToll) {
-          setTimeout(() => soundEngine.playCoin(), 600);
-        }
-      }
-    }
   }, []);
 
   const handleActionNotice = useCallback(
     (ok: boolean, notice?: string, errMsg?: string) => {
       if (ok && notice) {
         showToast(notice);
-        if (notice.includes('예약 완료') || notice.includes('동의')) {
-          soundEngine.playAgree();
-        } else {
-          soundEngine.playClick();
-        }
+        soundEngine.playClick();
       } else if (!ok && errMsg) {
         showToast(errMsg);
         soundEngine.playWrong();
@@ -197,8 +158,6 @@ export function useRoomConnection<T extends AnyRoleView>(
     setError(null);
     setConnected(false);
     setUsageBytes(null);
-    prevPhaseRef.current = null;
-    prevResolutionRoundRef.current = null;
 
     detectTransportMode().then(async (detected) => {
       if (cancelled) return;

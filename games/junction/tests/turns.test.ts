@@ -21,7 +21,6 @@ function game(n = 24, more: Record<string, unknown> = {}) {
   expect(
     relayAction(e, 'teacher', undefined, 'teacher:startRelay', {
       size: '10x10',
-      mode: 'turns',
       mixed: true,
       balanced: true,
       ...more,
@@ -78,7 +77,7 @@ describe('턴제 배송', () => {
     const e = new JunctionEngine('123456', 'teacher');
     e.joinParticipant('가');
     e.joinParticipant('나');
-    const result = relayAction(e, 'teacher', undefined, 'teacher:startRelay', { size: '6x6', mode: 'turns', mixed: true });
+    const result = relayAction(e, 'teacher', undefined, 'teacher:startRelay', { size: '6x6', mixed: true });
     expect(result.ok).toBe(false);
     expect(e.relay).toBeUndefined();
   });
@@ -301,7 +300,7 @@ describe('턴제 배송', () => {
     t.marks = [x[t.id].route[2]];
     expect(me(e, who(e, 0, 'signal')).stars).toEqual(t.marks);
     expect(me(e, who(e, 0, 'map')).stars).toEqual([]);
-    expect(e.projectStudentPrivate(who(e, 0, 'map'))!.relay!.marks).toBeUndefined();
+    expect(e.projectStudentPrivate(who(e, 0, 'map'))!.relay).not.toHaveProperty('marks');
     advance(e);
     advance(e);
     expect(t.score).toBe(7);

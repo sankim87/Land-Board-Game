@@ -53,7 +53,6 @@ export interface HostSnapshot {
   v: 1;
   hostToken: string;
   engine: JunctionEngineSnapshot;
-  botActedPhaseKey: string | null;
   createdAt: number;
   /** Firebase 익명 uid → 학생 playerId */
   bindings: Record<string, string>;
@@ -335,7 +334,6 @@ export class FirebaseHostSession {
 
     this.room = this.manager.adoptRoom(
       engine,
-      snap.botActedPhaseKey ?? null,
       snap.createdAt ?? Date.now(),
     );
 
@@ -892,7 +890,6 @@ export class FirebaseHostSession {
       e.phase,
       e.round,
       e.participants.size,
-      e.pairingMode,
       this.clockOffset,
     ].join('|');
     let nextMetaKey: string | null = null;
@@ -901,7 +898,6 @@ export class FirebaseHostSession {
       updates['meta/phase'] = e.phase;
       updates['meta/round'] = e.round;
       updates['meta/participantsCount'] = e.participants.size;
-      updates['meta/pairingMode'] = e.pairingMode;
       updates['meta/hostClockOffset'] = this.clockOffset;
     }
 
@@ -971,7 +967,6 @@ export class FirebaseHostSession {
       v: 1,
       hostToken: this.hostToken,
       engine: this.room.engine.exportSnapshot(),
-      botActedPhaseKey: this.room.botActedPhaseKey,
       createdAt: this.room.createdAt,
       bindings: this.bindings,
       toastSeq: this.toastSeq,

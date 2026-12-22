@@ -111,14 +111,11 @@ export const App: React.FC = () => {
   /** 교사 화면이 대기실·게임 중·결산 중 어디인지 (게임 중에는 "게임 바꾸기" 독을 숨긴다) */
   const [hostStage, setHostStage] = useState<HostStage>('lobby');
   const followingRef = useRef(false);
-  const [guideRelay, setGuideRelay] = useState(true);
-  const [guideTurns, setGuideTurns] = useState(true);
-  const openRules = (relay = false, turns = true) => { setGuideRelay(relay); setGuideTurns(turns); setTutorialOpen(true); };
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [demoCtx, setDemoCtx] = useState<DemoSwitchContext | null>(null);
   const [transportMode, setTransportMode] = useState<TransportMode | null>(null);
   const [retryingMode, setRetryingMode] = useState(false);
-  const [joinTab, setJoinTab] = useState<'student' | 'display' | 'pair'>('student');
+  const [joinTab, setJoinTab] = useState<'student' | 'display' | 'demo'>('student');
   const [showPinField, setShowPinField] = useState(false);
   const [directStudentRoom, setDirectStudentRoom] = useState<string | null>(null);
   const [allowLateJoin, setAllowLateJoin] = useState(false);
@@ -527,20 +524,14 @@ export const App: React.FC = () => {
     }
   };
 
-  const launchInstantDemo = async (
-    botCount = 5,
-    pairingMode: 'auto' | 'pair' = 'auto',
-    initialRole: 'display' | 'student' | 'teacher' = 'display',
-  ) => {
+  /** 봇 7명과 바로 시작하는 체험 방을 만들고 전광판을 연다. */
+  const launchInstantDemo = async () => {
     setBusy(true);
     setFormError(null);
     try {
       const data = await createDemoRoom({
         studentName: '지우(나)',
-        botCount,
-        pairingMode,
         autoStart: true,
-        startNegotiate: initialRole === 'display',
       });
       const ctx: DemoSwitchContext = {
         roomCode: data.roomCode,
@@ -557,18 +548,7 @@ export const App: React.FC = () => {
         pin: ctx.pin,
         savedAt: Date.now(),
       });
-      if (initialRole === 'display') {
-        setActive({ kind: 'display', roomCode: ctx.roomCode });
-      } else if (initialRole === 'teacher') {
-        setActive({ kind: 'teacher', roomCode: ctx.roomCode, hostToken: ctx.hostToken });
-      } else {
-        setActive({
-          kind: 'student',
-          roomCode: ctx.roomCode,
-          playerId: ctx.playerId,
-          pin: ctx.pin,
-        });
-      }
+      setActive({ kind: 'display', roomCode: ctx.roomCode });
     } catch (err) {
       setFormError(`체험 방을 만들지 못했어요. ${friendlyError(err)}`);
     } finally {
@@ -771,10 +751,10 @@ export const App: React.FC = () => {
           roomCode={active.roomCode}
           hostToken={active.hostToken}
           onOpenDisplayWindow={openDisplayWindow}
-          onOpenTutorial={openRules}
+          onOpenTutorial={() => setTutorialOpen(true)}
           onExit={() => void exitToPortal({ clearHost: true })}
         />
-        <GuidedTutorial relay={guideRelay} turns={guideTurns} open={tutorialOpen} context="teacher" onClose={() => setTutorialOpen(false)} />
+        <GuidedTutorial open={tutorialOpen} onClose={() => setTutorialOpen(false)} />
         {demoBar}
         {overlays}
       </>
@@ -789,10 +769,8 @@ export const App: React.FC = () => {
           roomCode={active.roomCode}
           playerId={active.playerId}
           pin={active.pin}
-          onOpenTutorial={openRules}
           onExit={() => void exitToPortal({ clearStudent: true })}
         />
-        <GuidedTutorial relay={guideRelay} turns={guideTurns} open={tutorialOpen} context="student" onClose={() => setTutorialOpen(false)} />
         {refreshGuard}
         {demoBar}
         {overlays}
@@ -834,7 +812,7 @@ export const App: React.FC = () => {
               {roomPeek && roomPeek !== 'NOT_FOUND' && roomPeek.game === 'color-atlas' ? '컬러 아틀라스' : '분기점'} 학생 입장
             </span>
           </div>
-          <button className="btn btn-sm btn-ghost" onClick={() => openRules(true)}>
+          <button className="btn btn-sm btn-ghost" onClick={() => setTutorialOpen(true)}>
             <BookIcon size={16} /> 규칙 보기
           </button>
         </header>
@@ -919,7 +897,7 @@ export const App: React.FC = () => {
                     checked={allowLateJoin}
                     onChange={(e) => setAllowLateJoin(e.target.checked)}
                   />
-                  <span>진행 중인 방에 지각 합류 (빈 짝 합류 또는 관전)</span>
+                  <span>진행 중인 방에 지각 합류 (관전)</span>
                 </label>
               )}
 
@@ -949,7 +927,7 @@ export const App: React.FC = () => {
                 type="button"
                 className="btn btn-sm btn-ghost"
                 style={{ fontSize: 13.5 }}
-                onClick={() => openRules(true)}
+                onClick={() => setTutorialOpen(true)}
               >
                 <BookIcon size={15} /> 게임 규칙 배우기
               </button>
@@ -965,7 +943,7 @@ export const App: React.FC = () => {
           </div>
         </main>
 
-        <GuidedTutorial relay={guideRelay} turns={guideTurns} open={tutorialOpen} context="student" onClose={() => setTutorialOpen(false)} />
+        <GuidedTutorial open={tutorialOpen} onClose={() => setTutorialOpen(false)} />
         {overlays}
       </div>
     );
@@ -1013,7 +991,7 @@ export const App: React.FC = () => {
           <button className="btn btn-sm btn-ghost" onClick={backToLanding}>
             ← 게임 선택
           </button>
-          <button className="btn btn-sm btn-agree" onClick={() => openRules(true)}>
+          <button className="btn btn-sm btn-agree" onClick={() => setTutorialOpen(true)}>
             <BookIcon size={16} /> 규칙 · Q&A
           </button>
         </div>
@@ -1059,7 +1037,7 @@ export const App: React.FC = () => {
           <div>
             <h1 className="portal-h1">분기점</h1>
             <p className="portal-lead">
-              <b>릴레이 배송</b> · 퀴즈를 풀고 교대로 운전해요<br /><b>철도 협상</b> · 통행권을 거래하고 길을 열어요
+              모둠이 회의로 길을 정하고, 퀴즈로 석탄을 캐고, 상대 길을 막으며 배송해요
             </p>
           </div>
 
@@ -1142,10 +1120,10 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 role="tab"
-                aria-selected={joinTab === 'pair'}
-                className={`portal-join-tab ${joinTab === 'pair' ? 'is-active' : ''}`}
+                aria-selected={joinTab === 'demo'}
+                className={`portal-join-tab ${joinTab === 'demo' ? 'is-active' : ''}`}
                 onClick={() => {
-                  setJoinTab('pair');
+                  setJoinTab('demo');
                   setFormError(null);
                 }}
               >
@@ -1227,34 +1205,19 @@ export const App: React.FC = () => {
               </div>
             )}
 
-            {joinTab === 'pair' && (
-              <div style={{ display: 'grid', gap: 10 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                  <span style={{ fontSize: 14, color: 'var(--ink-secondary)', fontWeight: 600 }}>
-                    봇 5명과 3D 보드 둘러보기 (혼자 체험)
-                  </span>
-                  <button
-                    className="btn btn-sm btn-dark"
-                    style={{ flexShrink: 0 }}
-                    disabled={busy}
-                    onClick={() => void launchInstantDemo(5, 'auto', 'display')}
-                  >
-                    시작
-                  </button>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                  <span style={{ fontSize: 14, color: 'var(--ink-secondary)', fontWeight: 600 }}>
-                    기관사↔역장 2인 1조 교대 모드로 8×8 대형 맵 체험 (봇 15명)
-                  </span>
-                  <button
-                    className="btn btn-sm btn-dark"
-                    style={{ flexShrink: 0 }}
-                    disabled={busy}
-                    onClick={() => void launchInstantDemo(15, 'pair', 'display')}
-                  >
-                    시작
-                  </button>
-                </div>
+            {joinTab === 'demo' && (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                <span style={{ fontSize: 14, color: 'var(--ink-secondary)', fontWeight: 600 }}>
+                  봇 7명과 4모둠 경기 둘러보기 (혼자 체험)
+                </span>
+                <button
+                  className="btn btn-sm btn-dark"
+                  style={{ flexShrink: 0 }}
+                  disabled={busy}
+                  onClick={() => void launchInstantDemo()}
+                >
+                  시작
+                </button>
               </div>
             )}
 
@@ -1278,7 +1241,7 @@ export const App: React.FC = () => {
 
       </main>
 
-      <GuidedTutorial relay={guideRelay} turns={guideTurns} open={tutorialOpen} context="portal" onClose={() => setTutorialOpen(false)} />
+      <GuidedTutorial open={tutorialOpen} onClose={() => setTutorialOpen(false)} />
       {overlays}
     </div>
   );
