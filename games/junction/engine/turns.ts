@@ -117,6 +117,10 @@ function forecast(e: JunctionEngine) {
     ...bridges.map((x) => x.id),
     ...shuffled([...new Set(busy)]).filter((id) => open.has(id) && !e.map.edges[id].isBridge),
   ].slice(0, FORECASTS);
+  if (rails.length < FORECASTS) {
+    const rest = [...open].filter((id) => !e.map.edges[id].isBridge && !rails.includes(id));
+    rails.push(...shuffled(rest).slice(0, FORECASTS - rails.length));
+  }
   const kinds = Object.keys(HAZARDS) as HazardKind[];
   s.forecasts = rails.map((edge) => ({ edge, kind: shuffled(kinds)[0] }));
   s.accidents = shuffled(rails).slice(0, ACCIDENTS);
@@ -141,7 +145,7 @@ function duties(e: JunctionEngine, t: Team) {
       pid,
       map: seat === 0,
       scout: n === 1 || seat === 1 || (n >= 4 && seat === 2),
-      signal: seat === n - 1,
+      signal: seat === n - 1 || seat >= 4,
       /** 다섯 명부터 예보 담당이 따로 있다. 그보다 적으면 신호 담당이 함께 본다. */
       forecast: seat === (n >= 5 ? 3 : n - 1),
       /** 정찰 담당이 두 명이면 상대를 반씩 나눠 본다 */
