@@ -215,7 +215,6 @@
   animation: rt-draw 1s ease-out forwards;
 }
 @keyframes rt-draw { to { stroke-dashoffset: 0; } }
-.rt-flow { animation: rt-flow 0.9s linear infinite; }
 @keyframes rt-flow { to { stroke-dashoffset: -36; } }
 
 .rt-pop {
@@ -263,15 +262,6 @@
 .rt-tag.is-warn { background: #fff1f2; color: #be123c; border: 3px solid #fb7185; }
 .rt-tag.is-ok { background: #ecfdf5; color: #047857; border: 3px solid #34d399; }
 .rt-counter { font-variant-numeric: tabular-nums; }
-
-.rt-scene-title {
-  position: absolute;
-  left: 60px;
-  top: 34px;
-  font-size: 30px;
-  font-weight: 900;
-  color: rgba(15, 23, 42, 0.5);
-}
 .rt-glow { animation: rt-glow 1.4s ease-in-out infinite; }
 @keyframes rt-glow {
   0%, 100% { filter: drop-shadow(0 0 0 rgba(250, 204, 21, 0)); }
@@ -281,12 +271,6 @@
 @keyframes rt-bob {
   0%, 100% { translate: 0 0; }
   50% { translate: 0 -10px; }
-}
-.rt-shake { animation: rt-shake 0.5s ease-in-out 2; }
-@keyframes rt-shake {
-  0%, 100% { translate: 0 0; }
-  25% { translate: -10px 0; }
-  75% { translate: 10px 0; }
 }
 .rt-drop { animation: rt-drop 0.7s cubic-bezier(0.34, 1.4, 0.64, 1) both; }
 @keyframes rt-drop {
@@ -423,5 +407,5 @@
   .rt-root, .rt-scene, .rt-caption { animation: none; }
   .rt-spr { transition-duration: 0.01s !important; }
   .rt-pop, .rt-pop.is-float { animation: none; }
-  .rt-glow, .rt-bob, .rt-shake, .rt-drop, .rt-flow, .rt-draw { animation: none; stroke-dashoffset: 0; }
+  .rt-glow, .rt-bob, .rt-drop, .rt-draw { animation: none; stroke-dashoffset: 0; }
 }

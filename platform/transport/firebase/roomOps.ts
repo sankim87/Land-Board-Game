@@ -14,8 +14,8 @@ import {
   set,
   update,
 } from 'firebase/database';
+import type { DemoOptions } from '../../../games/junction/engine/bots.js';
 import type {
-  PairingMode,
   PublicBoardView,
   StudentPrivateView,
 } from '../../../games/junction/shared/types.js';
@@ -113,7 +113,6 @@ export async function fbCreateRoomWith(
       phase: engineSnap.phase,
       round: engineSnap.round,
       participantsCount: engineSnap.participants.size,
-      pairingMode: engineSnap.pairingMode,
       hostClockOffset: 0,
       v: 1,
     };
@@ -138,7 +137,6 @@ export async function fbCreateRoomWith(
       v: 1,
       hostToken,
       engine: engineSnap,
-      botActedPhaseKey: null,
       createdAt: Date.now(),
       bindings: {},
       toastSeq: 0,
@@ -161,14 +159,6 @@ export async function fbCreateRoomWith(
   );
 }
 
-export interface DemoRoomOptions {
-  studentName?: string;
-  botCount?: number;
-  pairingMode?: PairingMode;
-  autoStart?: boolean;
-  startNegotiate?: boolean;
-}
-
 /**
  * Firebase 모드 원클릭 3화면 체험 방 개설.
  * 교사 본인의 익명 uid를 체험 학생에게 미리 바인딩해 두어 같은 탭에서 교사/전광판/학생 전환이 즉시 된다.
@@ -176,22 +166,18 @@ export interface DemoRoomOptions {
 export async function fbCreateDemoRoomWith(
   db: Database,
   uid: string,
-  options: DemoRoomOptions = {},
+  options: DemoOptions = {},
 ): Promise<{
   roomCode: string;
   hostToken: string;
   demoStudent: { id: string; name: string; pin: string };
 }> {
   void sweepOldRooms(db);
-  const [{ RoomManager }, { runBotActionsForPhase, spawnBots }] = await Promise.all([
+  const [{ RoomManager }, { setUpDemo }] = await Promise.all([
     import('../../../server/roomManager.js'),
     import('../../../games/junction/engine/bots.js'),
   ]);
 
-  const studentName = options.studentName?.trim() || '지우(나)';
-  const rawBotCount = Number(options.botCount ?? 5);
-  const botCount = Number.isFinite(rawBotCount) ? Math.max(3, Math.min(23, Math.trunc(rawBotCount))) : 5;
-  const pairingMode: PairingMode = options.pairingMode === 'pair' ? 'pair' : 'auto';
   const buf = new Uint32Array(1);
 
   for (let attempt = 0; attempt < 8; attempt += 1) {
@@ -201,19 +187,7 @@ export async function fbCreateDemoRoomWith(
     const temp = new RoomManager(false);
     const { hostToken } = temp.createRoom(code);
     const room = temp.getRoom(code)!;
-    room.engine.setPairingMode(pairingMode);
-    // B-3: Generate random unique PIN instead of hardcoded '1234'
-    const joined = room.engine.joinParticipant(studentName);
-    const me = joined.participant!;
-    spawnBots(room.engine, botCount);
-    if (options.autoStart !== false) {
-      room.engine.startGame({ practice: false, totalRounds: 5 });
-      if (options.startNegotiate) {
-        runBotActionsForPhase(room.engine);
-        room.engine.advancePhase();
-        runBotActionsForPhase(room.engine);
-      }
-    }
+    const me = setUpDemo(room.engine, options);
     const engineSnap = room.engine.exportSnapshot();
     const initialPub = room.engine.projectPublicBoard();
     const initialPrivFull = room.engine.projectStudentPrivate(me.id);
@@ -225,7 +199,6 @@ export async function fbCreateDemoRoomWith(
       phase: engineSnap.phase,
       round: engineSnap.round,
       participantsCount: engineSnap.participants.size,
-      pairingMode: engineSnap.pairingMode,
       hostClockOffset: 0,
       v: 1,
     };
@@ -250,7 +223,6 @@ export async function fbCreateDemoRoomWith(
       v: 1,
       hostToken,
       engine: engineSnap,
-      botActedPhaseKey: null,
       createdAt: Date.now(),
       bindings: { [uid]: me.id },
       toastSeq: 0,
@@ -295,7 +267,6 @@ export interface RoomPeekResult {
   phase: string;
   round: number;
   participantsCount: number;
-  pairingMode: string;
   game?: 'junction' | 'color-atlas';
 }
 
@@ -312,7 +283,6 @@ export async function fbPeekRoomWith(
     phase: meta.phase,
     round: meta.round ?? 0,
     participantsCount: meta.participantsCount ?? 0,
-    pairingMode: meta.pairingMode ?? 'auto',
     game: meta.game ?? 'junction',
   };
 }

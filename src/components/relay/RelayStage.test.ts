@@ -20,23 +20,3 @@ it('compares ranks before and after the round and reports both leaders', () => {
     ['lead', ['a', 'c'], '10점'],
   ]);
 });
-
-it('adds a roadwork toll harvest highlight from lastWorks', () => {
-  const board = {
-    trains: [{ id: 'a', score: 8 }, { id: 'b', score: 6 }, { id: 'c', score: 4 }],
-    relay: {
-      teams: [{ id: 'a', earned: 3 }, { id: 'b', earned: 5 }, { id: 'c', earned: 2 }],
-      lastWorks: [
-        { station: 'D5', team: 'a', paid: ['b', 'c'] },
-        { station: 'E4', team: 'c', paid: ['b'] },
-      ],
-    },
-  } as unknown as PublicBoardView;
-  const highlights = roundHighlights(board);
-  expect(highlights.find(h => h.key === 'work')).toMatchObject({
-    key: 'work',
-    label: '역 공사 수확',
-    value: '🚧 +2점',
-  });
-  expect(highlights.find(h => h.key === 'work')?.trains.map(t => t.id)).toEqual(['a']);
-});

@@ -28,8 +28,7 @@
 .rl button,
 .rl-launch button,
 .rl-launch select,
-.rl-quiz input,
-.rl-mode button {
+.rl-quiz input {
   border: 1px solid #cfcfc3;
   font: inherit;
   font-weight: 750;
@@ -51,7 +50,6 @@
 }
 .rl button[aria-pressed='true'],
 .rl-picks button[aria-pressed='true'],
-.rl-mode button[aria-pressed='true'],
 .rl-launch .rl-go,
 .rl form button {
   color: white;
@@ -83,18 +81,11 @@
   height: 18px;
   accent-color: #00695c;
 }
-.rl-picks,
-.rl-mode,
-.rl-dirs {
+.rl-picks {
   display: flex;
   gap: 6px;
 }
-.rl-mode {
-  margin: 12px 0;
-}
-.rl-mode button,
-.rl-picks button,
-.rl-dirs button {
+.rl-picks button {
   flex: 1;
 }
 .rl-launch .rl-go {
@@ -105,7 +96,6 @@
 .rl footer,
 .rl h2,
 .rl-sub,
-.rl-ticket strong,
 .rl-meter strong,
 .rl-clock {
   display: flex;
@@ -242,8 +232,7 @@
 .rl-mine {
   background: #fff0bf;
 }
-.rl-info,
-.rl-ticket {
+.rl-info {
   border-radius: 16px;
   padding: 16px 20px;
   background: #dcece4;
@@ -255,23 +244,6 @@
 }
 .rl-info > div {
   margin-top: 4px;
-}
-.rl .rl-option {
-  border-radius: 9px;
-  display: block;
-  padding: 6px 12px;
-  font-weight: 800;
-  font-size: 0.93em;
-  width: 100%;
-  text-align: left;
-}
-.rl .opt0 {
-  background: #ffe2d2;
-  color: #932d14;
-}
-.rl .opt1 {
-  background: #e7e4ff;
-  color: #493892;
 }
 .rl footer {
   justify-content: center;
@@ -305,9 +277,7 @@
   font-size: 18px;
 }
 .rl-body,
-.rl-quiz,
-.rl-ticket,
-.rl-plan {
+.rl-quiz {
   display: grid;
   gap: 12px;
   padding: 14px;
@@ -410,33 +380,9 @@
   border-radius: 0 !important;
   font-size: 15px;
 }
-.rl-ticket {
-  padding: 15px;
-  font-size: 14px;
-  gap: 8px;
-  overflow-wrap: anywhere;
-}
-.rl-ticket strong {
-  font-size: 16px;
-}
-.rl-goals {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.rl-goals span {
-  padding: 5px 9px;
-  background: #fffdf4;
-  border-radius: 7px;
-  font-size: 14px;
-}
 .rl-track {
   width: 100%;
   aspect-ratio: 1;
-}
-.rl-dirs button {
-  padding: 6px 3px;
-  font-size: 16px;
 }
 .rl-mobile .rl-scores {
   font-size: 14px;
@@ -446,9 +392,6 @@
 }
 .rl-mobile .rl-info {
   padding: 12px 14px;
-}
-.rl-mobile .rl-plan {
-  font-size: 15px;
 }
 @media (max-width: 900px) {
   .rl-layout {
@@ -503,30 +446,10 @@
   padding: 4px;
   min-height: 32px;
 }
-.rl .rl-done {
-  color: #006353;
-}
-.rl .rl-goals span {
-  white-space: nowrap;
-}
 .rl-mobile .rl-track .jx-zoom-cluster {
   right: 6px;
   top: 4px;
   flex-direction: row;
-}
-
-.rl-track .rl-location {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 112px;
-  height: 56px;
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  padding: 0 12px;
-  color: var(--green);
-  font-weight: 850;
 }
 .rl .rl-track > .board-25d-wrapper {
   padding-top: 56px;
@@ -596,61 +519,6 @@
   box-shadow: 0 2px 4px #132a3944;
   font-weight: 900;
 }
-.rl-choice {
-  background: white;
-  border: 1px solid var(--line);
-  padding: 10px;
-  border-radius: 14px;
-  font-size: 14px;
-}
-.rl-choice > div,
-.rl-signals {
-  display: flex;
-  gap: 6px;
-  margin-top: 6px;
-}
-.rl-choice > div > div,
-.rl-signals span,
-.rl-tip {
-  background: #d8efe6;
-  color: #005947;
-  padding: 7px;
-  border-radius: 9px;
-  display: grid;
-  flex: 1;
-}
-.rl-choice > div > div:first-child,
-.rl-signals .taken,
-.rl-debt {
-  background: #ffe4d7;
-  color: #a62e11;
-}
-.rl-debt {
-  display: block;
-  font-size: 14px;
-  border-radius: 6px;
-  padding: 1px 4px;
-}
-.rl-choice small,
-.rl-signals span {
-  font-size: 0.92em;
-  font-weight: 800;
-}
-.rl-signals {
-  flex-wrap: wrap;
-}
-.rl-signals span {
-  white-space: nowrap;
-  font-size: 0.88em;
-}
-.rl-choice span {
-  font-size: 14px;
-}
-.rl-tip {
-  text-align: center;
-  font-size: 14px;
-  font-weight: 750;
-}
 @media (max-width: 630px) {
   .rl-host header {
     flex-wrap: wrap;
@@ -694,9 +562,6 @@
   font-size: 0.9em;
   color: #00695c;
 }
-.rl-ready {
-  background: linear-gradient(115deg, #006452, #05775d);
-}
 .rl-last {
   color: #ffab90;
 }
@@ -704,25 +569,15 @@
   flex-wrap: wrap;
   overflow-wrap: anywhere;
 }
-.rl-mobile .rl-plan .rl-option:disabled {
-  opacity: 1;
-}
-.rl-turn {
-  overflow-wrap: anywhere;
-}
 .rl-mobile .rl-feedback {
   overflow-wrap: anywhere;
 }
 @media (prefers-reduced-motion: no-preference) {
   .rl-host h1,
-  .rl-turn,
   .rl-feedback,
   .rl-pop,
   .rl-host .rl-info > div {
     animation: rl-arrive 0.42s cubic-bezier(0.21, 0.76, 0.32, 1.25) both;
-  }
-  .rl-ready {
-    animation: rl-ready 0.75s ease;
   }
   .rl-last svg {
     animation: rl-ready 1s ease 3;
@@ -791,14 +646,8 @@
     min-height: 48px;
     padding: 7px 10px;
   }
-  .rl-mobile .rl-choice {
-    padding: 6px 10px;
-  }
   .rl-mobile .rl-meter {
     padding: 6px 12px;
-  }
-  .rl-mobile .rl-turn {
-    font-size: 14px;
   }
 }
 @media (max-height: 600px) and (max-width: 360px) {
@@ -808,63 +657,12 @@
   .rl-mobile .rl-body {
     gap: 6px;
   }
-  .rl-mobile .rl-choice > div > div {
-    padding: 4px;
-  }
-}
-
-.rl-track .rl-location {
-  padding: 0 10px;
-  gap: 5px;
-  font-size: 15px;
-}
-.rl-location small {
-  display: block;
-  font-weight: 700;
-  color: #315267;
-  font-size: 14px;
-}
-.rl-turn {
-  color: #465961;
-}
-.rl-turn.rl-active {
-  color: #006454;
-}
-.rl-mobile .rl-goals span:nth-child(-n + 2) {
-  box-shadow: inset 0 0 0 2px #09816d;
 }
 @media (max-width: 360px) {
-  .rl-track .rl-location svg {
-    display: none;
-  }
-  .rl-track .rl-location {
-    font-size: 14px;
-  }
   .rl-mobile .rl-track .jx-zoom-cluster button {
     min-width: 32px;
     width: 32px;
   }
-}
-.rl-dirs button.rl-destination {
-  background: #fff3cf;
-  color: #183c49;
-  border: 2px solid #dfac45;
-  border-radius: 14px;
-  min-height: 62px;
-}
-.rl-destination small {
-  display: block;
-  font-size: 14px;
-  margin-top: 3px;
-}
-.rl-dirs button span[aria-label="별길"] {
-  color: #ffcf45;
-  text-shadow: 0 1px 2px #382100;
-}
-.rl-hop {
-  display: inline-block;
-  color: #fff2ae;
-  font-weight: 900;
 }
 .rl-roster {
   border: 0;
@@ -913,74 +711,8 @@
   font-weight: 800;
   cursor: pointer;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .rl-hop {
-    animation: rl-hop 0.32s ease-out;
-  }
-  .rl-trail {
-    animation: rl-track-fade 1.7s ease-out both;
-  }
-  @keyframes rl-hop {
-    from {
-      opacity: 0.3;
-      transform: translateY(4px);
-    }
-  }
-  @keyframes rl-track-fade {
-    0% {
-      opacity: 0;
-    }
-    30%,
-    70% {
-      opacity: 1;
-    }
-    100% {
-      opacity: 0;
-    }
-  }
-}
-@media (orientation: landscape) and (min-width: 680px) and (max-height: 500px) {
-  .rl-device:has(.rl-dirs) {
-    width: min(100%, 1050px);
-  }
-  .rl-device:has(.rl-dirs) header {
-    min-height: 44px;
-    padding: 5px 12px;
-  }
-  .rl-body:has(.rl-dirs):not(:has(.rl-quiz)) {
-    grid-template-columns: minmax(280px, 1fr) minmax(320px, 1fr);
-    grid-auto-flow: row;
-    gap: 7px;
-    padding: 8px;
-    align-content: start;
-    align-items: start;
-  }
-  .rl-body:has(.rl-dirs) > * {
-    grid-column: 2;
-  }
-  .rl-body:has(.rl-dirs) .rl-track {
-    grid-column: 1;
-    grid-row: 1 / span 8;
-    height: calc(100dvh - 62px);
-    aspect-ratio: auto;
-    position: sticky;
-    top: 50px;
-  }
-  .rl-body:has(.rl-dirs) :is(.rl-choice, .rl-meter) {
-    padding: 6px 10px;
-  }
-  .rl-body:has(.rl-quiz):has(.rl-dirs) > * {
-    grid-column: 1;
-    position: relative;
-    top: auto;
-    grid-row: auto;
-  }
-}
 .rl-meter span {
   font-variant-numeric: tabular-nums;
-}
-.rl-mobile .rl-choice span {
-  font-size: clamp(14px, 3.8vw, 15px);
 }
 
 /* Keep actions outside the board and allow short teacher windows to scroll. */
@@ -1042,53 +774,6 @@
 @media (max-height: 500px), (max-width: 600px) {
   .rl-host footer {
     position: static;
-  }
-}
-.rl-track button.rl-location {
-  z-index: 3;
-  flex-direction: column;
-  justify-content: center;
-  align-items: flex-start;
-  gap: 1px;
-  padding: 0 5px;
-  border: 0;
-  background: transparent;
-  text-align: left;
-  border-radius: 6px;
-}
-.rl-locator {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 15px;
-  line-height: 1.45;
-  white-space: nowrap;
-}
-.rl-locator b,
-.rl-locator span {
-  padding: 2px 5px;
-  border-radius: 6px;
-  font-weight: 900;
-}
-.rl-locator b {
-  background: #124f66;
-  color: white;
-}
-.rl-locator span {
-  background: #ffe199;
-  color: #432c0c;
-}
-.rl-body > .rl-locator {
-  justify-content: center;
-}
-@media (max-width: 370px) {
-  .rl-locator {
-    font-size: 14px;
-    gap: 3px;
-  }
-  .rl-locator b,
-  .rl-locator span {
-    padding: 2px 3px;
   }
 }
 /* ---------- 최종 시상대: 3위 → 2위 → 1위 순서로 단이 올라오고 열차가 올라선다 ---------- */
@@ -1448,225 +1133,6 @@
   }
 }
 
-/* ---------- 숨 고르기: 전광판 라운드 결과 스팅어 → 위쪽 띠 ---------- */
-.rl-report {
-  position: absolute;
-  z-index: 6;
-  left: 50%;
-  top: 50%;
-  width: min(92%, 780px);
-  translate: -50% -50%;
-  display: grid;
-  justify-items: center;
-  gap: 12px;
-  padding: 22px 22px 16px;
-  border-radius: 22px;
-  color: white;
-  background: #0f2d3cf2;
-  box-shadow: 0 20px 50px #0007;
-  pointer-events: none;
-}
-.rl-report-title {
-  display: grid;
-  justify-items: center;
-}
-.rl-report-title small {
-  font-size: 16px;
-  font-weight: 800;
-  color: #ffe08a;
-}
-.rl-report-title strong {
-  font-size: clamp(30px, 3.4vw, 54px);
-  font-weight: 900;
-  line-height: 1.1;
-}
-.rl-report-cards {
-  display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-.rl-report-card {
-  display: grid;
-  gap: 6px;
-  min-width: 170px;
-  padding: 10px 14px;
-  border-radius: 14px;
-  background: #ffffff16;
-  border: 2px solid #ffffff30;
-}
-.rl-report-card.is-gain {
-  border-color: #ffd24a;
-}
-.rl-report-card.is-climb {
-  border-color: #7ef0b0;
-}
-.rl-report-card small {
-  font-size: 14px;
-  font-weight: 800;
-  opacity: 0.85;
-}
-.rl-report-card > div {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-.rl-report-card b {
-  border: 2px solid white;
-  border-radius: 9px;
-  padding: 1px 8px;
-  font-size: 18px;
-}
-.rl-report-card strong {
-  font-size: 22px;
-  font-weight: 900;
-  color: #ffe08a;
-}
-.rl-report-card.is-climb strong {
-  color: #7ef0b0;
-}
-.rl-report > p {
-  margin: 0;
-  font-size: 15px;
-  opacity: 0.9;
-}
-.rl-report > p b {
-  color: #ffe08a;
-}
-.rl-report.is-docked {
-  top: 10px;
-  translate: -50% 0;
-  width: auto;
-  max-width: 96%;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 8px 6px 14px;
-  border-radius: 16px;
-  background: #0f2d3cdb;
-}
-.rl-report.is-docked .rl-report-title small,
-.rl-report.is-docked > p {
-  display: none;
-}
-.rl-report.is-docked .rl-report-title strong {
-  font-size: clamp(16px, 1.4vw, 22px);
-  white-space: nowrap;
-}
-.rl-report.is-docked .rl-report-cards {
-  flex-wrap: nowrap;
-  gap: 6px;
-}
-.rl-report.is-docked .rl-report-card {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
-  border-width: 1.5px;
-}
-.rl-report.is-docked .rl-report-card small {
-  font-size: 14px;
-  white-space: nowrap;
-}
-.rl-report.is-docked .rl-report-card b {
-  font-size: 14px;
-  padding: 0 5px;
-}
-.rl-report.is-docked .rl-report-card strong {
-  font-size: 16px;
-  white-space: nowrap;
-}
-.rl-report-card.is-work {
-  border-color: #ff9f1c;
-  background: #ff9f1c24;
-}
-.rl-report-card.is-work strong {
-  color: #ffc561;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .rl-report:not(.is-docked) .rl-report-title {
-    animation: rl-report-in 0.55s cubic-bezier(0.2, 1.3, 0.4, 1) both;
-  }
-  .rl-report:not(.is-docked) .rl-report-card {
-    animation: rl-report-in 0.45s calc(0.45s + var(--i) * 0.3s) cubic-bezier(0.2, 1.3, 0.4, 1) both;
-  }
-  .rl-report.is-docked {
-    animation: rl-report-dock 0.45s cubic-bezier(0.2, 0.9, 0.3, 1) both;
-  }
-  @keyframes rl-report-in {
-    from {
-      transform: scale(0.6);
-      opacity: 0;
-    }
-  }
-  @keyframes rl-report-dock {
-    from {
-      transform: translateY(80px) scale(1.2);
-      opacity: 0;
-    }
-  }
-}
-
-/* ---------- 숨 고르기: 학생 폰 우리 모둠 카드 ---------- */
-.rl-regroup {
-  display: grid;
-  gap: 10px;
-  padding: 14px;
-  border-radius: 16px;
-  background: #10303f;
-  color: white;
-}
-.rl-regroup-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 18px;
-}
-.rl-regroup-head b {
-  border-radius: 9px;
-  padding: 2px 9px;
-}
-.rl-regroup-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
-}
-.rl-regroup-grid div {
-  display: grid;
-  justify-items: center;
-  padding: 8px 2px;
-  border-radius: 12px;
-  background: #ffffff14;
-}
-.rl-regroup-grid small {
-  font-size: 14px;
-  opacity: 0.85;
-}
-.rl-regroup-grid strong {
-  font-size: 22px;
-  font-weight: 900;
-}
-.rl-regroup-work {
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: #ff9f1c;
-  color: #1d1d1d;
-  font-size: 15px;
-  font-weight: 900;
-  text-align: center;
-}
-.rl-regroup p {
-  margin: 0;
-  font-size: 15px;
-  line-height: 1.5;
-}
-.rl-regroup p b {
-  padding: 0 5px;
-  border-radius: 6px;
-}
-
 /* ---------- 교사 대기실: 한 화면 런치패드 ---------- */
 .jx-launchpad-card:has(.rl-launch) {
   gap: 12px;
@@ -1678,10 +1144,6 @@
   padding: 7px;
   border-radius: 14px;
 }
-.jx-launchpad-card:has(.rl-launch) .rl-mode {
-  margin: 0;
-}
-.jx-launchpad-card:has(.rl-launch) .rl-mode button,
 .jx-launchpad-card:has(.rl-launch) .rl-picks button,
 .jx-launchpad-card:has(.rl-launch) .rl-launch select {
   min-height: 38px;
@@ -1777,147 +1239,7 @@
   font-size: 14px;
 }
 
-/* ---------- 공사 구간 (작전 회의 · 전광판 · 통행료 알림) ---------- */
-.rl-works {
-  display: grid;
-  gap: 8px;
-  padding: 12px;
-  border: 3px solid #ff9f1c;
-  background: repeating-linear-gradient(135deg, #fff8ea 0 14px, #fff1d6 14px 28px);
-}
-.rl-works-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 17px;
-}
-.rl-works-head > span:last-child {
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: #1d1d1d;
-  color: #ffd27a;
-  font-weight: 800;
-  font-size: 14px;
-}
-.rl-works-help {
-  margin: 0;
-  font-size: 15px;
-  line-height: 1.4;
-  color: #3c2a10;
-  font-weight: 700;
-}
-.rl-works-help b {
-  padding: 0 5px;
-  border-radius: 5px;
-  background: #ff9f1c;
-  color: #1d1d1d;
-}
-.rl-works-confirm {
-  display: grid;
-  gap: 8px;
-  padding: 9px 10px;
-  border-radius: 12px;
-  background: #fffdf8;
-  border: 2px solid #f0b354;
-  font-size: 15px;
-}
-.rl-works-confirm-info {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 6px;
-}
-.rl-works-confirm-info > span {
-  font-weight: 800;
-}
-.rl-works-confirm-info b {
-  color: #9a4a00;
-}
-.rl-works-rivals {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.rl-works-rivals b {
-  padding: 1px 6px;
-  border-radius: 6px;
-  font-size: 14px;
-  font-weight: 900;
-}
-.rl-works-rivals em {
-  font-style: normal;
-  font-size: 14px;
-  font-weight: 700;
-  color: #5b4322;
-}
-.rl-works-confirm-actions {
-  display: flex;
-  gap: 6px;
-}
-.rl-works-confirm-actions button,
-.rl-works-confirm > button {
-  flex: 1;
-  min-height: 46px;
-  padding: 6px 12px;
-  border: 2px solid #1d1d1d;
-  border-radius: 10px;
-  background: white;
-  font: inherit;
-  font-size: 16px;
-  font-weight: 850;
-}
-.rl-works-confirm button.is-go {
-  background: #ff9f1c;
-  color: #1d1d1d;
-}
-.rl-works-map {
-  position: relative;
-  height: min(68vw, 310px);
-  aspect-ratio: auto;
-  border-radius: 12px;
-  overflow: hidden;
-  border: 1px solid #dfcaa0;
-  background: #f8f4e9;
-}
-.rl-works-map-hint {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 124px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  padding: 0 10px;
-  z-index: 4;
-  font-size: 14px;
-  font-weight: 800;
-  color: #5a3c12;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.rl .rl-works-map > .board-25d-wrapper {
-  padding-top: 40px;
-  background: #f8f4e9;
-}
-.rl-works-map .board-25d-slab {
-  border-top: 1px solid #e6d7b7;
-}
-.rl-mobile .rl-works-map .jx-zoom-cluster {
-  top: 4px;
-  right: 6px;
-  flex-direction: row;
-  gap: 4px;
-}
-.rl-mobile .rl-works-map .jx-zoom-cluster button {
-  width: 32px;
-  min-width: 32px;
-  height: 32px;
-  min-height: 32px;
-  border-radius: 9px;
-}
+/* ---------- 평면 지도의 여백과 확대 버튼 ---------- */
 .rl-host .rl-map > .board-25d-wrapper {
   padding-top: 46px;
   background: #f8f4e9;
@@ -1935,194 +1257,3 @@
   height: 34px;
   min-width: 38px;
 }
-.rl-work-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-.rl-work-chips span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 10px 4px 6px;
-  border-radius: 999px;
-  background: #1d1d1d;
-  color: #ffd27a;
-  font-size: 14px;
-  font-weight: 800;
-}
-.rl-host.is-display .rl-work-chips span {
-  font-size: clamp(16px, 1.25vw, 21px);
-  padding: 5px 12px 5px 7px;
-}
-.rl-work-chips span.is-mine {
-  outline: 3px solid #ff9f1c;
-}
-.rl-work-chips b {
-  padding: 0 6px;
-  border-radius: 7px;
-}
-.rl-work-chips em {
-  font-style: normal;
-  color: white;
-  opacity: 0.9;
-}
-.rl-works-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-}
-.rl-works-grid button {
-  display: grid;
-  justify-items: center;
-  align-content: center;
-  gap: 2px;
-  min-height: 58px;
-  padding: 5px 2px;
-  border: 2px solid #1d1d1d;
-  border-radius: 10px;
-  background: white;
-  color: #1d1d1d;
-  font: inherit;
-}
-.rl-works-grid button strong {
-  font-size: 18px;
-  font-weight: 900;
-  line-height: 1.1;
-}
-.rl-works-grid button span {
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.15;
-  white-space: nowrap;
-}
-.rl-works-grid button.is-pick {
-  background: #ff9f1c;
-  box-shadow: 0 0 0 3px #1d1d1d inset;
-}
-.rl-works-grid button.is-mine {
-  background: #1d1d1d;
-  color: #ffd27a;
-}
-.rl-works-grid button:disabled:not(.is-mine) {
-  opacity: 0.48;
-}
-
-/* 전광판/교사 지도 상단 통행료 콜아웃 */
-.rl-work-toast {
-  position: absolute;
-  top: 14px;
-  left: 50%;
-  translate: -50% 0;
-  z-index: 8;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 16px;
-  border-radius: 999px;
-  border: 3px solid #ff9f1c;
-  background: #122634f2;
-  color: #fffef9;
-  font-size: clamp(16px, 1.35vw, 22px);
-  font-weight: 850;
-  box-shadow: 0 10px 28px #0006;
-  pointer-events: none;
-  white-space: nowrap;
-}
-.rl-work-toast b {
-  padding: 1px 8px;
-  border-radius: 8px;
-  border: 2px solid #ffffff;
-}
-.rl-work-toast strong {
-  color: #ffd27a;
-}
-.rl-work-arrow {
-  color: #ffd27a;
-  font-weight: 900;
-}
-
-/* 학생 폰 통행료 인라인 배너 */
-.rl-work-alert {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  border-radius: 12px;
-  font-size: 15px;
-  font-weight: 850;
-}
-.rl-work-alert.is-gain {
-  background: #fff3c4;
-  color: #4f2f00;
-  border: 2px solid #f59e0b;
-}
-.rl-work-alert.is-loss {
-  background: #ffe4d7;
-  color: #9e270f;
-  border: 2px solid #e06346;
-}
-
-/* 3D 보드 통합 역/공사 배지 */
-.rl .b3d-tag.rl-marker.has-work {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 3px 2px 7px;
-  border-color: #1d1d1d;
-  box-shadow: 0 0 0 2px #ff9f1c, 0 4px 10px #132a3955;
-}
-.rl .rl-marker-work {
-  padding: 1px 6px;
-  border-radius: 6px;
-  font-size: 0.9em;
-  font-weight: 900;
-  white-space: nowrap;
-}
-
-/* 운행 중 목적지 선택 버튼의 공사 경고 */
-.rl-dirs button.rl-destination.has-work {
-  border-color: #e8890b;
-  background: #fff0cf;
-}
-.rl-dest-work {
-  display: inline-block;
-  margin-top: 4px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: #1d1d1d;
-  color: #ffd27a;
-  font-size: 14px;
-  font-weight: 850;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .rl-work-chips span.is-fresh {
-    animation: rl-work-pop 0.45s cubic-bezier(0.2, 1.4, 0.4, 1);
-  }
-  .rl-work-toast,
-  .rl-work-alert {
-    animation: rl-arrive 0.35s cubic-bezier(0.2, 1.3, 0.4, 1) both;
-  }
-  @keyframes rl-work-pop {
-    from {
-      transform: scale(0.75);
-      opacity: 0.4;
-    }
-    to {
-      transform: scale(1);
-      opacity: 1;
-    }
-  }
-}
-@media (max-width: 390px) {
-  .rl-works-grid button span {
-    font-size: 14px;
-    letter-spacing: -0.04em;
-  }
-  .rl-works-grid {
-    gap: 4px;
-  }
-}
-

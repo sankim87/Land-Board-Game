@@ -42,9 +42,9 @@ export function TurnPhone({
 }) {
   const b = view.publicBoard,
     r = b.relay!,
-    turn = r.turn!,
+    turn = r.turn,
     me = view.relay!,
-    own = me.turn!;
+    own = me.turn;
   const t = b.trains.find((x) => x.id === me.id)!,
     team = r.teams.find((x) => x.id === me.id)!,
     shared = turn.teams.find((x) => x.id === me.id)!;
@@ -88,10 +88,7 @@ export function TurnPhone({
       <TransitBoardCanvas
         board={b}
         relayRoute={me}
-        phone
         fill
-        rulers={false}
-        defaultTilted={false}
         highlightTrainId={t.id}
         fitStationIds={
           blocking || spied
@@ -398,7 +395,7 @@ export function TurnPhone({
       }
     >
       {guide &&
-        createPortal(<GuidedTutorial relay turns open onClose={() => setGuide(false)} />, document.body)}
+        createPortal(<GuidedTutorial open onClose={() => setGuide(false)} />, document.body)}
       <div className="rl-device">
         <header>
           <b style={{ background: t.color, color: t.textOnColor }}>{t.numberLabel}호</b>

@@ -1,0 +1,51 @@
+/* 분기점 학생 폰 대기실: 한 줄 머리띠 + 입장 확인 카드 */
+.mobile-app.jx-app {
+  padding-bottom: 0;
+}
+.jx-top {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  height: 52px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 14px;
+  background: #1b2632;
+  color: #ffffff;
+}
+.jx-top-name {
+  flex: 1;
+  font-weight: 800;
+  font-size: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jx-top-exit {
+  min-height: 44px;
+  padding: 0 10px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.jx-offline {
+  flex: none;
+  padding: 6px 12px;
+  background: #c52840;
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 800;
+  text-align: center;
+}
+.jx-scroll {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 14px 24px;
+}

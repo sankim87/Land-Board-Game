@@ -53,8 +53,7 @@
 
 /* 서랍 안에 들어간 기존 도구 줄은 제자리(absolute) 배치를 풀고 줄바꿈을 허용한다. */
 .lbg-tools-tray .atlas-cam,
-.lbg-tools-tray .board-3d-toolbar,
-.lbg-tools-tray .board-25d-controls {
+.lbg-tools-tray .board-3d-toolbar {
   position: static;
   inset: auto;
   transform: none;
@@ -163,28 +162,9 @@
 /* ---------- 화면별 배치: 보드가 화면 전체를 쓴다 ---------- */
 /* 분기점 전광판 */
 /* 닫힌 패널(translateX로 밀려난 박스)이 문서 가로 스크롤 폭을 늘리지 않게 패널을 담은 층에서 가로 넘침을 자른다. */
-.display-editorial-body.is-board-first,
-.jx-live-grid.is-board-first,
 .atlas-play-grid.is-board-first {
   overflow-x: clip;
 }
-.display-editorial-body.is-board-first {
-  position: relative;
-  grid-template-columns: 1fr;
-  padding: 10px 12px 12px;
-}
-.display-editorial-body.is-board-first .display-board-frame { padding: 8px; }
-.display-editorial-body.is-board-first .display-right-rail-legible {
-  overflow: visible;
-  padding: 0;
-}
-
-/* 분기점 교사 콘솔 */
-.jx-live-grid.is-board-first {
-  position: relative;
-  grid-template-columns: minmax(0, 1fr);
-}
-.jx-ops-side .lbg-side-body { gap: 10px; }
 
 /* 컬러 아틀라스 전광판 */
 .atlas-play-grid.is-board-first {
@@ -199,9 +179,6 @@
 /* 좁은 화면에서 셸 높이가 auto가 되어도 보드가 화면 대부분을 차지하게 한다. */
 @media (max-width: 1100px) {
   .atlas-play-grid.is-board-first { grid-template-rows: minmax(70vh, 1fr); }
-}
-@media (max-width: 1040px) {
-  .display-editorial-body.is-board-first { grid-template-rows: minmax(70vh, 1fr); }
 }
 
 /* 좁은 화면: 위쪽 막대 버튼이 줄바꿈되어 문서 가로 스크롤을 만들지 않게 한다. */
@@ -224,9 +201,7 @@
   display: contents;
 }
 @media (min-width: 1100px) {
-  .has-side-dock,
-  .display-editorial-body.is-board-first.has-side-dock,
-  .jx-live-grid.is-board-first.has-side-dock {
+  .has-side-dock {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 14px;

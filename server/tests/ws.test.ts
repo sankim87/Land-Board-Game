@@ -4,6 +4,7 @@ import http from 'node:http';
 import express from 'express';
 import { WebSocketServer } from 'ws';
 import { spawnBots } from '../../games/junction/engine/bots.js';
+import { relayAction } from '../../games/junction/engine/relay.js';
 import { RoomManager, type ClientSession } from '../roomManager.js';
 
 function nextWsMessage(ws: WebSocket): Promise<Record<string, unknown>> {
@@ -73,7 +74,7 @@ describe('WebSocket 3-Role Switching & State Projection Integration', () => {
       const room = rm.getRoom(roomCode)!;
       const me = room.engine.joinParticipant('지우(나)', { pin: '1234' }).participant!;
       spawnBots(room.engine, 5);
-      room.engine.startGame({ practice: false, totalRounds: 5 });
+      relayAction(room.engine, 'teacher', undefined, 'teacher:startRelay', { size: '8x8', mixed: true });
 
       // 1. Connect Student
       const wsStudent = new WebSocket(
@@ -90,7 +91,7 @@ describe('WebSocket 3-Role Switching & State Projection Integration', () => {
       const tMsg = await nextWsMessage(wsTeacher);
       expect((tMsg.view as { viewKind: string }).viewKind).toBe('teacher');
 
-      // Advance phase QUIZ -> NEGOTIATE via teacher command
+      // Advance 회의 -> 채굴 via teacher command
       const waitRes = waitForType(wsTeacher, 'action_result');
       wsTeacher.send(JSON.stringify({ action: 'teacher:advancePhase' }));
       const tNext = await waitRes;
@@ -103,7 +104,7 @@ describe('WebSocket 3-Role Switching & State Projection Integration', () => {
       );
       const dMsg = await nextWsMessage(wsDisplay);
       expect((dMsg.view as { viewKind: string }).viewKind).toBe('public');
-      expect((dMsg.view as { phase: string }).phase).toBe('NEGOTIATE');
+      expect((dMsg.view as { relay: { stage: string } }).relay.stage).toBe('mine');
       wsDisplay.close();
 
       // 4. Reconnect Student
@@ -152,8 +153,7 @@ describe('WebSocket 3-Role Switching & State Projection Integration', () => {
       const room = rm.getRoom(roomCode)!;
       const p1 = room.engine.joinParticipant('학생1').participant!;
       spawnBots(room.engine, 5);
-      room.engine.startGame({ practice: false, totalRounds: 5 });
-      room.engine.advancePhase(); // NEGOTIATE
+      relayAction(room.engine, 'teacher', undefined, 'teacher:startRelay', { size: '8x8', mixed: true });
 
       const received: string[] = [];
       const mockWs = {
@@ -179,11 +179,9 @@ describe('WebSocket 3-Role Switching & State Projection Integration', () => {
       }
 
       const allActions = [
-        'teacher:updateSettings',
+        'teacher:startRelay',
         'teacher:setTotalRounds',
-        'student:submitBonusQuiz',
-        'student:secretTap',
-        'teacher:setPairingMode',
+        'teacher:energyVisibility',
         'teacher:selectSamplePack',
         'teacher:uploadCsv',
         'teacher:spawnBots',
@@ -191,25 +189,20 @@ describe('WebSocket 3-Role Switching & State Projection Integration', () => {
         'teacher:unkickParticipant',
         'teacher:resetPin',
         'teacher:swapParticipants',
-        'teacher:startGame',
         'teacher:togglePause',
         'teacher:adjustTimer',
         'teacher:advancePhase',
-        'teacher:runBotsNow',
-        'teacher:adjustTrain',
-        'teacher:toggleTakeover',
+        'student:relayAnswer',
+        'student:turnReady',
+        'student:turnPay',
+        'student:turnDestination',
+        'student:turnRoute',
+        'student:turnBarrier',
         'teacher:returnToLobby',
         'teacher:setTutorialSync',
+        // 없어진 명령도 방을 멈추면 안 된다.
+        'teacher:startGame',
         'student:submitQuiz',
-        'student:chooseQuizReward',
-        'student:upsertPublicPosting',
-        'student:createOffer',
-        'student:agreePublicPosting',
-        'student:respondOffer',
-        'student:setBuildChoice',
-        'student:setRoute',
-        'student:setFinalPass',
-        'student:partnerNote',
       ];
 
       const fuzzValues: unknown[] = [null, undefined, '', 'NaN', 'abc', -999, 0, 999999, {}, []];
@@ -219,7 +212,10 @@ describe('WebSocket 3-Role Switching & State Projection Integration', () => {
         for (const v of fuzzValues) {
           const payload = {
             action,
-            mode: v,
+            size: v,
+            mixed: v,
+            quizOrder: v,
+            visibility: v,
             packId: v,
             packName: v,
             csvText: v,
@@ -227,46 +223,25 @@ describe('WebSocket 3-Role Switching & State Projection Integration', () => {
             playerId: v,
             playerIdA: v,
             playerIdB: v,
-            practice: v,
             totalRounds: v,
-            rounds: v,
-            mapVariation: v,
-            mysteryBoxes: v,
-            secretMissions: v,
-            quizSec: v,
-            negotiateSec: v,
             deltaSec: v,
-            trainId: v,
-            creditDelta: v,
-            scoreDelta: v,
-            reason: v,
-            questionId: v,
+            stepIdx: v,
+            beatIdx: v,
+            active: v,
+            round: action.startsWith('student:') ? room.engine.round : v,
+            serial: v,
             answer: v,
-            choice: v,
-            edgeId: v,
-            intent: v,
-            price: v,
-            targetTrainId: v,
-            type: v,
-            roleAsSeller: v,
-            postingId: v,
-            offerId: v,
-            decision: v,
-            routeEdgeIds: v,
-            lock: v,
-            freePassTrainId: v,
-            note: v,
+            ready: v,
+            station: v,
+            vias: v,
+            edge: v,
           };
           expect(() => rm.handleMessage(sess, JSON.stringify(payload))).not.toThrow();
         }
-      }
-
-      // Ensure zero NaN corruption across all trains and timer
-      expect(Number.isFinite(room.engine.timerRemainingSec)).toBe(true);
-      for (const tr of room.engine.trains.values()) {
-        expect(Number.isFinite(tr.credits)).toBe(true);
-        expect(Number.isFinite(tr.score)).toBe(true);
-        expect(tr.credits).toBeGreaterThanOrEqual(0);
+        // 어떤 값이 들어와도 시계·점수·석탄은 숫자로 남아야 한다.
+        expect(Number.isFinite(room.engine.timerRemainingSec)).toBe(true);
+        for (const team of room.engine.relay?.teams ?? [])
+          expect([team.score, team.energy].every(Number.isFinite)).toBe(true);
       }
 
       // B-6 #4: Snapshot export & restore works cleanly
