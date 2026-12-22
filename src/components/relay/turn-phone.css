@@ -104,6 +104,10 @@
   flex-direction: row-reverse;
   gap: 5px;
 }
+.pm-tools.is-top {
+  top: 6px;
+  bottom: auto;
+}
 .rl .pm-tools button {
   min-width: 44px;
   height: 44px;

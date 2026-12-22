@@ -13,13 +13,15 @@ import {
   serverTimestamp,
   set,
   update,
+  goOffline,
+  goOnline,
 } from 'firebase/database';
 import type { DemoOptions } from '../../../games/junction/engine/bots.js';
 import type {
   PublicBoardView,
   StudentPrivateView,
 } from '../../../games/junction/shared/types.js';
-import { PRESENCE_BEAT_MS } from './paths.js';
+import { PRESENCE_ACK_MS, PRESENCE_BEAT_MS, PRESENCE_REDIAL_MS } from './paths.js';
 import { awaySeats, type AwaySeat } from '../awaySeats.js';
 import { packWire, unpackWire } from '../wireCodec.js';
 import type { HostSnapshot } from './hostSession.js';
@@ -495,6 +497,12 @@ export function fbSubscribePlayerWith(
   let toastPrimed = false;
   let lastToastId: number | null = null;
   let online = false;
+  /** 답을 기다리는 접속 신호를 보낸 시각. 0이면 기다리지 않는다. */
+  let waiting = 0;
+  let silent = false;
+  /** 마지막으로 새로 이은 시각 */
+  let dialed = Date.now();
+  let closed = false;
   const unsubs: Unsubscribe[] = [];
 
   const emit = () => {
@@ -513,20 +521,56 @@ export function fbSubscribePlayerWith(
     onValue(ref(db, '.info/connected'), (s) => {
       const ok = s.val() === true;
       online = ok;
+      dialed = Date.now();
+      waiting = 0;
+      silent = false;
       h.onConnection(ok);
       if (ok) {
         onDisconnect(presRef)
           .remove()
           .then(() => set(presRef, { at: serverTimestamp() }))
+          .then(() => setTimeout(beat, 1_000))
           .catch(() => undefined);
       }
     }),
   );
   // 와이파이가 조용히 끊기면 Firebase는 1분 가까이 모른다. 8초마다 살아 있다고 알려 교사가 바로 알게 한다.
-  const beat = setInterval(() => {
-    if (online) set(presRef, { at: serverTimestamp() }).catch(() => undefined);
-  }, PRESENCE_BEAT_MS);
-  unsubs.push(() => clearInterval(beat));
+  const beat = () => {
+    if (!online || waiting || closed) return;
+    waiting = Date.now();
+    set(presRef, { at: serverTimestamp() })
+      .catch(() => undefined)
+      .then(() => {
+        waiting = 0;
+        if (silent && online) h.onConnection(true);
+        silent = false;
+      });
+  };
+  const beatTimer = setInterval(beat, PRESENCE_BEAT_MS);
+  const redial = () => {
+    dialed = Date.now();
+    goOffline(db);
+    goOnline(db);
+  };
+  // 신호에 5초 동안 답이 없으면 학생에게 알린다. 10초가 되면 새로 잇고, 이어질 때까지 12초마다 다시 잇는다.
+  let lastCheck = Date.now();
+  const checkTimer = setInterval(() => {
+    const now = Date.now();
+    // 화면이 꺼졌다 켜진 시간은 세지 않는다.
+    if (waiting && now - lastCheck > 3_000) waiting = now;
+    lastCheck = now;
+    if (online && waiting && !silent && now - waiting > PRESENCE_ACK_MS) {
+      silent = true;
+      h.onConnection(false);
+    }
+    const stuck = online ? waiting && now - waiting > PRESENCE_ACK_MS * 2 : true;
+    if (stuck && now - dialed > PRESENCE_REDIAL_MS) redial();
+  }, 1_000);
+  unsubs.push(() => {
+    closed = true;
+    clearInterval(beatTimer);
+    clearInterval(checkTimer);
+  });
   unsubs.push(
     onValue(ref(db, '.info/serverTimeOffset'), (s) => {
       myOffset = Number(s.val() ?? 0);

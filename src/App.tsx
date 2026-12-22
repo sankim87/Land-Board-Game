@@ -45,6 +45,7 @@ import {
 import { probeAtlasRoom } from '../platform/transport/atlas/atlasTransport.js';
 import { HOST_STAGE_EVENT, type HostStage } from './components/shell/hostPhase.js';
 import './rejoin.css';
+import { soundEngine } from '../platform/audio/soundEngine.js';
 import { useRefreshGuard } from './components/shell/useRefreshGuard.js';
 import { friendlyError } from './components/shell/friendlyError.js';
 import { lazyView } from './lazyView.js';
@@ -359,6 +360,11 @@ const AppViews: React.FC = () => {
 
   // 분기점 학생 폰: 실수로 새로고침하지 않게 한 번 더 묻는다 (체험 방은 화면 전환이 잦아 뺀다).
   const refreshGuard = useRefreshGuard(active.kind === 'student' && !demoCtx);
+  // 학생 폰은 자주 나는 소리 5개만 미리 받는다. 30명이 한꺼번에 받는 양을 줄인다.
+  const onPhone = !!directStudentRoom || active.kind === 'student';
+  useEffect(() => {
+    if (onPhone) soundEngine.preferSfx(['ui-tap', 'correct', 'wrong', 'coin', 'fanfare']);
+  }, [onPhone]);
 
   // 컬러 아틀라스 교사 화면이 방 코드를 정하면 알려 준다 (useAtlasHost).
   useEffect(() => {

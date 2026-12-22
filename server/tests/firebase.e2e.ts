@@ -326,6 +326,23 @@ async function main() {
   unsubNew();
   console.log('✅ [9] 4자리 PIN 새 기기 재입장 & 옛 기기 권한 회수');
 
+  // [9-1] QR을 다시 찍고 이름을 누른 학생: 끊긴 자리만 PIN 없이 돌아온다
+  const seatId = joins[targetIdx].playerId!;
+  const qrPhone = await makeClient('qrphone');
+  let listed = false;
+  for (let i = 0; i < 40 && !listed; i++) {
+    const peek = await fbPeekRoomWith(qrPhone.db, roomCode);
+    listed = peek !== 'NOT_FOUND' && !!peek.away?.some((x) => x.id === seatId);
+    if (!listed) await sleep(100);
+  }
+  assert.ok(listed, '비운 자리가 입장 화면에 나와야 한다');
+  const other = joins[targetIdx + 1].playerId!;
+  const steal = await fbJoinRoomWith(qrPhone.db, qrPhone.uid, roomCode, '남의 자리', { playerId: other });
+  assert.equal(steal.ok, false);
+  const seatBack = await fbJoinRoomWith(qrPhone.db, qrPhone.uid, roomCode, targetName, { playerId: seatId });
+  assert.ok(seatBack.ok && seatBack.playerId === seatId, seatBack.error);
+  console.log('✅ [9-1] PIN 없이 끊긴 자리로 복귀 & 접속 중인 자리 보호');
+
   // [10] 원클릭 데모 방(fbCreateDemoRoomWith) 검증
   const demo = await fbCreateDemoRoomWith(teacher.db, teacher.uid, {
     botCount: 5,
