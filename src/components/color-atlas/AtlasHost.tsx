@@ -41,7 +41,8 @@ import { LiveJoinDock } from '../shell/LiveJoinDock.js';
 import { StageFlair } from '../shell/StageFlair.js';
 import { AtlasFinale } from './AtlasFinale.js';
 import { CURTAIN_COVER_MS, CURTAIN_MS, PaintCurtain } from './PaintCurtain.js';
-import { THROW_WAIT_MS, FLIGHT_MS } from './atlasRevealTiming.js';
+import { FLIP_WAIT_MS, LAND_MS, PAINT_MS } from './atlasRevealTiming.js';
+import { CountUp, RevealCaption, RevealOrder, stepFocus } from './RevealCaption.js';
 import { useAnnounceHostStage } from '../shell/hostPhase.js';
 import { friendlyError } from '../shell/friendlyError.js';
 
@@ -130,42 +131,37 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
   const endFinale = useCallback(() => setFinaleArmed(false), []);
   const camRef = React.useRef<HTMLDivElement | null>(null);
   const reveal = currentReveal(pub);
-  const contestedCapture = reveal?.clashes?.find(c => reveal.capturedKeys.includes(c.key));
-  const anchor = reveal?.spotlight?.anchor ?? contestedCapture?.key ?? reveal?.capturedKeys[0];
-  const flipped = reveal?.spotlight?.flipped ?? EMPTY_KEYS;
-  const contested = Boolean(reveal?.clashes?.length);
-  // 리빌 박자: 0 점령(물감 던지기) → 1 포위 칸 뒤집기 → 2 정리.
-  // 새 리빌을 처음 그리는 순간부터 0박자여야 포위 칸이 미리 칠해져 보이지 않는다. 그래서 어느 리빌의 박자인지 함께 적는다.
-  const revealKey = reveal ? `${reveal.round}` : null;
-  const [beatOf, setBeatOf] = useState<{ key: string | null; beat: number; painting: boolean }>({ key: null, beat: 2, painting: false });
-  const hadNonRevealRef = React.useRef(false);
+  const steps = reveal?.steps;
+  // 장면 정보가 없는 옛 저장본은 점수 장면으로 다룬다
+  const step = reveal ? steps?.[pub!.revealStep] ?? null : null;
+  const focusKey = pub ? stepFocus(step, pub.tiles) : undefined;
+  // 장면 박자: 물감이 날아가고(painting) → 칸에 떨어지고(landed) → 다음 장면. 화면을 막 열었을 때는 연출 없이 결과만 그린다.
+  const stepKey = reveal ? `${reveal.round}-${pub!.revealStep}` : null;
+  const [beatOf, setBeatOf] = useState<{ key: string | null; landed: boolean; painting: boolean }>({ key: null, landed: true, painting: false });
+  const lastStepRef = React.useRef<{ key: string | null } | null>(null);
   const staged =
-    Boolean(revealKey && (anchor || contested) && hadNonRevealRef.current) &&
+    Boolean(stepKey && lastStepRef.current && lastStepRef.current.key !== stepKey) &&
     !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  const settled = beatOf.key === revealKey;
-  const beat = settled ? beatOf.beat : staged ? 0 : 2;
+  const settled = beatOf.key === stepKey;
+  const landed = settled ? beatOf.landed : !staged;
   const painting = settled ? beatOf.painting : staged;
   React.useLayoutEffect(() => {
     if (!pub) return undefined;
-    if (pub.phase !== 'REVEAL') hadNonRevealRef.current = true;
+    lastStepRef.current = { key: stepKey };
     if (!staged) {
-      setBeatOf({ key: revealKey, beat: 2, painting: false });
+      setBeatOf({ key: stepKey, landed: true, painting: false });
       return undefined;
     }
-    setBeatOf({ key: revealKey, beat: 0, painting: true });
-    const step = (patch: { beat?: number; painting?: boolean }) => setBeatOf((v) => (v.key === revealKey ? { ...v, ...patch } : v));
-    const wait = contested ? THROW_WAIT_MS.contested : THROW_WAIT_MS.plain;
-    // 물감이 터지고 퍼진 다음에 포위 칸을 뒤집는다
-    const delay = wait + FLIGHT_MS + 650;
+    setBeatOf({ key: stepKey, landed: false, painting: true });
+    const patch = (next: { landed?: boolean; painting?: boolean }) => setBeatOf((v) => (v.key === stepKey ? { ...v, ...next } : v));
     const timers = [
-      window.setTimeout(() => step({ beat: flipped.length ? 1 : 2 }), delay),
-      window.setTimeout(() => step({ painting: false }), 2400),
+      window.setTimeout(() => patch({ landed: true }), step?.kind === 'flip' ? FLIP_WAIT_MS : LAND_MS),
+      window.setTimeout(() => patch({ painting: false }), PAINT_MS),
     ];
-    if (flipped.length) timers.push(window.setTimeout(() => step({ beat: 2 }), delay + 1100));
     return () => timers.forEach((id) => window.clearTimeout(id));
-    // staged는 새 리빌이 시작될 때의 값만 쓴다 (revealKey가 바뀔 때 다시 계산된다)
+    // staged는 새 장면이 시작될 때의 값만 쓴다 (stepKey가 바뀔 때 다시 계산된다)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pub?.phase, revealKey, anchor, flipped.length, contested]);
+  }, [Boolean(pub), stepKey]);
   useCameraShot(camRef, `${pub?.round ?? 0}-${pub?.phase ?? ''}`);
   const crateRound = pub?.lastCrate && pub.lastCrate.round === pub.round && pub.phase === 'CHARGE' ? pub.lastCrate.round : null;
   useEffect(() => {
@@ -204,21 +200,16 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
     return <div className="atlas-shell atlas-center"><div className="atlas-spinner" aria-label="방 여는 중" /></div>;
   }
 
-  const winningTile = pub.tiles.find(t => t.key === anchor);
-  const tileWinner = pub.teams.find(t => t.id === winningTile?.owner);
-  const duel = reveal?.clashes?.find(c => c.key === anchor);
-  const changes = reveal ? new Set([...reveal.capturedKeys, ...(reveal.clashes ?? []).map(c => c.key)]) : new Set<string>();
-  const ink = painting && reveal ? [...changes].flatMap(key => {
-    const tile = pub.tiles.find(t => t.key === key);
-    const owner = pub.teams.find(t => t.id === tile?.owner);
-    if (reveal.flippedKeys.includes(key)) return [];
-    const clash = reveal.clashes?.find(c => c.key === key);
-    const challengers = clash?.teams.flatMap(id => {
-      const team = pub.teams.find(t => t.id === id);
-      return team ? [team.main] : [];
-    }) ?? [];
-    return [{ key, color: owner?.main, challengers }];
-  }) : [];
+  const mainOf = (id: string | null | undefined) => pub.teams.find((t) => t.id === id)?.main;
+  const ink = !painting || !step ? []
+    : step.kind === 'team' ? (step.captures ?? []).map((c) => ({ key: c.key, color: mainOf(step.teamId), challengers: [] as string[] }))
+    : step.kind === 'duel' ? (step.duels ?? []).map((d) => ({ key: d.key, color: mainOf(d.winner), challengers: d.teams.flatMap((id) => mainOf(id) ?? []) }))
+    : [];
+  const stepKeys = step?.kind === 'team' ? (step.captures ?? []).map((c) => c.key)
+    : step?.kind === 'duel' ? (step.duels ?? []).map((d) => d.key)
+    : EMPTY_KEYS;
+  const flipKeys = step?.kind === 'flip' ? (step.flips ?? []).flatMap((f) => f.keys) : EMPTY_KEYS;
+  const flipAnchors = step?.kind === 'flip' ? (step.flips ?? []).flatMap((f) => f.anchor ?? []) : EMPTY_KEYS;
   const teamsForBoard = pub.teams.map((t) => ({ id: t.id, name: t.name, main: t.main, border: t.border }));
   const rankedTeams = pub.teams.slice().sort((a, b) => a.rank - b.rank);
   // 블라인드 구간(4~5라운드)에는 순위 순서도 숨기고 고정 팀 순서로 보여 준다.
@@ -508,20 +499,21 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
           ))}
         </ol>
         <div className="atlas-controls">
-          {guideBtn}
+          <AudioControls buttonClassName="atlas-btn is-ghost" iconSize={18} />
           <Timer pub={pub} big />
           <button type="button" className="atlas-btn is-ghost" onClick={host.pause}>{pub.paused ? '계속' : '멈춤'}</button>
-          <div className="atlas-time-adjust" role="group" aria-label="남은 시간 조절">
-            <button type="button" className="atlas-btn is-ghost" aria-label="15초 줄이기" disabled={pub.paused ? (pub.pausedRemainingSec ?? 0) <= MIN_LEFT_SEC : (remainingSec(pub) ?? 0) <= MIN_LEFT_SEC} onClick={() => host.addTime(-15)}>−15초</button>
-            <button type="button" className="atlas-btn is-ghost" aria-label="15초 늘리기" onClick={() => host.addTime(15)}>+15초</button>
-          </div>
-          <RoundStepper compact value={pub.maxRounds} min={pub.roundMin} max={pub.roundMax} onChange={host.setRounds} />
           <button type="button" className="atlas-btn is-primary" onClick={host.next}>
             {pub.phase === 'REVEAL' ? (pub.round >= pub.maxRounds ? '결산 ▶' : '다음 라운드 ▶') : '다음 단계 ▶'}
           </button>
-          <button type="button" className="lbg-endgame-btn" onClick={() => setEndAsk(true)}>
-            게임 종료
-          </button>
+          <MoreMenu>
+            <div className="atlas-time-adjust" role="group" aria-label="남은 시간 조절">
+              <button type="button" className="atlas-btn is-ghost" aria-label="15초 줄이기" disabled={pub.paused ? (pub.pausedRemainingSec ?? 0) <= MIN_LEFT_SEC : (remainingSec(pub) ?? 0) <= MIN_LEFT_SEC} onClick={() => host.addTime(-15)}>−15초</button>
+              <button type="button" className="atlas-btn is-ghost" aria-label="15초 늘리기" onClick={() => host.addTime(15)}>+15초</button>
+            </div>
+            <RoundStepper compact value={pub.maxRounds} min={pub.roundMin} max={pub.roundMax} onChange={host.setRounds} />
+            <button type="button" className="atlas-btn is-ghost" data-close onClick={() => setGuideOpen(true)}>게임 설명</button>
+            <button type="button" className="lbg-endgame-btn" data-close onClick={() => setEndAsk(true)}>게임 종료</button>
+          </MoreMenu>
         </div>
       </header>
       {guide}
@@ -562,12 +554,9 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               <b>{PHASE_STEPS[stepIdx]?.label}</b>
               {submitted && <strong role="status">{submitted}</strong>}
             </div>
-            {reveal ? (
-              <div className="atlas-change-key">
-                <span>점령 {reveal.capturedKeys.length}칸</span>
-                <span>포위 {reveal.flippedKeys.length}칸</span>
-              </div>
-            ) : <p>{PHASE_STEPS[stepIdx]?.hint}</p>}
+            {reveal ? (steps && <RevealOrder pub={pub} steps={steps} />)
+              : pub.duel ? <DuelTeaser pub={pub} />
+              : <p>{PHASE_STEPS[stepIdx]?.hint}</p>}
             {supportNow && (
               <ul className="atlas-support" aria-label="지원 물감">
                 <li className="is-title">지원 물감</li>
@@ -592,11 +581,6 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
                 ))}
               </ul>
             )}
-            {reveal && <div className="atlas-story" role="status">
-              {anchor ? <><b>{winningTile?.label ?? anchor} · {duel && beat === 0 ? '물감 대결' : (tileWinner?.name ?? '') + ' 점령'}</b>
-              {beat >= 1 && flipped.length > 0 && <span>→ {flipped.map((k) => pub.tiles.find((t) => t.key === k)?.label ?? k).slice(0, 4).join(' · ')}{flipped.length > 4 ? ' 외' : ''}</span>}
-              {beat === 2 && <strong>{flipped.length ? '포위 ' + flipped.length + '칸' : '점령 1칸'}</strong>}</> : <b>{reveal.flippedKeys.length ? '포위 ' + reveal.flippedKeys.length + '칸' : '이번에는 소유권 변화가 없어요'}</b>}
-            </div>}
           </aside>
           {crateNow && (
             <div className="atlas-crate-banner" role="status" key={`crate-${crateNow.round}`}>
@@ -607,37 +591,37 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               </div>
             </div>
           )}
-          <div className="atlas-cam-shot" ref={camRef}>
+          {step && <div className="atlas-act-slot" role="status" key={stepKey}><RevealCaption pub={pub} step={step} landed={landed} /></div>}
+          <div className={`atlas-cam-shot ${step?.kind === 'open' ? 'is-hushed' : ''}`} ref={camRef}>
             <AtlasBoardView
               tiles={pub.tiles}
               lakeKeys={pub.lakes}
               teams={teamsForBoard}
               ink={ink}
               freezeCamera={Boolean(reveal || pub.paused)}
-              capturedKeys={anchor ? [anchor] : EMPTY_KEYS}
-              flippedKeys={beat >= 1 ? (reveal?.flippedKeys ?? EMPTY_KEYS) : EMPTY_KEYS}
-              anchorKeys={anchor && flipped.length ? [anchor] : EMPTY_KEYS}
-              pings={pings}
+              capturedKeys={stepKeys}
+              flippedKeys={landed ? reveal?.flippedKeys ?? EMPTY_KEYS : (reveal?.flippedKeys ?? EMPTY_KEYS).filter((k) => !flipKeys.includes(k))}
+              anchorKeys={flipAnchors}
+              pings={pub.phase === 'REVEAL' ? [] : pings}
               clashKeys={reveal?.clashes?.map((c) => c.key) ?? EMPTY_KEYS}
-              pendingKeys={reveal && beat === 0 ? reveal.flippedKeys : EMPTY_KEYS}
+              pendingKeys={landed ? EMPTY_KEYS : flipKeys}
               scene={{
-                key: `${pub.round}-${pub.phase}`,
+                key: reveal ? `${stepKey}-REVEAL` : `${pub.round}-${pub.phase}`,
                 mood: pub.phase === 'DEPLOY' || pub.phase === 'LIGHTNING' || pub.phase === 'REVEAL' ? pub.phase : 'CHARGE',
-                focusKey: reveal ? anchor : undefined,
+                focusKey,
                 coverMs: CURTAIN_COVER_MS,
               }}
             />
           </div>
         </section>
 
-        {/* 점수판·판정 기록: 평소엔 닫힌 오른쪽 패널. 리빌 한 줄 자막이 끝나면 잠깐 떴다가 들어간다. */}
+        {/* 점수판·판정 기록: 평소엔 닫힌 오른쪽 패널. 리빌의 점수 장면에서 잠깐 떴다가 들어간다. */}
         <SidePanel
           dock title="점수판 · 판정 기록"
           tabLabel="점수판"
           tabIcon={<TrophyIcon size={18} color="#F2C96B" />}
           storageKey="atlas.host.side"
-          peekKey={reveal ? `reveal-${reveal.round}` : null}
-          peekDelayMs={3400}
+          peekKey={reveal && (!step || step.kind === 'score') ? `score-${reveal.round}` : null}
           peekMs={9000}
           width={400}
           className="atlas-side-panel"
@@ -649,7 +633,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
                 <div className="atlas-team-head">
                   <img onError={svgFallback} src={emblemAsset(t.id)} alt="" />
                   <b>{t.name}</b>
-                  <strong>{pub.blindRanking ? '???' : t.score.total}</strong>
+                  <strong>{pub.blindRanking ? '???' : <CountUp value={t.score.total} />}</strong>
                 </div>
                 <div className="atlas-team-body">
                   <span>영토 {t.score.tiles}칸</span>
@@ -705,6 +689,45 @@ function estimateMinutes(rounds: number, pace: TimePace) {
   const perRound = paceSec('CHARGE', pace) + paceSec('DEPLOY', pace) + PHASE_SECONDS.LIGHTNING / 2 + PHASE_SECONDS.REVEAL;
   return Math.round((rounds * perRound) / 60);
 }
+
+/** 가끔 쓰는 교사 조작을 접어 두어 전광판에는 라운드·단계·시간이 먼저 보이게 한다. */
+const MoreMenu: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [open, setOpen] = useState(false);
+  const box = React.useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      document.removeEventListener('keydown', key);
+    };
+  }, [open]);
+  return (
+    <div className="atlas-more" ref={box}>
+      <button type="button" className="atlas-btn is-ghost" aria-expanded={open} onClick={() => setOpen((v) => !v)}>더보기</button>
+      {open && (
+        <div className="atlas-more-panel" onClick={(e) => (e.target as HTMLElement).closest('[data-close]') && setOpen(false)}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
+};
+
+/** 번개 퀴즈 동안 어느 칸에서 누가 붙었는지 알려 관전자가 승자를 고를 수 있게 한다. */
+const DuelTeaser: React.FC<{ pub: AtlasPublicView }> = ({ pub }) => (
+  <div className="atlas-duel-teaser">
+    <p>{pub.duel!.label} 물감 대결! 누가 이길까요?</p>
+    <span>
+      {pub.duel!.teams.map((id) => (
+        <img key={id} src={emblemAsset(id)} onError={svgFallback} alt={pub.teams.find((t) => t.id === id)?.name ?? ''} />
+      ))}
+    </span>
+  </div>
+);
 
 /** 교사용 라운드 수 조절 (로비: 3~12 / 진행 중: 지금 라운드 아래로는 못 줄인다) */
 const RoundStepper: React.FC<{ value: number; min: number; max: number; onChange: (n: number) => void; compact?: boolean }> = ({ value, min, max, onChange, compact }) => (

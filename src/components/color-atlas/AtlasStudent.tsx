@@ -4,6 +4,7 @@
 // 이슈 #8 U-2: 출격은 "타일 → 행동 → 물감 → 확정" 4단계를 하단 시트 한 곳에 둔다.
 // ============================================================================
 import { currentReveal, visibleReceipt } from './currentReveal.js';
+import { GuessPicker, RevealEnvelope, guessResult, useEnvelope } from './RevealPhone.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DRONE_MS, SECRET_LUCKY_PAINT, WRONG_COOLDOWN_MS, phaseSeconds, type CardKind } from '../../../games/color-atlas/engine/atlasGame.js';
 import type {
@@ -82,7 +83,7 @@ const PhaseHero: React.FC<{ pub: AtlasPublicView; priv: AtlasPrivateView }> = ({
   const g = PHASE_GUIDE[pub.phase];
   if (!g) return null;
   const todo = pub.phase === 'LIGHTNING' && !priv.lightningQuestion
-    ? (priv.lightningAnswered ? '답을 냈어요! 결과를 기다려요' : '충돌한 칸의 친구들이 풀고 있어요')
+    ? (priv.lightningAnswered ? '답을 냈어요! 결과를 기다려요' : priv.guessOpen ? '누가 이길지 골라 봐요' : '충돌한 칸의 친구들이 풀고 있어요')
     : pub.phase === 'DEPLOY' && priv.deployment?.gateQuestion
       ? '관문 퀴즈를 풀어 출격을 확정해요'
       : g.todo;
@@ -259,6 +260,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const [pub, setPub] = useState<AtlasPublicView | null>(null);
   const [priv, setPriv] = useState<AtlasPrivateView | null>(null);
   useAtlasStudentAudio(pub, priv);
+  const envelope = useEnvelope(pub, priv);
   const [toast, setToast] = useState<{ ok: boolean; msg: string; id: number } | null>(null);
   const [online, setOnline] = useState(true);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -519,7 +521,9 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const accepted = priv.deployment;
   const acceptedTile = pub.tiles.find((t) => t.key === accepted?.tileKey);
   const reveal = currentReveal(pub);
-  const receipt = visibleReceipt(pub, priv.receipt);
+  // 봉투를 열기 전에는 다른 탭에서도 결과를 보여 주지 않는다
+  const receipt = envelope.state === 'open' ? visibleReceipt(pub, priv.receipt) : null;
+  const guessNote = guessResult(pub, priv.guess);
   const mapPicking = pub.phase === 'DEPLOY' && !accepted?.gateQuestion;
   const confirmed =
     accepted &&
@@ -638,6 +642,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   return (
     <div className={`st-shell ${mapPicking && tab === 'now' ? 'is-planning' : ''}`} style={teamStyle}>
       {refreshGuard}
+      {envelope.flash && <div className="st-flash" aria-hidden />}
       <header className="st-head">
         <div className="st-team">
           {myTeam ? (
@@ -909,6 +914,8 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
               <div className="st-lightning">
                 {priv.lightningQuestion ? (
                   <QuestionCard q={priv.lightningQuestion} tag="번개 퀴즈 · 맞히면 전투력 +20" onAnswer={(a) => send({ type: 'lightning:answer', answer: a })} />
+                ) : priv.guessOpen ? (
+                  <GuessPicker pub={pub} guess={priv.guess} onPick={(teamId) => send({ type: 'lightning:guess', teamId })} />
                 ) : (
                   <div className="st-wait">
                     <span className="st-big-emoji" aria-hidden><BoltIcon size={44} color="#F59E0B" /></span>
@@ -921,22 +928,29 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
 
             {pub.phase === 'REVEAL' && (
               <div className="st-reveal">
+                {!envelope.over && <RevealEnvelope pub={pub} teamId={priv.me.teamId} state={envelope.state} onOpen={envelope.open} />}
+                {guessNote && <p className="st-guess-note" role="status">{guessNote}</p>}
                 {receiptCard}
-                <div className="st-mini-scores">
-                  {(pub.blindRanking ? pub.teams : pub.teams.slice().sort((a, b) => a.rank - b.rank)).map((t) => (
-                    <span key={t.id} style={{ ['--team' as string]: t.main }} className={t.id === myTeam?.id ? 'is-me' : ''}>
-                      <img onError={svgFallback} src={emblemAsset(t.id)} alt="" />
-                      {pub.blindRanking ? '???' : t.score.total}
-                    </span>
-                  ))}
-                </div>
-                {reveal && (reveal.capturedKeys.length > 0 || reveal.flippedKeys.length > 0) && (
-                  <button className="st-view-changes atlas-btn" type="button" onClick={() => {setFocusTile(null);setTab('map')}}>
-                    <MapIcon size={20} /> 점령 {reveal.capturedKeys.length}칸 · 포위 {reveal.flippedKeys.length}칸 지도 보기
-                  </button>
+                {envelope.over && (
+                  <>
+                  <p className="st-next-job">{pub.round >= pub.maxRounds ? '이제 최종 결과를 발표해요!' : '다음 할 일: 퀴즈를 풀어 물감을 모아요'}</p>
+                  <div className="st-mini-scores">
+                    {(pub.blindRanking ? pub.teams : pub.teams.slice().sort((a, b) => a.rank - b.rank)).map((t) => (
+                      <span key={t.id} style={{ ['--team' as string]: t.main }} className={t.id === myTeam?.id ? 'is-me' : ''}>
+                        <img onError={svgFallback} src={emblemAsset(t.id)} alt="" />
+                        {pub.blindRanking ? '???' : t.score.total}
+                      </span>
+                    ))}
+                  </div>
+                  {reveal && (reveal.capturedKeys.length > 0 || reveal.flippedKeys.length > 0) && (
+                    <button className="st-view-changes atlas-btn" type="button" onClick={() => {setFocusTile(null);setTab('map')}}>
+                      <MapIcon size={20} /> 점령 {reveal.capturedKeys.length}칸 · 포위 {reveal.flippedKeys.length}칸 지도 보기
+                    </button>
+                  )}
+                  <h2 className="st-h">전체 판정</h2>
+                  <ul>{reveal?.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+                  </>
                 )}
-                <h2 className="st-h">전체 판정</h2>
-                <ul>{reveal?.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
               </div>
             )}
 

@@ -369,7 +369,7 @@ html.lbg-no-pull-refresh body {
    반응형 구역: 교사 화면 상단 바 (컬러 아틀라스 진행 화면)
    상단 바를 [브랜드 | 단계 | 조작] 세 구역으로 나누고, 좁아지면 덜 중요한 글자부터 줄인다.
    - 1600px 이하: 단계는 지금 단계만 글자, 나머지는 번호 점
-   - 1280px 이하: 조작 구역이 둘째 줄로 내려가 가로 전체를 쓴다
+   - 1180px 이하: 조작 구역이 둘째 줄로 내려가 가로 전체를 쓴다
    글자가 두 줄로 쪼개지지 않게 nowrap 을 건다.
    ========================================================================== */
 .atlas-play .atlas-topbar {
@@ -392,7 +392,7 @@ html.lbg-no-pull-refresh body {
   .atlas-play .atlas-controls { gap: 6px; }
   .atlas-play .atlas-controls .atlas-guide-btn img { display: none; }
 }
-@media (max-width: 1280px) {
+@media (max-width: 1180px) {
   .atlas-play .atlas-topbar { grid-template-columns: auto minmax(0, 1fr); row-gap: 8px; }
   .atlas-play .atlas-controls { grid-column: 1 / -1; flex-wrap: wrap; justify-content: flex-start; }
   .atlas-play .atlas-controls .atlas-btn.is-primary { margin-left: auto; }

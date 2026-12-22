@@ -2226,13 +2226,18 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     });
     const rest = (): View => ({ at: home.at.clone(), off: home.off.clone() });
     if (sceneCue.mood === 'REVEAL') {
+      // 장면이 이어지는 동안은 지금 보고 있는 곳에서 바로 다음 칸으로 옮겨 간다
+      const here: View = { at: R.controls.target.clone(), off: new THREE.Spherical().setFromVector3(R.camera.position.clone().sub(R.controls.target)) };
       const tile = sceneCue.focusKey ? R.tiles.get(sceneCue.focusKey) : undefined;
-      if (!tile) return;
+      if (!tile) {
+        if (R.camTween) R.camTween = { from: here, to: rest(), t0: now, dur: 1400, soft: true };
+        return;
+      }
       const spot = tile.group.getWorldPosition(new THREE.Vector3());
       const close = framed(0.74, 50, 0.16);
       close.at.lerp(spot, 0.5);
       R.camTween = {
-        from: rest(),
+        from: here,
         to: close,
         t0: now,
         dur: 1100,

@@ -11,3 +11,10 @@ export function revealDelay(key: string, contested: boolean): number {
   for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) % 997;
   return (contested ? THROW_WAIT_MS.contested : THROW_WAIT_MS.plain) + (h / 997) * STAGGER_MS;
 }
+
+/** 한 장면의 박자(ms). 가장 늦게 던진 물감도 떨어진 뒤에 승자 자막과 학생 봉투를 연다. */
+export const LAND_MS = THROW_WAIT_MS.contested + STAGGER_MS + FLIGHT_MS;
+/** 포위 칸을 뒤집기 전에 카메라가 다가갈 시간 */
+export const FLIP_WAIT_MS = 700;
+/** 물감 효과를 화면에 남겨 두는 시간. 장면이 먼저 끝나면 그때 지운다. */
+export const PAINT_MS = 1900;

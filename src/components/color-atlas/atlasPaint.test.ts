@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { FLIGHT_MS, THROW_WAIT_MS, revealDelay } from './atlasRevealTiming.js';
+import { FLIGHT_MS, LAND_MS, PAINT_MS, revealDelay } from './atlasRevealTiming.js';
 import { paintCapGeometry } from './atlasPaintMeshes.js';
 import { createFxGovernor, paintFxButton } from './atlasPaintFx.js';
 import { PaintSplash } from './atlasSplash.js';
 
 describe('물감 던지기 박자', () => {
-  it('어느 칸이든 포위 칸을 뒤집기 전에 물감이 도착한다', () => {
+  it('어느 칸이든 승자 자막과 학생 봉투보다 물감이 먼저 도착한다', () => {
     for (const contested of [false, true]) {
-      const flipAt = (contested ? THROW_WAIT_MS.contested : THROW_WAIT_MS.plain) + FLIGHT_MS + 650; // AtlasHost의 beat 1
-      for (let q = -5; q <= 5; q++) for (let r = -5; r <= 5; r++) expect(revealDelay(`${q},${r}`, contested) + FLIGHT_MS).toBeLessThan(flipAt);
+      for (let q = -5; q <= 5; q++) for (let r = -5; r <= 5; r++) expect(revealDelay(`${q},${r}`, contested) + FLIGHT_MS).toBeLessThanOrEqual(LAND_MS);
     }
+    expect(PAINT_MS).toBeGreaterThan(LAND_MS);
   });
 });
 
