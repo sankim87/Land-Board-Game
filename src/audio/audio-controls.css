@@ -25,11 +25,16 @@
   .lbg-audio-dot { animation: none; }
 }
 .lbg-audio-panel {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  z-index: 400;
-  width: 264px;
+  /* body에 그린다. 위치는 audioPanelPlace.ts가 정한다. 옆 패널(40)·QR 독(44)·게임 바꾸기(45) 위, 확인 팝업(400) 아래. */
+  position: fixed;
+  z-index: 390;
+  box-sizing: border-box;
+  width: min(296px, calc(100vw - 16px));
+  overflow-y: auto;
+  font-family: var(--font-sans, 'Pretendard', 'Noto Sans KR', system-ui, sans-serif);
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   padding: 14px 16px 12px;
   border-radius: 14px;
   background: #ffffff;

@@ -4,8 +4,9 @@ import path from 'node:path';
 import fs from 'node:fs';
 import QRCode from 'qrcode';
 import { WebSocketServer } from 'ws';
-import { runBotActionsForPhase, spawnBots } from '../games/junction/engine/bots.js';
+import { setUpDemo } from '../games/junction/engine/bots.js';
 import { CSV_TEMPLATE_TEXT, SAMPLE_CSV_PACKS } from '../platform/csv/samples.js';
+import { awaySeats } from '../platform/transport/awaySeats.js';
 import { packWire, unpackWire } from '../platform/transport/wireCodec.js';
 import { RoomManager, type ClientSession, type SerializedRoomRecord } from './roomManager.js';
 
@@ -143,7 +144,7 @@ app.post('/api/rooms', (req, res) => {
 });
 
 /**
- * 1-click instant demo room: creates a room, joins a human preview student + 5 bots,
+ * 1-click instant demo room: creates a room, joins a human preview student + bots,
  * so the teacher can test Teacher Console + Public Display + Student Mobile immediately!
  */
 app.post('/api/rooms/demo', (req, res) => {
@@ -157,32 +158,17 @@ app.post('/api/rooms/demo', (req, res) => {
   }
   const { roomCode, hostToken } = roomManager.createRoom();
   const room = roomManager.getRoom(roomCode)!;
-  const studentName =
-    typeof req.body?.studentName === 'string' && req.body.studentName.trim()
-      ? req.body.studentName.trim()
-      : '지우(나)';
-  const rawBotCount = Number(req.body?.botCount ?? 5);
-  const botCount = Number.isFinite(rawBotCount) ? Math.max(3, Math.min(23, Math.trunc(rawBotCount))) : 5;
-  const pairMode = req.body?.pairingMode === 'pair' ? 'pair' : 'auto';
-  room.engine.setPairingMode(pairMode);
-
-  // B-3: Generate random cryptographic PIN instead of hardcoded '1234'
-  const me = room.engine.joinParticipant(studentName);
-  spawnBots(room.engine, botCount);
-  if (req.body?.autoStart !== false) {
-    room.engine.startGame({ practice: false, totalRounds: 5 });
-    if (req.body?.startNegotiate) {
-      runBotActionsForPhase(room.engine);
-      room.engine.advancePhase();
-      runBotActionsForPhase(room.engine);
-    }
-  }
+  const demoStudent = setUpDemo(room.engine, {
+    studentName: typeof req.body?.studentName === 'string' ? req.body.studentName : undefined,
+    botCount: req.body?.botCount,
+    autoStart: req.body?.autoStart,
+  });
   schedulePersistRooms();
 
   res.status(201).json({
     roomCode,
     hostToken,
-    demoStudent: me.participant,
+    demoStudent,
   });
 });
 
@@ -197,7 +183,7 @@ app.get('/api/rooms/:code/info', (req, res) => {
     roomCode: room.engine.roomCode,
     phase: room.engine.phase,
     participantsCount: room.engine.participants.size,
-    pairingMode: room.engine.pairingMode,
+    away: awaySeats(room.engine.projectPublicBoard().presence),
   });
 });
 
@@ -222,7 +208,10 @@ app.post('/api/rooms/:code/join', (req, res) => {
 
   const name = typeof req.body?.name === 'string' ? req.body.name : '';
   const allowLateJoin = Boolean(req.body?.allowLateJoin);
-  const joined = room.engine.joinParticipant(name, { pin, allowLateJoin });
+  const seatId = typeof req.body?.seatId === 'string' ? req.body.seatId : '';
+  const joined = seatId
+    ? room.engine.reclaimSeat(seatId)
+    : room.engine.joinParticipant(name, { pin, allowLateJoin });
   if (!joined.ok || !joined.participant) {
     if (pin) {
       const fail = recordPinFailure(room.engine.roomCode, ip);
@@ -238,6 +227,7 @@ app.post('/api/rooms/:code/join', (req, res) => {
     return;
   }
   if (pin) clearPinFailures(room.engine.roomCode, ip);
+  roomManager.awaitStudent(room, joined.participant.id);
   roomManager.broadcastRoomState(room);
   res.status(200).json({
     ok: true,
@@ -280,6 +270,7 @@ app.post('/api/rooms/:code/reconnect', (req, res) => {
     return;
   }
   clearPinFailures(room.engine.roomCode, ip);
+  roomManager.awaitStudent(room, reconnected.participant.id);
   roomManager.broadcastRoomState(room);
   res.json({
     ok: true,
@@ -475,7 +466,19 @@ app.use((err: unknown, req: express.Request, res: express.Response, _next: expre
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 
+// 와이파이가 조용히 끊긴 폰은 닫힘 신호를 보내지 못한다. 5초마다 묻고 답이 없으면 끊는다.
+const alive = new WeakSet<object>();
+const heartbeat = setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!alive.delete(ws)) ws.terminate();
+    else ws.ping();
+  }
+}, 5_000);
+heartbeat.unref();
+
 wss.on('connection', (ws, req) => {
+  alive.add(ws);
+  ws.on('pong', () => alive.add(ws));
   const url = new URL(req.url ?? '/ws', `http://${req.headers.host ?? 'localhost'}`);
   const ip = getClientIp(req);
   let session: ClientSession | null = null;

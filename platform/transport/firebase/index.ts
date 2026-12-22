@@ -9,8 +9,9 @@ import {
   signInAnonymously,
   type Auth,
 } from 'firebase/auth';
-import { connectDatabaseEmulator, getDatabase, type Database } from 'firebase/database';
+import { connectDatabaseEmulator, getDatabase, goOffline, goOnline, type Database } from 'firebase/database';
 import { readFirebaseConfig } from './config.js';
+import type { DemoOptions } from '../../../games/junction/engine/bots.js';
 import type { FirebaseHostSession } from './hostSession.js';
 import {
   fbCreateDemoRoomWith,
@@ -20,7 +21,6 @@ import {
   fbSendPlayerActionWith,
   fbSubscribeDisplayWith,
   fbSubscribePlayerWith,
-  type DemoRoomOptions,
   type DisplayFeedHandlers,
   type PlayerFeedHandlers,
 } from './roomOps.js';
@@ -29,6 +29,8 @@ let app: FirebaseApp | null = null;
 let auth: Auth | null = null;
 let db: Database | null = null;
 let uidPromise: Promise<string> | null = null;
+/** 학생 폰이 지금 Firebase에 이어져 있는지 */
+let connectedNow = false;
 
 /** 같은 탭에서 데모 전환 시 호스트 세션을 유지하기 위한 인메모리 레지스트리 */
 const activeHostSessions = new Map<string, FirebaseHostSession>();
@@ -87,7 +89,7 @@ export async function fbCreateRoom() {
   return fbCreateRoomWith(ensureApp().db, uid);
 }
 
-export async function fbCreateDemoRoom(options: DemoRoomOptions = {}) {
+export async function fbCreateDemoRoom(options: DemoOptions = {}) {
   const uid = await ensureUid();
   const created = await fbCreateDemoRoomWith(ensureApp().db, uid, options);
   // 데모 방은 같은 탭에서 교사/전광판/학생을 전환할 수 있도록 호스트 세션을 미리 열고 유지한다.
@@ -159,7 +161,21 @@ export async function fbSubscribePlayer(
   h: PlayerFeedHandlers,
 ): Promise<() => void> {
   const uid = await ensureUid();
-  return fbSubscribePlayerWith(ensureApp().db, uid, code, h);
+  return fbSubscribePlayerWith(ensureApp().db, uid, code, {
+    ...h,
+    canRedial: () => !activeHostSessions.size,
+    onConnection: (ok) => {
+      connectedNow = ok;
+      h.onConnection(ok);
+    },
+  });
+}
+
+/** 끊겨 있으면 재시도 간격을 기다리지 않고 바로 다시 잇는다. */
+export function fbWake(force = false): void {
+  if (!db || activeHostSessions.size || globalThis.navigator?.onLine === false || (connectedNow && !force)) return;
+  goOffline(db);
+  goOnline(db);
 }
 
 export async function fbSendPlayerAction(

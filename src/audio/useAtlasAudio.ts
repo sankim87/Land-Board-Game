@@ -1,10 +1,11 @@
 import { FINALE_BEATS } from '../components/color-atlas/atlasFinaleBeats.js';
+import { FLIGHT_MS, THROW_WAIT_MS } from '../components/color-atlas/atlasRevealTiming.js';
 import { useEffect } from 'react';
 import { soundEngine, type MusicTrack, type SfxCue } from '../../platform/audio/soundEngine.js';
 import type { AtlasPhase, AtlasPrivateView, AtlasPublicView } from '../../games/color-atlas/engine/atlasGame.js';
 import { useMusic, useOnChange } from './useAudio.js';
 
-/** 컬러 아틀라스 단계 → 배경음악. 마지막 라운드·피버 라운드는 전투 곡. */
+/** 컬러 아틀라스 단계 → 배경음악. 마지막 라운드·피버 라운드는 빠른 곡. */
 export function atlasTrackFor(pub: Pick<AtlasPublicView, 'phase' | 'round' | 'maxRounds' | 'feverRound'> | null): MusicTrack | null {
   if (!pub) return null;
   if (pub.phase === 'LOBBY') return 'atlas-lobby';
@@ -91,8 +92,10 @@ export function useAtlasHostAudio(pub: AtlasPublicView | null): void {
   useOnChange(pub?.phase ?? null, (phase, prev) => {
     const result = pub?.lastReveal;
     if (!prev || phase !== 'REVEAL' || !result || result.round !== pub?.round) return;
-    if (result.capturedKeys.length) soundEngine.play('capture', { delay: result.clashes?.length ? 0.65 : 0.12 });
-    if (result.spotlight) soundEngine.play('card-flip', { delay: result.clashes?.length ? 1.5 : 0.85 });
+    // 물감이 칸에 터지는 순간(hit)과 포위 칸이 뒤집히는 순간에 소리를 맞춘다
+    const hit = ((result.clashes?.length ? THROW_WAIT_MS.contested : THROW_WAIT_MS.plain) + FLIGHT_MS) / 1000;
+    if (result.capturedKeys.length) soundEngine.play('capture', { delay: hit });
+    if (result.spotlight) soundEngine.play('card-flip', { delay: hit + 0.65 });
     else if (result.flippedKeys.length) soundEngine.play('card-flip', { delay: 0.12 });
   });
 

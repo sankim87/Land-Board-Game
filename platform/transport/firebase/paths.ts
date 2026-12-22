@@ -18,13 +18,21 @@ export interface HostLease {
   expiresAt: number;
 }
 
+/** 학생 폰이 살아 있다고 알리는 간격 */
+export const PRESENCE_BEAT_MS = 8_000;
+/** 접속 신호에 이 시간 동안 답이 없으면 폰에 끊김을 띄운다. */
+export const PRESENCE_ACK_MS = 5_000;
+/** 끊긴 동안 새로 잇는 간격. Firebase 기본값은 응답 없는 연결을 30초까지 기다린다. */
+export const PRESENCE_REDIAL_MS = 12_000;
+/** 이만큼 소식이 없으면 끊긴 것으로 본다 (두 번 빠지고도 남는 시간) */
+export const PRESENCE_STALE_MS = 20_000;
+
 export interface RoomMeta {
   hostUid: string;
   createdAt: number;
   phase: string;
   round: number;
   participantsCount: number;
-  pairingMode: string;
   /** 교사 기기 시계 보정값 (서버 시각 - 교사 기기 시각, ms) */
   hostClockOffset: number;
   hostLease?: HostLease | null;

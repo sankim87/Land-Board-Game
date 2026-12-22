@@ -59,19 +59,20 @@ function Student({ card }: { card: StudentCard }) {
 
 /** 전광판: 순위대로 모둠 카드를 놓고 카드마다 학생을 모두 싣는다. */
 export function TurnResultBoard({ b }: { b: Board }) {
-  const crews = b.relay!.turn!.teams;
+  const crews = b.relay!.turn.teams;
   const trains = [...b.trains].sort((a, c) => finalScore(b, c) - finalScore(b, a));
   const scores = trains.map((t) => finalScore(b, t));
   // 두 줄로 놓은 모둠 카드의 학생 줄 수. 많으면 이름과 장점을 한 줄에 붙여 한 화면에 담는다.
   const rows = trains.reduce((sum, t, i) => {
     if (i % 2) return sum;
-    const size = (id?: string) => crews.find((c) => c.id === id)?.crew.length ?? 0;
+    const size = (id?: string) => crews.find((c) => c.id === id)?.crew?.length ?? 0;
     return sum + (trains[i + 1] ? Math.ceil(Math.max(size(t.id), size(trains[i + 1].id)) / 2) : Math.ceil(size(t.id) / 4));
   }, 0);
   return (
-    <section className={'tr-board' + (rows > 6 ? ' is-dense' : '')} aria-label="모둠별 결과와 학생 장점">
+    <section className={'tr-board' + (rows > 8 ? ' is-dense' : '')} aria-label="모둠별 결과와 학생 장점">
       {trains.map((t) => {
-        const x = crews.find((c) => c.id === t.id)!;
+        const x = crews.find((c) => c.id === t.id);
+        if (!x) return null;
         return (
           <article key={t.id} className="tr-team" style={{ ['--team' as string]: t.color }}>
             <h2>
@@ -83,8 +84,8 @@ export function TurnResultBoard({ b }: { b: Board }) {
               <strong>{t.score}점</strong>
             </h2>
             <ul>
-              {x.crew.map((card, i) => (
-                <Student key={i} card={card} />
+              {(x.crew ?? []).map((card) => (
+                <Student key={card.name} card={card} />
               ))}
             </ul>
           </article>
@@ -96,7 +97,7 @@ export function TurnResultBoard({ b }: { b: Board }) {
 
 /** 학생 폰: 내 장점을 크게, 그 아래에 우리 모둠 친구들의 장점을 싣는다. */
 export function TurnResultPhone({ b, mine, strengths }: { b: Board; mine: string; strengths: Strength[] }) {
-  const crew = b.relay!.turn!.teams.find((x) => x.id === mine)?.crew ?? [];
+  const crew = b.relay!.turn.teams.find((x) => x.id === mine)?.crew ?? [];
   return (
     <div className="tr-phone">
       {strengths.length > 0 && (
@@ -122,8 +123,8 @@ export function TurnResultPhone({ b, mine, strengths }: { b: Board; mine: string
         <section className="tr-crew" aria-label="우리 모둠의 장점">
           <h2>우리 모둠의 장점</h2>
           <ul>
-            {crew.map((card, i) => (
-              <Student key={i} card={card} />
+            {crew.map((card) => (
+              <Student key={card.name} card={card} />
             ))}
           </ul>
         </section>

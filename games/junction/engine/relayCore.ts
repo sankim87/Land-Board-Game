@@ -1,10 +1,7 @@
-// 실시간 운행과 턴제가 함께 쓰는 경기 상태와 출제.
+// 경기 상태와 출제.
 import type { JunctionEngine } from './junctionEngine.js';
 import type { CsvQuestion } from '../../../platform/plugin.js';
-import type { Journey } from '../shared/relayMap.js';
-import type { Crossings } from '../shared/signalRace.js';
-import type { RelayWork } from '../shared/relayWorks.js';
-import { relayRates, type EnergyVisibility, type QuizOrder, type RelayStage } from '../shared/relay.js';
+import type { EnergyVisibility, QuizOrder, RelayStage } from '../shared/relay.js';
 import type { TurnState } from './turns.js';
 
 export interface Ticket {
@@ -15,29 +12,21 @@ export interface Ticket {
   feedback?: boolean;
   next?: number;
 }
-export interface Team extends Journey {
-  // Old saved games keep unrestricted delivery until the end of that game.
-  goals?: string[];
+export interface Team {
+  id: string;
+  at: string;
+  /** 모둠 학생. 모두 석탄을 캔다. */
+  miners: string[];
+  goals: string[];
   destination?: string;
   lastRail?: string;
   marks?: string[];
   star?: boolean;
-  id: string;
-  miners: string[];
-  drivers: string[];
-  turn: number;
   steps: number;
   energy: number;
   score: number;
   earned: number;
   deliveries: number;
-  ready: number;
-  queued: string | null;
-  passed: boolean;
-  pending: boolean;
-  reroute: boolean;
-  acceptedRed: boolean;
-  vote: number | null;
 }
 export interface RelayState {
   stage: RelayStage;
@@ -46,25 +35,11 @@ export interface RelayState {
   clock: number;
   last: number;
   serial: number;
-  inner: string[];
-  outer: string[];
   teams: Team[];
   claimed: Record<string, number>;
-  options: string[][];
-  votes: number[];
-  red: string[];
-  crossings: Crossings;
   quizOrder: QuizOrder;
   shuffleChoices: boolean;
-  signals: boolean;
-  /** 공사 구간 켜기 (교사 설정). 예전 저장 게임은 undefined = 끔 */
-  roadworks?: boolean;
-  /** 작전 회의에서 놓고 다음 운행 동안 유지되는 공사 구간 */
-  works?: RelayWork[];
-  /** 직전 운행에서 통행료가 발생한 역 공사 결산 */
-  lastWorks?: { station: string; team: string; paid: string[] }[];
-  /** 턴제 경기의 상태. 없으면 실시간 운행 */
-  turn?: TurnState;
+  turn: TurnState;
   packName: string;
   questions: CsvQuestion[];
   tickets: Record<string, Ticket>;
@@ -106,9 +81,6 @@ export function draw(r: RelayState, pid: string, round: number) {
     issued: r.clock,
     choices: r.shuffleChoices !== false && q.type === 'choice' ? shuffled(q.choices) : q.choices,
   };
-}
-export function rules(r: RelayState) {
-  return r.balanced ? relayRates.balanced : relayRates.standard;
 }
 /** 채점 결과를 문제표에 적고 다음 문제가 열릴 시각을 정한다. */
 export function grade(r: RelayState, pid: string, correct: boolean) {

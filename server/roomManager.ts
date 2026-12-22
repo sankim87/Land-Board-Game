@@ -1,11 +1,10 @@
 import { relayAction } from '../games/junction/engine/relay.js';
 import { isLiveStage } from '../games/junction/shared/relay.js';
-import { runBotActionsForPhase, spawnBots } from '../games/junction/engine/bots.js';
+import { spawnBots } from '../games/junction/engine/bots.js';
 import {
   JunctionEngine,
   type JunctionEngineSnapshot,
 } from '../games/junction/engine/junctionEngine.js';
-import type { BuildChoice, OfferType, PairingMode } from '../games/junction/shared/types.js';
 import { parseCsvText } from '../platform/csv/parser.js';
 import { SAMPLE_CSV_PACKS, getSamplePackQuestions } from '../platform/csv/samples.js';
 
@@ -24,16 +23,15 @@ export interface ClientSession {
 export interface RoomRecord {
   engine: JunctionEngine;
   clients: Set<ClientSession>;
+  awaitingStudent?: Map<string, number>;
   createdAt: number;
   lastActivityAt: number;
-  botActedPhaseKey: string | null;
 }
 
 export interface SerializedRoomRecord {
   engine: JunctionEngineSnapshot;
   createdAt: number;
   lastActivityAt: number;
-  botActedPhaseKey: string | null;
 }
 
 function randomHex(byteLength: number): string {
@@ -59,20 +57,6 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 function parseFiniteNumber(v: unknown): number | null {
   if (typeof v !== 'number' || !Number.isFinite(v)) return null;
   return v;
-}
-
-function parseBuildChoice(v: unknown): BuildChoice | null {
-  if (!isPlainObject(v)) return null;
-  if (v.kind === 'none') return { kind: 'none' };
-  if (v.kind === 'maintenance') return { kind: 'maintenance' };
-  if (v.kind === 'build' && typeof v.edgeId === 'string' && v.edgeId.trim().length > 0) {
-    return {
-      kind: 'build',
-      edgeId: v.edgeId,
-      usePriorityBoost: Boolean(v.usePriorityBoost),
-    };
-  }
-  return null;
 }
 
 export class RoomManager {
@@ -108,23 +92,17 @@ export class RoomManager {
       clients: new Set(),
       createdAt: Date.now(),
       lastActivityAt: Date.now(),
-      botActedPhaseKey: null,
     });
     this.markDirty();
     return { roomCode: code, hostToken };
   }
 
-  public adoptRoom(
-    engine: JunctionEngine,
-    botActedPhaseKey: string | null = null,
-    createdAt = Date.now(),
-  ): RoomRecord {
+  public adoptRoom(engine: JunctionEngine, createdAt = Date.now()): RoomRecord {
     const record: RoomRecord = {
       engine,
       clients: new Set(),
       createdAt,
       lastActivityAt: Date.now(),
-      botActedPhaseKey,
     };
     this.rooms.set(engine.roomCode, record);
     return record;
@@ -135,7 +113,6 @@ export class RoomManager {
       engine: r.engine.exportSnapshot(),
       createdAt: r.createdAt,
       lastActivityAt: r.lastActivityAt,
-      botActedPhaseKey: r.botActedPhaseKey,
     }));
   }
 
@@ -154,7 +131,7 @@ export class RoomManager {
             p.disconnectedAt = p.disconnectedAt ?? now;
           }
         }
-        const room = this.adoptRoom(engine, rec.botActedPhaseKey ?? null, rec.createdAt ?? now);
+        const room = this.adoptRoom(engine, rec.createdAt ?? now);
         room.lastActivityAt = rec.lastActivityAt ?? now;
         restored += 1;
       } catch {
@@ -182,12 +159,19 @@ export class RoomManager {
     }));
   }
 
+  /** 입장 응답 후 구독하지 못한 기기가 자리를 계속 점유하지 않게 한다. */
+  public awaitStudent(room: RoomRecord, playerId: string, timeoutMs = 20_000): void {
+    if ([...room.clients].some((c) => c.role === 'student' && c.playerId === playerId)) return;
+    (room.awaitingStudent ??= new Map()).set(playerId, Date.now() + timeoutMs);
+  }
+
   public attachClient(session: ClientSession): void {
     const room = this.rooms.get(session.roomCode);
     if (!room) return;
     room.clients.add(session);
     room.lastActivityAt = Date.now();
     if (session.role === 'student' && session.playerId) {
+      room.awaitingStudent?.delete(session.playerId);
       const p = room.engine.participants.get(session.playerId);
       if (p && !p.connected) {
         p.connected = true;
@@ -223,8 +207,8 @@ export class RoomManager {
 
   /**
    * Sends STRICTLY role-projected view to a single client.
-   * Public Display NEVER receives private offers/wallets/prices!
-   * Student NEVER receives another student's private offers/receipts!
+   * Public Display NEVER receives PINs or a team's secret plan!
+   * Student NEVER receives another team's plan!
    */
   public sendStateToClient(room: RoomRecord, client: ClientSession): void {
     if (client.role === 'display') {
@@ -272,44 +256,30 @@ export class RoomManager {
     }
   }
 
-  private triggerBotsIfNeeded(room: RoomRecord): boolean {
-    if (room.engine.relay) return false;
-    const phaseKey = `${room.engine.isPractice ? 'P' : 'M'}_${room.engine.round}_${room.engine.phase}`;
-    if (room.botActedPhaseKey === phaseKey) return false;
-    if (
-      room.engine.phase === 'QUIZ' ||
-      room.engine.phase === 'NEGOTIATE' ||
-      room.engine.phase === 'FINALIZE'
-    ) {
-      // Let bots act after 3 seconds of phase start so classroom feels alive & human players can act too
-      const elapsed = room.engine.phaseDurationSec - room.engine.timerRemainingSec;
-      if (elapsed >= 3) {
-        room.botActedPhaseKey = phaseKey;
-        runBotActionsForPhase(room.engine);
-        return true;
-      }
-    }
-    return false;
-  }
-
   /**
    * Immediately catches up timers when a teacher browser tab returns from background throttling.
    */
   public tickNow(): void {
     const now = Date.now();
-    for (const room of this.rooms.values()) {
-      if (room.engine.phase !== 'LOBBY' && room.engine.phase !== 'DEBRIEF') {
-        const res = room.engine.syncClockNow(now);
-        if (res.phaseChanged) {
-          room.botActedPhaseKey = null;
-        }
-        const botsActed = this.triggerBotsIfNeeded(room);
-        if (res.phaseChanged || botsActed || (isLiveStage(room.engine.relay?.stage) && res.changed)) {
-          this.broadcastRoomState(room);
-        } else if (res.changed) {
-          this.broadcastTimerTick(room);
-        }
-      }
+    for (const room of this.rooms.values()) this.tickRoom(room, now);
+  }
+
+  /** 단계가 바뀌었거나 판이 움직이는 단계(채굴·관람)에서만 전체 상태를 보낸다. 나머지는 시계만 보낸다. */
+  private tickRoom(room: RoomRecord, now: number): void {
+    let expired = false;
+    for (const [id, deadline] of room.awaitingStudent ?? []) {
+      if (now < deadline) continue;
+      room.awaitingStudent!.delete(id);
+      room.engine.markDisconnected(id);
+      expired = true;
+    }
+    if (expired) this.broadcastRoomState(room);
+    if (room.engine.phase !== 'PLAY') return;
+    const tick = room.engine.syncClockNow(now);
+    if (tick.phaseChanged || (tick.changed && isLiveStage(room.engine.relay?.stage))) {
+      this.broadcastRoomState(room);
+    } else if (tick.changed) {
+      this.broadcastTimerTick(room);
     }
   }
 
@@ -322,42 +292,7 @@ export class RoomManager {
         this.markDirty();
         continue;
       }
-
-      if (room.engine.phase !== 'LOBBY' && room.engine.phase !== 'DEBRIEF') {
-        const botsActed = this.triggerBotsIfNeeded(room);
-        const prevSec = room.engine.timerRemainingSec;
-        const tick = room.engine.tickSecond();
-        if (tick.phaseChanged) {
-          room.botActedPhaseKey = null;
-        }
-
-        // Full broadcast only when structural state changes (phase change, bots acted,
-        // hotspot turns on at 30s in NEGOTIATE, or an offline partner crosses 15s grace).
-        const hotspotTurnedOn =
-          room.engine.phase === 'NEGOTIATE' && prevSec > 30 && room.engine.timerRemainingSec <= 30;
-        let takeoverCrossed = false;
-        for (const p of room.engine.participants.values()) {
-          if (!p.connected && !p.isBot && typeof p.disconnectedAt === 'number') {
-            const elapsed = now - p.disconnectedAt;
-            if (elapsed >= 15_000 && elapsed < 16_500) {
-              takeoverCrossed = true;
-              break;
-            }
-          }
-        }
-
-        if (
-          tick.phaseChanged ||
-          botsActed ||
-          hotspotTurnedOn ||
-          takeoverCrossed ||
-          (isLiveStage(room.engine.relay?.stage) && !room.engine.paused)
-        ) {
-          this.broadcastRoomState(room);
-        } else {
-          this.broadcastTimerTick(room);
-        }
-      }
+      this.tickRoom(room, now);
     }
   }
 
@@ -387,7 +322,6 @@ export class RoomManager {
 
     const msg = parsed;
     const action = typeof msg.action === 'string' ? msg.action : '';
-    const actionId = typeof msg.actionId === 'string' ? msg.actionId : undefined;
     const engine = room.engine;
     const relayStateBefore = engine.relay
       ? `${engine.phase}:${engine.relay.stage}:${engine.relay.last}`
@@ -399,24 +333,15 @@ export class RoomManager {
     };
 
     try {
-      if (engine.relay || action === 'teacher:startRelay') {
+      const management = ['teacher:kickParticipant', 'teacher:unkickParticipant', 'teacher:resetPin', 'teacher:setTutorialSync'].includes(action);
+      if ((engine.relay && !management) || action === 'teacher:startRelay') {
         result = relayAction(engine, session.role, session.playerId, action, msg);
-        if (result.ok && (action === 'teacher:startRelay' || action === 'teacher:returnToLobby')) {
-          room.botActedPhaseKey = null;
-        }
       } else if (action.startsWith('teacher:')) {
         if (session.role !== 'teacher') {
           this.sendJson(session.ws, { type: 'error', message: '교사 권한이 필요해요.' });
           return;
         }
         switch (action) {
-          case 'teacher:setPairingMode':
-            if (typeof msg.mode !== 'string') {
-              result = { ok: false, error: '올바른 편성 모드를 선택해 주세요.' };
-            } else {
-              result = engine.setPairingMode(msg.mode as PairingMode);
-            }
-            break;
           case 'teacher:swapParticipants':
             if (typeof msg.playerIdA !== 'string' || typeof msg.playerIdB !== 'string') {
               result = { ok: false, error: '순서를 바꿀 참가자 정보가 필요해요.' };
@@ -462,117 +387,16 @@ export class RoomManager {
             result = { ok: true, notice: `가상 학생 봇 ${added}명이 입장했어요.` };
             break;
           }
-          case 'teacher:startGame': {
-            let totalRounds: number | undefined;
-            if (msg.totalRounds !== undefined) {
-              const parsedRounds = parseFiniteNumber(msg.totalRounds);
-              if (parsedRounds === null) {
-                result = { ok: false, error: '라운드 수는 유효한 숫자여야 해요.' };
-                break;
-              }
-              totalRounds = parsedRounds;
-            }
-            room.botActedPhaseKey = null;
-            result = engine.startGame({
-              practice: Boolean(msg.practice),
-              totalRounds,
-              force: Boolean(msg.force),
-            });
-            break;
-          }
-          case 'teacher:updateSettings': {
-            const patch: Record<string, unknown> = {};
-            if (typeof msg.mapVariation === 'string') patch.mapVariation = msg.mapVariation;
-            if (typeof msg.mysteryBoxes === 'string') patch.mysteryBoxes = msg.mysteryBoxes;
-            if (typeof msg.secretMissions === 'boolean') patch.secretMissions = msg.secretMissions;
-            for (const key of ['rounds', 'quizSec', 'negotiateSec', 'finalizeSec', 'resolveSec']) {
-              if (msg[key] === undefined) continue;
-              const n = parseFiniteNumber(msg[key]);
-              if (n === null) {
-                patch.__invalid = true;
-                break;
-              }
-              patch[key] = Math.trunc(n);
-            }
-            result = patch.__invalid
-              ? { ok: false, error: '설정 값은 유효한 숫자여야 해요.' }
-              : engine.updateSettings(patch as Parameters<typeof engine.updateSettings>[0]);
-            break;
-          }
-          case 'teacher:setTotalRounds': {
-            const n = parseFiniteNumber(msg.totalRounds);
-            result =
-              n === null
-                ? { ok: false, error: '라운드 수는 유효한 숫자여야 해요.' }
-                : engine.setTotalRounds(Math.trunc(n));
-            break;
-          }
-          case 'teacher:setRelayLobby':
-            if (engine.phase === 'LOBBY' && typeof msg.live === 'boolean') {
-              engine.relayLobby = msg.live;
-              if (typeof msg.turns === 'boolean') engine.relayTurns = msg.turns;
-              const wasBriefing = engine.tutorialSync.active;
-              const syncRes = engine.setTutorialSync({ active: false, stepIdx: 0, beatIdx: 0 });
-              result = wasBriefing ? syncRes : { ok: true };
-            }
-            break;
           case 'teacher:setTutorialSync': {
             const active = typeof msg.active === 'boolean' ? msg.active : undefined;
             const stepIdx = msg.stepIdx === undefined ? undefined : parseFiniteNumber(msg.stepIdx) ?? undefined;
             const beatIdx = msg.beatIdx === undefined ? undefined : parseFiniteNumber(msg.beatIdx) ?? undefined;
-            result = engine.setTutorialSync({ active, stepIdx, beatIdx, relay: engine.phase === 'LOBBY' && engine.relayLobby });
+            result = engine.setTutorialSync({ active, stepIdx, beatIdx });
             break;
           }
           case 'teacher:returnToLobby':
-            room.botActedPhaseKey = null;
             engine.returnToLobby();
             result = { ok: true, notice: '로비로 돌아왔어요.' };
-            break;
-          case 'teacher:advancePhase':
-            // Ensure bots complete their choices before teacher forces phase end
-            if (
-              engine.phase === 'QUIZ' ||
-              engine.phase === 'NEGOTIATE' ||
-              engine.phase === 'FINALIZE'
-            ) {
-              runBotActionsForPhase(engine);
-            }
-            room.botActedPhaseKey = null;
-            result = engine.advancePhase();
-            break;
-          case 'teacher:adjustTimer': {
-            const deltaSec = msg.deltaSec === undefined ? 30 : parseFiniteNumber(msg.deltaSec);
-            if (deltaSec === null) {
-              result = { ok: false, error: '올바른 시간 조정 값이 아니에요.' };
-            } else {
-              result = engine.adjustTimer(deltaSec);
-            }
-            break;
-          }
-          case 'teacher:togglePause':
-            result = engine.togglePause();
-            break;
-          case 'teacher:adjustTrain': {
-            const creditDelta = msg.creditDelta === undefined ? 0 : parseFiniteNumber(msg.creditDelta);
-            const scoreDelta = msg.scoreDelta === undefined ? 0 : parseFiniteNumber(msg.scoreDelta);
-            if (typeof msg.trainId !== 'string' || creditDelta === null || scoreDelta === null) {
-              result = { ok: false, error: '열차 조정 값이 올바르지 않아요.' };
-            } else {
-              result = engine.applyTeacherAdjustment(
-                msg.trainId,
-                creditDelta,
-                scoreDelta,
-                typeof msg.reason === 'string' ? msg.reason : '',
-              );
-            }
-            break;
-          }
-          case 'teacher:toggleTakeover':
-            if (typeof msg.trainId !== 'string') {
-              result = { ok: false, error: '열차 ID가 필요해요.' };
-            } else {
-              result = engine.togglePartnerTakeover(msg.trainId);
-            }
             break;
           case 'teacher:kickParticipant':
             if (typeof msg.playerId !== 'string') {
@@ -595,163 +419,11 @@ export class RoomManager {
               result = engine.resetParticipantPin(msg.playerId);
             }
             break;
-          case 'teacher:runBotsNow':
-            runBotActionsForPhase(engine);
-            result = { ok: true, notice: '봇 참가자들이 현재 단계 선택을 마쳤어요.' };
-            break;
           default:
             break;
         }
       } else if (action.startsWith('student:')) {
-        // -------------------- STUDENT COMMANDS --------------------
-        if (session.role !== 'student' || !session.playerId) {
-          this.sendJson(session.ws, { type: 'error', message: '학생 세션이 필요해요.' });
-          return;
-        }
-        const pid = session.playerId;
-        switch (action) {
-          case 'student:submitQuiz':
-            if (typeof msg.questionId !== 'string' || typeof msg.answer !== 'string') {
-              result = { ok: false, error: '문항과 답안이 올바르지 않아요.' };
-            } else {
-              result = engine.submitQuizAnswer(pid, msg.questionId, msg.answer, actionId);
-            }
-            break;
-          case 'student:chooseQuizReward':
-            if (typeof msg.choice !== 'string') {
-              result = { ok: false, error: '올바른 보상 선택이 아니에요.' };
-            } else {
-              result = engine.chooseQuizReward(
-                pid,
-                msg.choice as 'preview' | 'credit' | 'both' | 'two_credits',
-              );
-            }
-            break;
-          case 'student:upsertPublicPosting': {
-            const price = parseFiniteNumber(msg.price);
-            if (
-              typeof msg.edgeId !== 'string' ||
-              (msg.intent !== 'buy' && msg.intent !== 'sell') ||
-              price === null
-            ) {
-              result = { ok: false, error: '공개 요청 입력값이 올바르지 않아요.' };
-            } else {
-              result = engine.upsertPublicPosting(pid, msg.edgeId, msg.intent, price, actionId);
-            }
-            break;
-          }
-          case 'student:removePublicPosting':
-            result = engine.removePublicPosting(pid);
-            break;
-          case 'student:agreePublicPosting':
-            if (typeof msg.postingId !== 'string') {
-              result = { ok: false, error: '공개 요청 ID가 필요해요.' };
-            } else {
-              result = engine.agreeToPublicPosting(pid, msg.postingId, actionId);
-            }
-            break;
-          case 'student:createOffer': {
-            const offerType = typeof msg.type === 'string' ? (msg.type as OfferType) : null;
-            const price =
-              offerType === 'mutual_swap'
-                ? 0
-                : parseFiniteNumber(msg.price);
-            if (
-              typeof msg.targetTrainId !== 'string' ||
-              !offerType ||
-              price === null
-            ) {
-              result = { ok: false, error: '제안 형식이 올바르지 않아요.' };
-            } else {
-              result = engine.createPrivateOffer(
-                pid,
-                {
-                  targetTrainId: msg.targetTrainId,
-                  type: offerType,
-                  roleAsSeller: Boolean(msg.roleAsSeller),
-                  price,
-                  edgeHintId: typeof msg.edgeHintId === 'string' ? msg.edgeHintId : undefined,
-                },
-                actionId,
-              );
-            }
-            break;
-          }
-          case 'student:respondOffer': {
-            if (typeof msg.offerId !== 'string' || typeof msg.decision !== 'string') {
-              result = { ok: false, error: '거래 응답 형식이 올바르지 않아요.' };
-              break;
-            }
-            let counterPrice: number | undefined;
-            if (msg.counterPrice !== undefined) {
-              const parsedPrice = parseFiniteNumber(msg.counterPrice);
-              if (parsedPrice === null) {
-                result = { ok: false, error: '역제안 가격은 유효한 숫자여야 해요.' };
-                break;
-              }
-              counterPrice = parsedPrice;
-            }
-            result = engine.respondToOffer(
-              pid,
-              msg.offerId,
-              msg.decision as 'accept' | 'reject' | 'withdraw' | 'counter',
-              counterPrice,
-              actionId,
-            );
-            break;
-          }
-          case 'student:setBuildChoice': {
-            const choice = parseBuildChoice(msg.choice);
-            if (!choice) {
-              result = { ok: false, error: '선로 건설/정비 선택 형식이 올바르지 않아요.' };
-            } else {
-              result = engine.setBuildChoice(pid, choice, actionId);
-            }
-            break;
-          }
-          case 'student:setRoute':
-            if (
-              !Array.isArray(msg.routeEdgeIds) ||
-              !msg.routeEdgeIds.every((id) => typeof id === 'string')
-            ) {
-              result = { ok: false, error: '운행 경로 형식이 올바르지 않아요.' };
-            } else {
-              result = engine.setRouteDraft(
-                pid,
-                msg.routeEdgeIds as string[],
-                Boolean(msg.lock),
-                actionId,
-              );
-            }
-            break;
-          case 'student:setFinalPass':
-            result = engine.setFinalPassChoice(
-              pid,
-              {
-                offerId: typeof msg.offerId === 'string' ? msg.offerId : null,
-                freePassTrainId:
-                  typeof msg.freePassTrainId === 'string' ? msg.freePassTrainId : null,
-                lock: typeof msg.lock === 'boolean' ? msg.lock : undefined,
-              },
-              actionId,
-            );
-            break;
-          case 'student:submitBonusQuiz':
-            if (typeof msg.answer !== 'string') {
-              result = { ok: false, error: '답안이 올바르지 않아요.' };
-            } else {
-              result = engine.submitBonusQuiz(pid, msg.answer, actionId);
-            }
-            break;
-          case 'student:secretTap':
-            result = engine.secretTap(pid);
-            break;
-          case 'student:partnerNote':
-            result = engine.sendPartnerNote(pid, typeof msg.note === 'string' ? msg.note : '');
-            break;
-          default:
-            break;
-        }
+        result = { ok: false, error: '아직 경기가 시작되지 않았어요.' };
       }
     } catch (err) {
       console.error(`[RoomManager] handleMessage error (${action}):`, err);

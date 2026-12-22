@@ -9,7 +9,7 @@ export interface StudentRecord {
   hard: number;
   streak: number;
   bestStreak: number;
-  /** 캔 석탄(E) */
+  /** 정답으로 채굴한 횟수 */
   dug: number;
   /** 고른 길로 끝낸 배송 */
   guided: number;
@@ -93,7 +93,7 @@ const KINDS: Kind[] = [
   { id: 'hard', title: '고난도 해결사', weight: 0.95, value: (r) => (r.hard >= 2 ? r.hard : 0), proof: (r) => `어려운 문제 ${r.hard}개` },
   { id: 'streak', title: '놀라운 집중력', weight: 0.95, value: (r) => (r.bestStreak >= 3 ? r.bestStreak : 0), proof: (r) => `${r.bestStreak}문제 연속 정답` },
   { id: 'grow', title: '성장하는 승무원', weight: 1, value: growth, proof: (r) => `정답률 ${growth(r)}%p 상승` },
-  { id: 'dig', title: '든든한 광부', weight: 0.9, value: (r) => (correct(r) ? Math.floor(r.dug / 10) : 0), proof: (r) => `석탄 ${(Math.floor(r.dug / 10) / 10).toFixed(1)}칸 채굴` },
+  { id: 'dig', title: '든든한 광부', weight: 0.9, value: (r) => r.dug, proof: (r) => `정답으로 ${r.dug}번 채굴` },
   { id: 'pay', title: '통 큰 승무원', weight: 0.9, value: (r) => r.paid, proof: (r) => `길막기에 석탄 ${r.paid}칸` },
   { id: 'steady', title: '끈기 있는 도전자', weight: 0.8, value: answered, proof: (r) => `문제 ${answered(r)}개 도전` },
 ];
@@ -128,10 +128,12 @@ export function pickStrengths(seats: ReportSeat[], count = 3): Record<string, St
   const out: Record<string, Strength[]> = {};
   // 고를 것이 적은 학생부터 정해야 모둠 안에서 덜 겹친다.
   for (const { seat, found } of [...lists].sort((a, b) => a.found.length - b.found.length)) {
-    const cost = (id: string) => 0.4 * (used.get(seat.team + id) ?? 0);
-    const picks = found.sort((a, b) => b.fit - cost(b.s.id) - (a.fit - cost(a.s.id))).map((x) => x.s);
+    const cost = (id: string) => 0.4 * (used.get(`${seat.team}:${id}`) ?? 0);
+    const picks = found
+      .sort((a, b) => Number(b.s.best) - Number(a.s.best) || b.fit - cost(b.s.id) - (a.fit - cost(a.s.id)))
+      .map((x) => x.s);
     if (!picks.length) picks.push(CREW);
-    const key = seat.team + picks[0].id;
+    const key = `${seat.team}:${picks[0].id}`;
     used.set(key, (used.get(key) ?? 0) + 1);
     out[seat.id] = picks.slice(0, count);
   }

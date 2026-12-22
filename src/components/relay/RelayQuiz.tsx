@@ -21,6 +21,7 @@ export function RelayQuiz({
   onAnswer: (answer: string, serial: number) => void;
 }) {
   const [pending, setPending] = useState<number | null>(null);
+  const [picked, setPicked] = useState('');
   useEffect(() => setPending(null), [q.serial, q.feedback, error]);
   useEffect(() => {
     if (pending === null) return undefined;
@@ -31,6 +32,7 @@ export function RelayQuiz({
   const answer = (value: string) => {
     if (locked || !value.trim()) return;
     setPending(q.serial);
+    setPicked(value);
     onAnswer(value.trim(), q.serial);
   };
   return (
@@ -66,7 +68,7 @@ export function RelayQuiz({
         </form>
       ) : (
         q.choices.map((c, i) => (
-          <button key={i} disabled={locked} onClick={() => answer(c)}>
+          <button key={i} className={pending === q.serial && picked === c ? 'is-sent' : undefined} disabled={locked} onClick={() => answer(c)}>
             <span>{i + 1}</span>
             {c}
           </button>

@@ -13,12 +13,16 @@ import {
   serverTimestamp,
   set,
   update,
+  goOffline,
+  goOnline,
 } from 'firebase/database';
+import type { DemoOptions } from '../../../games/junction/engine/bots.js';
 import type {
-  PairingMode,
   PublicBoardView,
   StudentPrivateView,
 } from '../../../games/junction/shared/types.js';
+import { PRESENCE_ACK_MS, PRESENCE_BEAT_MS, PRESENCE_REDIAL_MS } from './paths.js';
+import { awaySeats, type AwaySeat } from '../awaySeats.js';
 import { packWire, unpackWire } from '../wireCodec.js';
 import type { HostSnapshot } from './hostSession.js';
 import {
@@ -113,7 +117,6 @@ export async function fbCreateRoomWith(
       phase: engineSnap.phase,
       round: engineSnap.round,
       participantsCount: engineSnap.participants.size,
-      pairingMode: engineSnap.pairingMode,
       hostClockOffset: 0,
       v: 1,
     };
@@ -138,7 +141,6 @@ export async function fbCreateRoomWith(
       v: 1,
       hostToken,
       engine: engineSnap,
-      botActedPhaseKey: null,
       createdAt: Date.now(),
       bindings: {},
       toastSeq: 0,
@@ -161,14 +163,6 @@ export async function fbCreateRoomWith(
   );
 }
 
-export interface DemoRoomOptions {
-  studentName?: string;
-  botCount?: number;
-  pairingMode?: PairingMode;
-  autoStart?: boolean;
-  startNegotiate?: boolean;
-}
-
 /**
  * Firebase 모드 원클릭 3화면 체험 방 개설.
  * 교사 본인의 익명 uid를 체험 학생에게 미리 바인딩해 두어 같은 탭에서 교사/전광판/학생 전환이 즉시 된다.
@@ -176,22 +170,18 @@ export interface DemoRoomOptions {
 export async function fbCreateDemoRoomWith(
   db: Database,
   uid: string,
-  options: DemoRoomOptions = {},
+  options: DemoOptions = {},
 ): Promise<{
   roomCode: string;
   hostToken: string;
   demoStudent: { id: string; name: string; pin: string };
 }> {
   void sweepOldRooms(db);
-  const [{ RoomManager }, { runBotActionsForPhase, spawnBots }] = await Promise.all([
+  const [{ RoomManager }, { setUpDemo }] = await Promise.all([
     import('../../../server/roomManager.js'),
     import('../../../games/junction/engine/bots.js'),
   ]);
 
-  const studentName = options.studentName?.trim() || '지우(나)';
-  const rawBotCount = Number(options.botCount ?? 5);
-  const botCount = Number.isFinite(rawBotCount) ? Math.max(3, Math.min(23, Math.trunc(rawBotCount))) : 5;
-  const pairingMode: PairingMode = options.pairingMode === 'pair' ? 'pair' : 'auto';
   const buf = new Uint32Array(1);
 
   for (let attempt = 0; attempt < 8; attempt += 1) {
@@ -201,19 +191,7 @@ export async function fbCreateDemoRoomWith(
     const temp = new RoomManager(false);
     const { hostToken } = temp.createRoom(code);
     const room = temp.getRoom(code)!;
-    room.engine.setPairingMode(pairingMode);
-    // B-3: Generate random unique PIN instead of hardcoded '1234'
-    const joined = room.engine.joinParticipant(studentName);
-    const me = joined.participant!;
-    spawnBots(room.engine, botCount);
-    if (options.autoStart !== false) {
-      room.engine.startGame({ practice: false, totalRounds: 5 });
-      if (options.startNegotiate) {
-        runBotActionsForPhase(room.engine);
-        room.engine.advancePhase();
-        runBotActionsForPhase(room.engine);
-      }
-    }
+    const me = setUpDemo(room.engine, options);
     const engineSnap = room.engine.exportSnapshot();
     const initialPub = room.engine.projectPublicBoard();
     const initialPrivFull = room.engine.projectStudentPrivate(me.id);
@@ -225,7 +203,6 @@ export async function fbCreateDemoRoomWith(
       phase: engineSnap.phase,
       round: engineSnap.round,
       participantsCount: engineSnap.participants.size,
-      pairingMode: engineSnap.pairingMode,
       hostClockOffset: 0,
       v: 1,
     };
@@ -250,7 +227,6 @@ export async function fbCreateDemoRoomWith(
       v: 1,
       hostToken,
       engine: engineSnap,
-      botActedPhaseKey: null,
       createdAt: Date.now(),
       bindings: { [uid]: me.id },
       toastSeq: 0,
@@ -295,8 +271,8 @@ export interface RoomPeekResult {
   phase: string;
   round: number;
   participantsCount: number;
-  pairingMode: string;
   game?: 'junction' | 'color-atlas';
+  away?: AwaySeat[];
 }
 
 export async function fbPeekRoomWith(
@@ -307,12 +283,17 @@ export async function fbPeekRoomWith(
   if (!/^\d{6}$/.test(clean)) return 'NOT_FOUND';
   const meta = (await get(ref(db, `${roomPath(clean)}/meta`))).val() as RoomMeta | null;
   if (!meta) return 'NOT_FOUND';
+  let away: AwaySeat[] | undefined;
+  if ((meta.game ?? 'junction') === 'junction' && meta.phase !== 'LOBBY') {
+    const pub = (await get(ref(db, `${roomPath(clean)}/pub`))).val() as unknown;
+    away = awaySeats(safeUnpack<PublicBoardView>(pub, null)?.presence);
+  }
   return {
+    away,
     roomCode: clean,
     phase: meta.phase,
     round: meta.round ?? 0,
     participantsCount: meta.participantsCount ?? 0,
-    pairingMode: meta.pairingMode ?? 'auto',
     game: meta.game ?? 'junction',
   };
 }
@@ -493,6 +474,7 @@ export function fbSubscribeDisplayWith(
 }
 
 export interface PlayerFeedHandlers {
+  canRedial?: () => boolean;
   onState: (view: StudentPrivateView | null) => void;
   onToast: (ok: boolean, message: string) => void;
   onConnection: (connected: boolean) => void;
@@ -515,6 +497,14 @@ export function fbSubscribePlayerWith(
   let myOffset = 0;
   let toastPrimed = false;
   let lastToastId: number | null = null;
+  let online = false;
+  /** 답을 기다리는 접속 신호를 보낸 시각. 0이면 기다리지 않는다. */
+  let waiting = 0;
+  let silent = false;
+  let acknowledged = false;
+  /** 마지막으로 새로 이은 시각 */
+  let dialed = Date.now();
+  let closed = false;
   const unsubs: Unsubscribe[] = [];
 
   const emit = () => {
@@ -529,18 +519,71 @@ export function fbSubscribePlayerWith(
     });
   };
 
+  // 이전 연결의 늦은 응답이 새 연결 상태를 덮어쓰지 않게 한다.
+  let generation = 0;
+  let registered = false;
+  const beat = async () => {
+    if (!online || waiting || closed) return;
+    const current = generation;
+    waiting = Date.now();
+    try {
+      if (!registered) {
+        await onDisconnect(presRef).remove();
+        if (closed || current !== generation) return;
+        registered = true;
+      }
+      await set(presRef, { at: serverTimestamp() });
+      if (closed || current !== generation) return;
+      waiting = 0;
+      if (!acknowledged || silent) h.onConnection(true);
+      acknowledged = true;
+      silent = false;
+    } catch {
+      if (closed || current !== generation) return;
+      waiting = 0;
+      silent = true;
+      h.onConnection(false);
+    }
+  };
   unsubs.push(
     onValue(ref(db, '.info/connected'), (s) => {
-      const ok = s.val() === true;
-      h.onConnection(ok);
-      if (ok) {
-        onDisconnect(presRef)
-          .remove()
-          .then(() => set(presRef, { at: serverTimestamp() }))
-          .catch(() => undefined);
-      }
+      generation++;
+      online = s.val() === true;
+      dialed = Date.now();
+      waiting = 0;
+      registered = false;
+      acknowledged = false;
+      silent = false;
+      if (online) void beat();
+      else h.onConnection(false);
     }),
   );
+  const beatTimer = setInterval(beat, PRESENCE_BEAT_MS);
+  const redial = () => {
+    if (globalThis.navigator?.onLine === false || h.canRedial?.() === false) return;
+    dialed = Date.now();
+    goOffline(db);
+    goOnline(db);
+  };
+  // 신호에 5초 동안 답이 없으면 학생에게 알린다. 10초가 되면 새로 잇고, 이어질 때까지 12초마다 다시 잇는다.
+  let lastCheck = Date.now();
+  const checkTimer = setInterval(() => {
+    const now = Date.now();
+    // 화면이 꺼졌다 켜진 시간은 세지 않는다.
+    if (waiting && now - lastCheck > 3_000) waiting = now;
+    lastCheck = now;
+    if (online && waiting && !silent && now - waiting > PRESENCE_ACK_MS) {
+      silent = true;
+      h.onConnection(false);
+    }
+    const stuck = online ? waiting && now - waiting > PRESENCE_ACK_MS * 2 : true;
+    if (stuck && now - dialed > PRESENCE_REDIAL_MS) redial();
+  }, 1_000);
+  unsubs.push(() => {
+    closed = true;
+    clearInterval(beatTimer);
+    clearInterval(checkTimer);
+  });
   unsubs.push(
     onValue(ref(db, '.info/serverTimeOffset'), (s) => {
       myOffset = Number(s.val() ?? 0);

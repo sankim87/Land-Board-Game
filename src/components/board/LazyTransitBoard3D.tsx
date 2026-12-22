@@ -1,22 +1,9 @@
 import React, { Suspense } from 'react';
-import type {
-  PublicBoardView,
-  PublicPosting,
-  RailEdge,
-} from '../../../games/junction/shared/types.js';
+import type { PublicBoardView } from '../../../games/junction/shared/types.js';
 import { TransitBoardCanvas } from './TransitBoardCanvas.js';
 
 export interface LazyTransitBoardProps {
   board: PublicBoardView;
-  highlightTrainId?: string | null;
-  selectedEdgeId?: string | null;
-  draftRouteEdgeIds?: string[];
-  buildableEdgeIds?: Set<string>;
-  selectedBuildEdgeId?: string | null;
-  compact?: boolean;
-  animateResolve?: boolean;
-  onEdgeClick?: (edge: RailEdge) => void;
-  onPostingClick?: (posting: PublicPosting) => void;
 }
 
 const TransitBoard3DLazy = React.lazy(() =>
@@ -29,7 +16,7 @@ const TransitBoard3DLazy = React.lazy(() =>
  */
 export const LazyTransitBoard3D: React.FC<LazyTransitBoardProps> = (props) => {
   return (
-    <Suspense fallback={<TransitBoardCanvas {...props} />}>
+    <Suspense fallback={<TransitBoardCanvas {...props} fill />}>
       <TransitBoard3DLazy {...props} />
     </Suspense>
   );

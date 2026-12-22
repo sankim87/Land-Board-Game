@@ -197,97 +197,70 @@ async function main() {
   await denied('남 이름으로 행동 보내기', set(ref(a.db, `${base}/act/${b.uid}/zzz`), { p: '{}', at: Date.now() }));
   await denied('미입장 기기 행동 보내기', set(ref(extra.db, `${base}/act/${extra.uid}/zzz`), { p: '{}', at: Date.now() }));
   await denied('방 삭제 시도', set(ref(a.db, base), null));
-  const own = await get(ref(a.db, `${base}/priv/${a.uid}`));
-  assert.equal(typeof own.val(), 'string');
+  const crew = await get(ref(a.db, `${base}/priv/${a.uid}`));
+  assert.equal(typeof crew.val(), 'string');
   console.log('✅ [3] 보안 규칙 14건: 비밀 격리·위조·미인가 행동·방 삭제 모두 차단');
 
-  // [4] 게임 시작 (30명 자동 2인 1조 페어 15열차) → 공개 보드 비밀 정보 격리 검증
-  host.sendTeacherCommand('teacher:startGame', { practice: false, totalRounds: 5 });
-  await waitFor('전원 QUIZ 단계 수신', () => feeds.every((f) => f.view?.publicBoard.phase === 'QUIZ'));
-  await waitFor('전광판 QUIZ 단계 및 15열차 수신', () => displayView?.phase === 'QUIZ' && displayView.trains.length === 15);
+  // [4] 게임 시작 (30명 5모둠) → 공개 보드 비밀 정보 격리 검증
+  host.sendTeacherCommand('teacher:startRelay', { size: '10x10', mixed: true, balanced: true });
+  const stageIs = (stage: string) => () =>
+    displayView?.relay?.stage === stage && feeds.every((f) => f.view?.publicBoard.relay?.stage === stage);
+  await waitFor('전원 회의 단계 수신', stageIs('meet'));
+  assert.equal(displayView!.trains.length, 5);
+  const readPub = async () =>
+    JSON.stringify(unpackWire((await get(ref(display.db, `${base}/pub`))).val() as string));
+  // 방 코드·시각·색상 값의 일부가 우연히 PIN과 같을 수 있어, 따로 떨어진 값만 찾는다.
+  const opening = await readPub();
+  assert.ok(!/"pin"/i.test(opening), '공개 보드에 pin 항목이 있음');
+  for (const { pin } of joins)
+    assert.ok(!new RegExp(`(?<![\\w.#])${pin}(?![\\w.])`).test(opening), '공개 보드에 학생 PIN이 포함됨');
+  console.log('✅ [4] 30명 5모둠 경기 시작 · 전광판(pub) PIN 격리 확인');
 
-  const pubRaw = (await get(ref(display.db, `${base}/pub`))).val() as string;
-  const pubText = JSON.stringify(unpackWire(pubRaw));
-  assert.ok(!pubText.includes('walletAvailable'), '공개 보드에 지갑 잔액이 포함됨');
-  assert.ok(!pubText.includes('myOffers'), '공개 보드에 1:1 비공개 제안이 포함됨');
-  assert.ok(!pubText.includes('nextDestinationPreview'), '공개 보드에 다음 목적지 미리보기가 포함됨');
-  assert.ok(!pubText.includes(joins[0].pin!), '공개 보드에 학생 PIN이 포함됨');
-  console.log('✅ [4] 30명 페어(15열차) 게임 시작 · 전광판(pub) 비밀 정보 완전 격리 확인');
-
-  // [5] 학생 행동: 퀴즈 제출 → 협상 단계 전환 → 1:1 비공개 제안/수락
-  const q0 = feeds[0].view!.myQuiz!.questions[0];
-  assert.ok(q0, '학생0 퀴즈 문항 존재');
-  await fbSendPlayerActionWith(students[0].db, students[0].uid, roomCode, 'student:submitQuiz', {
-    questionId: q0.id,
-    answer: q0.choices[0] ?? '정답',
-  });
-  await waitFor('학생0 퀴즈 시도 반영', () => (feeds[0].view?.myQuiz?.attempts.length ?? 0) === 1);
-
-  // 교사 단계 진행 QUIZ → NEGOTIATE
+  // [5] 학생 행동: 지도 담당이 목적지와 들를 역을 고른다 → 같은 모둠만 동선을 본다
+  const act = (i: number, action: string, more: Record<string, unknown>) =>
+    fbSendPlayerActionWith(students[i].db, students[i].uid, roomCode, action, {
+      round: displayView!.round,
+      ...more,
+    });
+  const mapper = feeds.findIndex((f) => f.view?.relay?.turn.map);
+  assert.ok(mapper >= 0, '지도 담당 학생 존재');
+  const own = () => feeds[mapper].view!.relay!;
+  const goal = displayView!.relay!.teams.find((t) => t.id === own().id)!.goals[1];
+  await act(mapper, 'student:turnDestination', { station: goal });
+  await waitFor('목적지 반영', () => own().destination === goal && own().turn.route.length > 0);
+  const mate = feeds.findIndex((f, i) => i !== mapper && f.view?.relay?.id === own().id);
+  await waitFor('같은 모둠 폰에 동선 도착', () => feeds[mate].view?.relay?.turn.route.length === own().turn.route.length);
+  assert.ok(
+    !(await readPub()).includes(JSON.stringify(own().turn.route)),
+    '관람 전 공개 보드에 모둠 동선이 포함됨',
+  );
   host.sendTeacherCommand('teacher:advancePhase');
-  await waitFor('협상 단계 진입', () => displayView?.phase === 'NEGOTIATE' && feeds[0].view?.publicBoard.phase === 'NEGOTIATE');
+  await waitFor('채굴 단계 진입', stageIs('mine'));
+  const q0 = await waitFor('학생0 문제 도착', () => feeds[0].view?.relay?.question);
+  assert.equal(q0.correctAnswer, undefined, '채점 전 정답이 학생 폰에 포함됨');
+  await act(0, 'student:relayAnswer', { serial: q0.serial, answer: q0.choices[0] ?? '정답' });
+  await waitFor('학생0 채점 반영', () => feeds[0].view?.relay?.question?.feedback !== undefined);
+  console.log('✅ [5] 학생 행동(목적지·동선·퀴즈) 실시간 반영 & 다른 모둠 격리');
 
-  // 서로 다른 열차의 역장(canEditOffersAndPass) 2명을 찾아 1:1 비공개 제안 → 수락 검증
-  const sIdxA = feeds.findIndex((f) => f.view?.me.canEditOffersAndPass && f.view.myTrain);
-  const trainA = feeds[sIdxA].view!.myTrain!.id;
-  const sIdxB = feeds.findIndex(
-    (f) => f.view?.me.canEditOffersAndPass && f.view.myTrain && f.view.myTrain.id !== trainA,
-  );
-  assert.ok(sIdxA >= 0 && sIdxB >= 0, '협상 가능한 서로 다른 두 열차 역장 존재');
-  const trainB = feeds[sIdxB].view!.myTrain!.id;
-
-  await fbSendPlayerActionWith(students[sIdxA].db, students[sIdxA].uid, roomCode, 'student:createOffer', {
-    targetTrainId: trainB,
-    type: 'paid_pass',
-    roleAsSeller: false,
-    price: 2,
-  });
-  const offer = await waitFor(
-    '상대 학생에게 1:1 비공개 제안 도착',
-    () => feeds[sIdxB].view?.myOffers.find((o) => o.proposerTrainId === trainA && o.status === 'pending'),
-  );
-  // 제3자 학생에게는 해당 비공개 제안이 보이지 않아야 한다!
-  const sIdxC = feeds.findIndex(
-    (f) => f.view?.myTrain && f.view.myTrain.id !== trainA && f.view.myTrain.id !== trainB,
-  );
-  assert.equal(
-    feeds[sIdxC].view!.myOffers.some((o) => o.id === offer.id),
-    false,
-    '제3자 학생에게 1:1 제안이 노출되면 안 됨',
-  );
-
-  await fbSendPlayerActionWith(students[sIdxB].db, students[sIdxB].uid, roomCode, 'student:respondOffer', {
-    offerId: offer.id,
-    decision: 'accept',
-  });
-  await waitFor(
-    '양측 학생 1:1 제안 동의 반영 및 에스크로 예약',
-    () =>
-      feeds[sIdxA].view?.myOffers.some((o) => o.id === offer.id && o.status === 'agreed') &&
-      feeds[sIdxA].view?.myTrain?.walletReserved === 2,
-  );
-  console.log('✅ [5] 학생 행동(퀴즈·1:1 비공개 제안/수락·에스크로) 실시간 반영 & 제3자 격리');
-
-  // [6] 교사 타이머 ±30초 + 일시정지 + FINALIZE → RESOLVE 정산 영수증
+  // [6] 교사 타이머 +15초 + 일시정지 + 확정 → 관람
   const beforeEndsAt = displayView!.timerEndsAt!;
-  host.sendTeacherCommand('teacher:adjustTimer', { deltaSec: 30 });
+  host.sendTeacherCommand('teacher:adjustTimer', { deltaSec: 15 });
   await waitFor(
-    '전광판 타이머 +30초 반영',
-    () => displayView?.timerEndsAt && displayView.timerEndsAt - beforeEndsAt > 20_000,
+    '전광판 타이머 +15초 반영',
+    () => displayView?.timerEndsAt && displayView.timerEndsAt - beforeEndsAt > 10_000,
   );
   host.sendTeacherCommand('teacher:togglePause');
   await waitFor('전광판 일시정지 반영', () => displayView?.paused === true);
   host.sendTeacherCommand('teacher:togglePause');
   await waitFor('전광판 재개 반영', () => displayView?.paused === false);
-
-  host.sendTeacherCommand('teacher:advancePhase'); // NEGOTIATE -> FINALIZE
-  await waitFor('확정 단계 진입', () => displayView?.phase === 'FINALIZE');
-  host.sendTeacherCommand('teacher:advancePhase'); // FINALIZE -> RESOLVE
-  await waitFor(
-    '운행 정산 및 개인 영수증 전달',
-    () => displayView?.phase === 'RESOLVE' && feeds[sIdxA].view?.myReceipt?.round === 1,
-  );
-  console.log('✅ [6] 교사 타이머 조정·일시정지·강제 단계 진행 및 개인 정산 영수증 전달');
+  host.sendTeacherCommand('teacher:advancePhase');
+  await waitFor('확정 단계 진입', stageIs('commit'));
+  host.sendTeacherCommand('teacher:advancePhase');
+  await waitFor('관람 단계 진입', stageIs('watch'));
+  // 관람은 시간이 흐르면 다음 턴으로 넘어가므로 멈춰 두고 아래 복구 검증을 한다.
+  host.sendTeacherCommand('teacher:togglePause');
+  await waitFor('관람 일시정지 반영', () => displayView?.paused === true);
+  console.log('✅ [6] 교사 타이머 조정·일시정지·단계 진행');
 
   // [7] 학생 끊김·재접속 감지
   const watchedId = joins[2].playerId!;
@@ -307,7 +280,7 @@ async function main() {
 
   // [8] 교사 새로고침 복구
   await host.flushNow();
-  const phaseBefore = teacherView!.publicBoard.phase;
+  const stageBefore = teacherView!.publicBoard.relay!.stage;
   const roundBefore = teacherView!.publicBoard.round;
   host.destroy();
 
@@ -318,7 +291,7 @@ async function main() {
     '복구된 교사 화면',
     () =>
       teacherView?.participants.length === STUDENTS &&
-      teacherView.publicBoard.phase === phaseBefore &&
+      teacherView.publicBoard.relay?.stage === stageBefore &&
       teacherView.publicBoard.round === roundBefore,
   );
   await waitFor('복구 후 전원 접속 표시', () => teacherView!.participants.every((p) => p.connected));
@@ -357,10 +330,26 @@ async function main() {
   unsubNew();
   console.log('✅ [9] 4자리 PIN 새 기기 재입장 & 옛 기기 권한 회수');
 
+  // [9-1] QR을 다시 찍고 이름을 누른 학생: 끊긴 자리만 PIN 없이 돌아온다
+  const seatId = joins[targetIdx].playerId!;
+  const qrPhone = await makeClient('qrphone');
+  let listed = false;
+  for (let i = 0; i < 40 && !listed; i++) {
+    const peek = await fbPeekRoomWith(qrPhone.db, roomCode);
+    listed = peek !== 'NOT_FOUND' && !!peek.away?.some((x) => x.id === seatId);
+    if (!listed) await sleep(100);
+  }
+  assert.ok(listed, '비운 자리가 입장 화면에 나와야 한다');
+  const other = joins[targetIdx + 1].playerId!;
+  const steal = await fbJoinRoomWith(qrPhone.db, qrPhone.uid, roomCode, '남의 자리', { playerId: other });
+  assert.equal(steal.ok, false);
+  const seatBack = await fbJoinRoomWith(qrPhone.db, qrPhone.uid, roomCode, targetName, { playerId: seatId });
+  assert.ok(seatBack.ok && seatBack.playerId === seatId, seatBack.error);
+  console.log('✅ [9-1] PIN 없이 끊긴 자리로 복귀 & 접속 중인 자리 보호');
+
   // [10] 원클릭 데모 방(fbCreateDemoRoomWith) 검증
   const demo = await fbCreateDemoRoomWith(teacher.db, teacher.uid, {
     botCount: 5,
-    pairingMode: 'auto',
     autoStart: true,
   });
   const demoHost = await FirebaseHostSession.open(
@@ -379,7 +368,7 @@ async function main() {
   });
   await waitFor(
     '데모 방 교사/학생 동일 uid 즉시 수신',
-    () => demoStuView?.me.playerId === demo.demoStudent.id && demoStuView.publicBoard.phase === 'QUIZ',
+    () => demoStuView?.me.playerId === demo.demoStudent.id && demoStuView.publicBoard.relay?.stage === 'meet',
   );
   unsubDemoStu();
   demoHost.destroy();

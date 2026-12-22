@@ -40,6 +40,8 @@ import { ConfirmDialog } from '../shell/ConfirmDialog.js';
 import { LiveJoinDock } from '../shell/LiveJoinDock.js';
 import { StageFlair } from '../shell/StageFlair.js';
 import { AtlasFinale } from './AtlasFinale.js';
+import { CURTAIN_COVER_MS, CURTAIN_MS, PaintCurtain } from './PaintCurtain.js';
+import { THROW_WAIT_MS, FLIGHT_MS } from './atlasRevealTiming.js';
 import { useAnnounceHostStage } from '../shell/hostPhase.js';
 import { friendlyError } from '../shell/friendlyError.js';
 
@@ -131,37 +133,39 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
   const contestedCapture = reveal?.clashes?.find(c => reveal.capturedKeys.includes(c.key));
   const anchor = reveal?.spotlight?.anchor ?? contestedCapture?.key ?? reveal?.capturedKeys[0];
   const flipped = reveal?.spotlight?.flipped ?? EMPTY_KEYS;
-  const [painting, setPainting] = useState(false);
   const contested = Boolean(reveal?.clashes?.length);
-  const [beat, setBeat] = useState(2);
+  // 리빌 박자: 0 점령(물감 던지기) → 1 포위 칸 뒤집기 → 2 정리.
+  // 새 리빌을 처음 그리는 순간부터 0박자여야 포위 칸이 미리 칠해져 보이지 않는다. 그래서 어느 리빌의 박자인지 함께 적는다.
+  const revealKey = reveal ? `${reveal.round}` : null;
+  const [beatOf, setBeatOf] = useState<{ key: string | null; beat: number; painting: boolean }>({ key: null, beat: 2, painting: false });
   const hadNonRevealRef = React.useRef(false);
+  const staged =
+    Boolean(revealKey && (anchor || contested) && hadNonRevealRef.current) &&
+    !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const settled = beatOf.key === revealKey;
+  const beat = settled ? beatOf.beat : staged ? 0 : 2;
+  const painting = settled ? beatOf.painting : staged;
   React.useLayoutEffect(() => {
-    setPainting(false);
     if (!pub) return undefined;
-    if (pub.phase !== 'REVEAL') {
-      hadNonRevealRef.current = true;
-      setBeat(2);
+    if (pub.phase !== 'REVEAL') hadNonRevealRef.current = true;
+    if (!staged) {
+      setBeatOf({ key: revealKey, beat: 2, painting: false });
       return undefined;
     }
-    if (
-      !reveal ||
-      (!anchor && !contested) ||
-      !hadNonRevealRef.current ||
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    ) {
-      setBeat(2);
-      return undefined;
-    }
-    setPainting(true);
-    setBeat(0);
-    const delay = contested ? 1500 : 850;
+    setBeatOf({ key: revealKey, beat: 0, painting: true });
+    const step = (patch: { beat?: number; painting?: boolean }) => setBeatOf((v) => (v.key === revealKey ? { ...v, ...patch } : v));
+    const wait = contested ? THROW_WAIT_MS.contested : THROW_WAIT_MS.plain;
+    // 물감이 터지고 퍼진 다음에 포위 칸을 뒤집는다
+    const delay = wait + FLIGHT_MS + 650;
     const timers = [
-      window.setTimeout(() => setBeat(flipped.length ? 1 : 2), delay),
-      window.setTimeout(() => setPainting(false), 2000),
+      window.setTimeout(() => step({ beat: flipped.length ? 1 : 2 }), delay),
+      window.setTimeout(() => step({ painting: false }), 2400),
     ];
-    if (flipped.length) timers.push(window.setTimeout(() => setBeat(2), delay + 900));
+    if (flipped.length) timers.push(window.setTimeout(() => step({ beat: 2 }), delay + 1100));
     return () => timers.forEach((id) => window.clearTimeout(id));
-  }, [pub?.phase, reveal?.round, anchor, flipped.length, contested]);
+    // staged는 새 리빌이 시작될 때의 값만 쓴다 (revealKey가 바뀔 때 다시 계산된다)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pub?.phase, revealKey, anchor, flipped.length, contested]);
   useCameraShot(camRef, `${pub?.round ?? 0}-${pub?.phase ?? ''}`);
   const crateRound = pub?.lastCrate && pub.lastCrate.round === pub.round && pub.phase === 'CHARGE' ? pub.lastCrate.round : null;
   useEffect(() => {
@@ -409,50 +413,64 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
             </ol>
           </section>
 
-          <section className="atlas-card atlas-mvp">
-            <h2><CrownIcon size={20} color="#D97706" /> 개인 종합 MVP</h2>
-            <ol className="atlas-podium">
-              {podium.map((m, i) =>
-                m ? (
-                  <li key={m.name + i} className={`is-p${i === 1 ? 1 : i === 0 ? 2 : 3}`} style={{ ['--team' as string]: teamOf(m.teamId)?.main ?? '#94A3B8' }}>
-                    <span className="atlas-podium-name">{m.name}</span>
-                    <span className="atlas-podium-score">{m.score}점{m.mission ? ' · 미션 ✓' : ''}</span>
-                    <span className="atlas-podium-block">{i === 1 ? 1 : i === 0 ? 2 : 3}</span>
-                  </li>
-                ) : (
-                  <li key={i} className="is-empty" />
-                ),
-              )}
-            </ol>
-            <p className="atlas-note">기여(점령·충돌·협동·보급·퀴즈) + 비밀 미션 + 팀 순위 가산점(1위 +30 · 2위 +20 · 3위 +10)</p>
-          </section>
+          <div className="atlas-result-side">
+            <section className="atlas-card atlas-mvp">
+              <h2><CrownIcon size={20} color="#D97706" /> 개인 종합 MVP</h2>
+              <ol className="atlas-podium">
+                {podium.map((m, i) => {
+                  const place = i === 1 ? 1 : i === 0 ? 2 : 3;
+                  if (!m) return <li key={i} className="is-empty" />;
+                  const team = teamOf(m.teamId);
+                  return (
+                    <li key={m.name + i} className={`is-p${place}`} style={{ ['--team' as string]: team?.main ?? '#94A3B8' }}>
+                      <span className="atlas-podium-name">{m.name}</span>
+                      <span className="atlas-podium-team">{team?.name}</span>
+                      <span className="atlas-podium-block"><b>{place}</b><small>{m.score}점</small></span>
+                      <span className="atlas-podium-mission">{m.mission ? '비밀 미션 ✓' : ''}</span>
+                    </li>
+                  );
+                })}
+              </ol>
+              <dl className="atlas-mvp-how">
+                <div><dt>기여</dt><dd>점령 · 충돌 · 협동 · 보급 · 퀴즈</dd></div>
+                <div><dt>가산점</dt><dd>비밀 미션, 팀 순위(1위 +30 · 2위 +20 · 3위 +10)</dd></div>
+              </dl>
+            </section>
 
-          <section className="atlas-card atlas-class-awards">
-            <h2><MedalIcon size={20} color="#4F46E5" /> 학급 명장면 어워드</h2>
-            <ul>
-              {aw.classAwards.map((a) => (
-                <li key={a.id} style={{ ['--team' as string]: teamOf(a.teamId)?.main ?? '#94A3B8' }}>
-                  <span className="atlas-award-icon" aria-hidden><AwardIcon id={a.id} size={22} colored /></span>
-                  <div>
-                    <small>{a.title}</small>
-                    <b>{a.name}</b>
-                    <em>{a.value}</em>
-                  </div>
-                </li>
-              ))}
-              {aw.classAwards.length === 0 && <li className="atlas-empty">기록이 쌓이지 않았어요.</li>}
-            </ul>
-          </section>
+            <section className="atlas-card atlas-review">
+              <h2><BookIcon size={20} color="#0284C7" /> 다시 볼 문제 TOP 3</h2>
+              {aw.hardestQuestions.length > 0 ? (
+                <ol className="atlas-hard">
+                  {aw.hardestQuestions.map((q, i) => (
+                    <li key={i}>
+                      <span className="atlas-hard-no" aria-hidden>{i + 1}</span>
+                      <p>{q.question}</p>
+                      <b className="atlas-hard-answer">정답 {q.answer}</b>
+                      <span className="atlas-hard-rate">오답률 {q.wrongRate}% ({q.attempts}회)</span>
+                    </li>
+                  ))}
+                </ol>
+              ) : <p className="atlas-result-empty">두 번 이상 풀고 틀린 문제가 없어요.</p>}
+            </section>
 
-          <section className="atlas-card atlas-review">
-            <h2><BookIcon size={20} color="#0284C7" /> 다시 볼 문제 TOP 3</h2>
-            <ol className="atlas-hard">
-              {aw.hardestQuestions.map((q, i) => (
-                <li key={i}><p>{q.question}</p><span>정답 {q.answer} · 오답률 {q.wrongRate}% ({q.attempts}회)</span></li>
-              ))}
-              {aw.hardestQuestions.length === 0 && <li className="atlas-empty">오답이 2회 이상 나온 문제가 없어요.</li>}
-            </ol>
-          </section>
+            <section className="atlas-card atlas-class-awards">
+              <h2><MedalIcon size={20} color="#4F46E5" /> 학급 명장면 어워드</h2>
+              {aw.classAwards.length > 0 ? (
+                <ul>
+                  {aw.classAwards.map((a) => (
+                    <li key={a.id} style={{ ['--team' as string]: teamOf(a.teamId)?.main ?? '#94A3B8' }}>
+                      <span className="atlas-award-icon" aria-hidden><AwardIcon id={a.id} size={22} colored /></span>
+                      <div>
+                        <small>{a.title}</small>
+                        <b>{a.name}</b>
+                        <em>{a.value}</em>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="atlas-result-empty">기록이 쌓이지 않았어요.</p>}
+            </section>
+          </div>
         </main>
       </div>
     );
@@ -468,6 +486,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
     .map((t) => ({ tileKey: (t.diplomacy as { tileKey: string }).tileKey, color: t.main, text: t.name.split(' ')[0] }));
   const peace = pub.teams.filter((t) => t.diplomacy?.kind === 'PEACE');
   const crateNow = pub.lastCrate && pub.lastCrate.round === pub.round && pub.phase === 'CHARGE' && crateShownFor !== pub.round ? pub.lastCrate : null;
+  const supportNow = pub.phase === 'CHARGE' && pub.lastSupport?.round === pub.round ? pub.lastSupport : null;
   const teamName = (id: string) => pub.teams.find((t) => t.id === id)?.name ?? '';
 
   return (
@@ -532,12 +551,11 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
         burstKey={null}
         burstColors={pub.teams.map((t) => t.main)}
         sweepKey={pub.round}
-        sweepLabel={`${pub.round}라운드${pub.feverRound ? ' · 피버' : ''}`}
       />
 
       <main className="atlas-play-grid is-board-first has-side-dock">
         <section className="atlas-board-panel">
-          {!reveal && <PhaseStinger phase={pub.phase} round={pub.round} fever={pub.feverRound} />}
+          {!reveal && <PhaseStinger phase={pub.phase} round={pub.round} fever={pub.feverRound} colors={pub.teams.map((t) => t.main)} />}
           <aside key={`banner-${pub.round}-${pub.phase}`} className="atlas-phase-banner" aria-label="라운드 현황">
             <div className="atlas-phase-title">
               {renderPhaseIcon(pub.phase)}
@@ -550,6 +568,18 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
                 <span>포위 {reveal.flippedKeys.length}칸</span>
               </div>
             ) : <p>{PHASE_STEPS[stepIdx]?.hint}</p>}
+            {supportNow && (
+              <ul className="atlas-support" aria-label="지원 물감">
+                <li className="is-title">지원 물감</li>
+                {supportNow.teams.map((x) => (
+                  <li key={x.teamId}>
+                    <img src={emblemAsset(x.teamId)} onError={svgFallback} alt="" />
+                    <span>{teamName(x.teamId).split(' ')[0]} {x.missing}명 부족</span>
+                    <b>+{x.total}</b>
+                  </li>
+                ))}
+              </ul>
+            )}
             {pub.phase === 'DEPLOY' && (
               <ul className="atlas-checkin" aria-label="팀별 출격 등록 현황">
                 {pub.teams.map((t) => (
@@ -585,9 +615,17 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               ink={ink}
               freezeCamera={Boolean(reveal || pub.paused)}
               capturedKeys={anchor ? [anchor] : EMPTY_KEYS}
-              flippedKeys={beat >= 1 ? (anchor ? flipped : (reveal?.flippedKeys ?? EMPTY_KEYS)) : EMPTY_KEYS}
+              flippedKeys={beat >= 1 ? (reveal?.flippedKeys ?? EMPTY_KEYS) : EMPTY_KEYS}
               anchorKeys={anchor && flipped.length ? [anchor] : EMPTY_KEYS}
               pings={pings}
+              clashKeys={reveal?.clashes?.map((c) => c.key) ?? EMPTY_KEYS}
+              pendingKeys={reveal && beat === 0 ? reveal.flippedKeys : EMPTY_KEYS}
+              scene={{
+                key: `${pub.round}-${pub.phase}`,
+                mood: pub.phase === 'DEPLOY' || pub.phase === 'LIGHTNING' || pub.phase === 'REVEAL' ? pub.phase : 'CHARGE',
+                focusKey: reveal ? anchor : undefined,
+                coverMs: CURTAIN_COVER_MS,
+              }}
             />
           </div>
         </section>
@@ -678,28 +716,26 @@ const RoundStepper: React.FC<{ value: number; min: number; max: number; onChange
   </div>
 );
 
-function renderPhaseIcon(phase: AtlasPhase) {
+function renderPhaseIcon(phase: AtlasPhase, color?: string) {
   switch (phase) {
-    case 'CHARGE': return <FlaskIcon size={20} color="#0284C7" />;
-    case 'DEPLOY': return <PaletteIcon size={20} color="#7C3AED" />;
-    case 'LIGHTNING': return <BoltIcon size={20} color="#D97706" />;
-    case 'REVEAL': return <SparkIcon size={20} color="#059669" />;
+    case 'CHARGE': return <FlaskIcon size={20} color={color ?? '#0284C7'} />;
+    case 'DEPLOY': return <PaletteIcon size={20} color={color ?? '#7C3AED'} />;
+    case 'LIGHTNING': return <BoltIcon size={20} color={color ?? '#D97706'} />;
+    case 'REVEAL': return <SparkIcon size={20} color={color ?? '#059669'} />;
     default: return <PaletteIcon size={20} color="#475569" />;
   }
 }
 
 const PHASE_NO: Record<string, string> = { CHARGE: '01', DEPLOY: '02', LIGHTNING: '03', REVEAL: '04' };
-/** 단계 전환 장면 길이. 레터박스 → 제목 → 퇴장 (CSS atlas-st-* 키프레임과 같은 값) */
-const STINGER_MS = 2200;
-
 /**
  * 단계가 바뀔 때 보드를 "카메라가 다가가듯" 천천히 밀어 넣는다.
- * 3D 캔버스를 다시 만들지 않도록 key 대신 Web Animations API로 같은 요소에 재생한다.
+ * 평면 보드에서만 쓴다. 3D 섬은 진짜 카메라가 움직인다 (AtlasIsland3D의 scene).
+ * 보드를 다시 만들지 않도록 key 대신 Web Animations API로 같은 요소에 재생한다.
  */
 function useCameraShot(ref: React.RefObject<HTMLDivElement | null>, shotKey: string) {
   useEffect(() => {
     const el = ref.current;
-    if (shotKey.endsWith('-REVEAL') || !el || typeof el.animate !== 'function') return;
+    if (shotKey.endsWith('-REVEAL') || !el || el.querySelector('.atlas-island') || typeof el.animate !== 'function') return;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     const a = el.animate(
       [
@@ -712,27 +748,26 @@ function useCameraShot(ref: React.RefObject<HTMLDivElement | null>, shotKey: str
   }, [ref, shotKey]);
 }
 
-/** 단계가 바뀔 때 2.2초 동안 전광판을 가로지르는 장면 전환 배너 (이슈 #15 5장, 분기점과 같은 형식). */
-const PhaseStinger: React.FC<{ phase: AtlasPhase; round: number; fever: boolean }> = ({ phase, round, fever }) => {
+/** 단계가 바뀔 때 2.5초 동안 붓칠이 보드를 덮었다가 걷히는 장면 전환. */
+const PhaseStinger: React.FC<{ phase: AtlasPhase; round: number; fever: boolean; colors: string[] }> = ({ phase, round, fever, colors }) => {
   const [show, setShow] = useState<{ key: string; phase: AtlasPhase } | null>(null);
   useEffect(() => {
     if (!PHASE_NO[phase]) return undefined;
     setShow({ key: `${round}-${phase}`, phase });
-    const id = window.setTimeout(() => setShow(null), STINGER_MS);
+    const id = window.setTimeout(() => setShow(null), CURTAIN_MS);
     return () => window.clearTimeout(id);
   }, [phase, round]);
   if (!show) return null;
   const step = PHASE_STEPS.find((s) => s.id === show.phase);
   return (
-    <div key={show.key} className={`atlas-stinger is-${show.phase.toLowerCase()}`} aria-hidden>
-      {/* 시네마틱 레터박스: 위아래 검은 띠가 들어왔다가 빠진다 */}
-      <i className="atlas-letterbox is-top" />
-      <i className="atlas-letterbox is-bottom" />
-      <div className="atlas-stinger-band">
-        <span>PHASE {PHASE_NO[show.phase]}</span>
-        <b style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>{renderPhaseIcon(show.phase)} {step?.label}</b>
-        <em>{round}라운드{fever ? ' · 피버' : ''}</em>
-      </div>
-    </div>
+    <PaintCurtain
+      key={show.key}
+      phase={show.phase}
+      kicker={`PHASE ${PHASE_NO[show.phase]}`}
+      title={step?.label ?? ''}
+      sub={`${round}라운드${fever ? ' · 피버' : ''}`}
+      icon={renderPhaseIcon(show.phase, '#FFFFFF')}
+      colors={colors}
+    />
   );
 };

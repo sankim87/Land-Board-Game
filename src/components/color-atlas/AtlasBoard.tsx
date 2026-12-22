@@ -42,6 +42,14 @@ export interface AtlasBoardProps {
   capturedKeys?: string[];
   flippedKeys?: string[];
   anchorKeys?: string[];
+  /** 3D 장면 연출. key가 바뀔 때마다 하늘 분위기와 카메라 구도가 바뀐다 (평면 보드는 쓰지 않는다). */
+  scene?: BoardScene;
+  /** 여러 팀이 부딪힌 칸. 3D에서 물감 던지기를 조금 늦춘다. */
+  clashKeys?: string[];
+  /** 아직 칠하지 않고 기다릴 칸 (포위 칸은 뒤집힐 때 칠한다). */
+  pendingKeys?: string[];
+  /** 엔딩 물감 폭죽 색. 3D 보기에서만 터진다. */
+  celebrate?: string[];
   onTileClick?: (key: string) => void;
   /** 고른 칸을 칠할 색 (학생 폰: 내 팀 색). 없으면 진한 남색 테두리만 쓴다. */
   selectColor?: string;
@@ -57,6 +65,15 @@ export interface AtlasBoardProps {
   pings?: BoardPing[];
   /** 호수 칸 좌표 (공개 상태 pub.lakes). 없으면 타일 반경 안의 빈 칸으로 계산한다. */
   lakeKeys?: string[];
+}
+
+export interface BoardScene {
+  key: string;
+  mood: 'CHARGE' | 'DEPLOY' | 'LIGHTNING' | 'REVEAL' | 'FINALE';
+  /** 카메라가 다가갈 칸 (리빌) */
+  focusKey?: string;
+  /** 전환 커튼이 보드를 다 덮는 시각(ms). 카메라는 그때 자리를 바꾼다. */
+  coverMs?: number;
 }
 
 export interface BoardPing {

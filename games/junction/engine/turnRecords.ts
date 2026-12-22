@@ -43,7 +43,7 @@ const listed = (e: JunctionEngine, t: Team) =>
 // 끝난 경기의 기록은 더 바뀌지 않는다. 화면을 보낼 때마다 다시 고르지 않도록 기억해 둔다.
 const memo = new WeakMap<TurnState, { key: string; picks: Record<string, Strength[]> }>();
 export function strengths(e: JunctionEngine, r: RelayState): Record<string, Strength[]> {
-  const s = r.turn!;
+  const s = r.turn;
   const seats = r.teams.flatMap((t) => listed(e, t).map((id) => ({ id, team: t.id })));
   const key = seats.map((x) => x.id).join('|');
   const saved = memo.get(s);
@@ -52,7 +52,7 @@ export function strengths(e: JunctionEngine, r: RelayState): Record<string, Stre
     seats.map((x) => {
       const record = s.records?.[x.id] ?? emptyRecord();
       // 답하지 않은 마지막 턴도 턴 수에 넣어야 앞뒤 절반이 모두에게 같다.
-      const quiz = Array.from({ length: e.totalRounds }, (_, i) => record.quiz[i] ?? [0, 0]);
+      const quiz = Array.from({ length: Math.max(1, Math.min(e.round, e.totalRounds)) }, (_, i) => record.quiz[i] ?? [0, 0]);
       return { ...x, record: { ...record, quiz } as StudentRecord, bot: !!e.participants.get(x.id)?.isBot };
     }),
   );
