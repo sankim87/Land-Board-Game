@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { awaySeats } from '../../../platform/transport/awaySeats';
 import { openMeeting, rehearse } from '../engine/turns';
 import { JunctionEngine } from '../engine/junctionEngine';
 import { relayAction, syncRelay } from '../engine/relay';
@@ -653,5 +654,52 @@ describe('턴제 배송', () => {
     relayAction(e, 'teacher', undefined, 'teacher:setTotalRounds', { totalRounds: 6 });
     while (e.round < 4) advance(e);
     expect(e.projectPublicBoard().relay!.turn!.reopen).toBe(3);
+  });
+
+  it('끊긴 자리는 이름이나 자리 번호로 PIN 없이 되찾고, 접속 중인 자리는 뺏지 못한다', () => {
+    const e = game(30);
+    expect(e.joinParticipant('신규', { allowLateJoin: true }).ok).toBe(false);
+    const [a, b] = [...e.participants.values()];
+    const team = e.relay!.teams.find((t) => t.miners.includes(a.id))!.id;
+    advance(e);
+
+    // 아직 접속 중이면 같은 이름도, 자리 번호도 막힌다.
+    expect(e.joinParticipant(a.name, { allowLateJoin: true }).ok).toBe(false);
+    expect(e.reclaimSeat(a.id).ok).toBe(false);
+
+    e.markDisconnected(a.id);
+    e.markDisconnected(b.id);
+    expect(awaySeats(e.projectPublicBoard().presence).map((x) => x.name)).toEqual([a.name, b.name]);
+
+    expect(e.joinParticipant(a.name, { allowLateJoin: true }).participant?.id).toBe(a.id);
+    expect(e.reclaimSeat(b.id).participant?.id).toBe(b.id);
+    expect(awaySeats(e.projectPublicBoard().presence)).toEqual([]);
+    expect(e.participants.size).toBe(30);
+    expect(e.relay!.teams.find((t) => t.miners.includes(a.id))!.id).toBe(team);
+
+    // 내보낸 학생은 자리 번호로도 돌아오지 못한다.
+    e.kickParticipant(a.id);
+    expect(e.reclaimSeat(a.id).ok).toBe(false);
+    expect(e.reclaimSeat('p_999').ok).toBe(false);
+  });
+  it('4턴 도중 합류해도 기존 지도 담당을 바꾸지 않는다', () => {
+    const e = game(10);
+    e.round = 4;
+    const before = who(e, 0, 'map');
+    const late = e.joinParticipant('지각생', { allowLateJoin: true }).participant!;
+    expect(who(e, 0, 'map')).toBe(before);
+    expect(me(e, late.id).signal).toBe(true);
+  });
+  it('채굴 중에 새로 온 학생은 접속자가 가장 적은 모둠에 타고 바로 문제를 받는다', () => {
+    const e = game(12);
+    advance(e);
+    const small = e.relay!.teams.at(-1)!;
+    e.markDisconnected(small.miners[0]);
+    const { participant } = e.joinParticipant('지각생', { allowLateJoin: true });
+    expect(participant!.isSpectator).toBe(false);
+    expect(small.miners).toContain(participant!.id);
+    expect(e.projectStudentPrivate(participant!.id)!.relay!.question).toBeTruthy();
+    for (let i = 0; i < 8; i++) advance(e);
+    expect(e.projectStudentPrivate(participant!.id)!.relay).toBeTruthy();
   });
 });

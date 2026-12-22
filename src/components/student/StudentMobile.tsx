@@ -1,14 +1,18 @@
 // 학생 폰: 입장 확인(대기실)까지는 여기서, 경기가 시작되면 RelayPhone이 맡는다.
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { StudentPrivateView } from '../../../games/junction/shared/types.js';
 import { resetTransportModeCache } from '../../../platform/transport/backendMode.js';
 import { useRoomConnection } from '../../hooks/useRoomConnection.js';
 import { AlertIcon, BookIcon, TrainIcon } from '../icons/GameIcons.js';
-import { RelayPhone } from '../relay/Relay.js';
-import { GuidedTutorial } from '../tutorial/GuidedTutorial.js';
+import { TurnPhone } from '../relay/TurnPhone.js';
 import '../junction/junction-polish.css';
 import './student-lobby.css';
+import { lazyView } from '../../lazyView.js';
+
+const RelayHost = lazyView(async () => (await import('../relay/Relay.js')).RelayHost);
+// 규칙 설명은 누를 때만 내려받는다.
+const GuidedTutorial = lazyView(async () => (await import('../tutorial/GuidedTutorial.js')).GuidedTutorial);
 
 interface StudentMobileProps {
   roomCode: string;
@@ -18,7 +22,7 @@ interface StudentMobileProps {
 }
 
 export const StudentMobile: React.FC<StudentMobileProps> = ({ roomCode, playerId, pin, onExit }) => {
-  const { view, connected, error, toast, transportMode, send, retryConnection } =
+  const { view, connected, error, toast, toastId, transportMode, send, retryConnection } =
     useRoomConnection<StudentPrivateView>({
       roomCode,
       role: 'student',
@@ -55,7 +59,15 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({ roomCode, playerId
     );
   }
 
-  if (pub.relay) return <RelayPhone view={view} send={send} error={error || toast} connected={connected} />;
+  if (pub.relay && view.relay)
+    return <TurnPhone view={view} send={send} error={error || toast} toastId={toastId} connected={connected} onRetry={retryConnection} />;
+  // 결과 화면에 새로 온 학생은 모둠이 없어서 교실 화면과 같은 판을 본다.
+  if (pub.relay)
+    return (
+      <Suspense fallback={null}>
+        <RelayHost b={pub} error={error} connected={connected} />
+      </Suspense>
+    );
 
   const { me } = view;
 
@@ -93,7 +105,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({ roomCode, playerId
         <div className="jx-scroll">
           <div className="ticket-card" style={{ textAlign: 'center', padding: '26px 22px', display: 'grid', gap: 14 }}>
             <img
-              src="./assets/png/locomotive-hero.png"
+              src="./assets/png/locomotive-small.webp"
               alt="분기점 브라스 기관차"
               style={{
                 width: 112,
@@ -127,7 +139,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({ roomCode, playerId
                 {me.pin}
               </strong>
               <div style={{ fontSize: 13, color: 'var(--ink-muted)', marginTop: 4 }}>
-                새로고침하거나 연결이 끊겨도 이 번호로 바로 복구돼요
+                연결이 끊기면 QR을 다시 찍고 내 이름을 눌러요. 폰을 바꿀 때만 이 번호를 써요
               </div>
             </div>
 
@@ -142,7 +154,12 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({ roomCode, playerId
       </div>
 
       {lesson &&
-        createPortal(<GuidedTutorial open practice={lesson === 'practice'} onClose={() => setLesson(null)} />, document.body)}
+        createPortal(
+          <Suspense fallback={null}>
+            <GuidedTutorial open practice={lesson === 'practice'} onClose={() => setLesson(null)} />
+          </Suspense>,
+          document.body,
+        )}
       {toast && <div className="toast-banner fx-float-in">{toast}</div>}
     </div>
   );

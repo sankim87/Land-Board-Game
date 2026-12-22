@@ -1,7 +1,7 @@
 // ============================================================================
 // 게임 중 QR 입장 독 (두 게임 공통, 교사가 보여 주는 화면용).
 // 1. 왼쪽 아래 "QR 입장" 버튼: 누르면 QR·방 코드·끊긴 학생 목록이 열린다. "크게 보기"는 화면 가득 QR.
-// 2. 접속 감시: 한 학생이 20초 넘게 끊겨 있거나 3분 안에 3번 이상 끊기면 경고 카드를 띄운다.
+// 2. 접속 감시: 한 학생이 5초 넘게 끊겨 있거나 3분 안에 3번 이상 끊기면 경고 카드를 띄운다.
 // 3. 끊겼던 학생이 돌아오면 "다시 접속" 칩이 잠깐 지나간다.
 // 봇은 넘기지 않는다(호출하는 쪽에서 사람만 넘긴다).
 // ============================================================================
@@ -17,7 +17,7 @@ export interface LivePerson {
 }
 
 /** 오래 끊김 기준(ms) */
-export const OFFLINE_WARN_MS = 20_000;
+export const OFFLINE_WARN_MS = 5_000;
 /** 반복 끊김 기준: 이 시간 안에 */
 export const FLAP_WINDOW_MS = 180_000;
 /** 반복 끊김 기준: 이 횟수 이상 */
@@ -71,10 +71,10 @@ export function useDropWatch(people: LivePerson[], enabled = true) {
     for (const id of Array.from(tracks.current.keys())) if (!seen.has(id)) tracks.current.delete(id);
   }, [people, enabled]);
 
-  // 끊긴 시간이 흘러가는 걸 보려고 2초마다 다시 계산한다.
+  // 끊긴 시간이 흘러가는 걸 보려고 1초마다 다시 계산한다.
   useEffect(() => {
     if (!enabled) return undefined;
-    const id = window.setInterval(() => setNow(Date.now()), 2000);
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, [enabled]);
 
@@ -174,7 +174,7 @@ export const LiveJoinDock: React.FC<LiveJoinDockProps> = ({ roomCode, qrSrc, joi
                       ? `연결이 ${a.value}초째 끊겨 있어요.`
                       : `3분 안에 연결이 ${a.value}번 끊겼어요.`}
                   </p>
-                  <p>QR을 다시 찍으면 이어서 할 수 있어요.</p>
+                  <p>{rejoinNote ?? 'QR을 다시 찍어 입장해 주세요.'}</p>
                 </div>
                 <div className="lbg-drop-actions">
                   <button type="button" onClick={() => setBig(true)}>QR 크게</button>
@@ -205,8 +205,7 @@ export const LiveJoinDock: React.FC<LiveJoinDockProps> = ({ roomCode, qrSrc, joi
               <small>방 코드</small>
               <strong className="lbg-livejoin-code">{roomCode}</strong>
               {joinHint && <span className="lbg-livejoin-hint">{joinHint}</span>}
-              <p>나갔던 학생도 QR을 다시 찍으면 들어와요.</p>
-              {rejoinNote && <p>{rejoinNote}</p>}
+              <p>{rejoinNote ?? 'QR을 다시 찍어 입장해 주세요.'}</p>
               <div className="lbg-livejoin-off">
                 <b>지금 끊긴 학생 {offline.length}명</b>
                 {offline.length > 0 ? (

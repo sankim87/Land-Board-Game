@@ -47,6 +47,7 @@ import {
   type RoomMeta,
   type StudentPrivateWirePayload,
   type StudentToastPayload,
+  PRESENCE_STALE_MS,
 } from './paths.js';
 
 export interface HostSnapshot {
@@ -130,6 +131,9 @@ export class FirebaseHostSession {
   private hostClientSession!: ClientSession;
   private playerSessions = new Map<string, ClientSession>();
   private presentUids = new Set<string>();
+  /** 폰이 마지막으로 살아 있다고 알린 때. 알림을 보내는 새 버전 폰만 들어온다. */
+  private lastBeat = new Map<string, number>();
+  private quietUids = new Set<string>();
   private processedActionIds = new Set<string>();
   private handledJoinReqs = new Set<string>();
   private pinFailuresByUid = new Map<string, { count: number; lockedUntil: number }>();
@@ -353,6 +357,8 @@ export class FirebaseHostSession {
     // 학생 접속 표시 (탭을 닫거나 네트워크가 끊기면 Firebase onDisconnect가 자동 삭제)
     this.unsubs.push(onChildAdded(presRef, (s) => this.onPresence(s.key!, true)));
     this.unsubs.push(onChildRemoved(presRef, (s) => this.onPresence(s.key!, false)));
+    this.unsubs.push(onChildChanged(presRef, (s) => this.onBeat(s.key!)));
+    this.watchBeats();
 
     // 입장·재접속 신청
     const joinRef = ref(this.db, this.path('joinReq'));
@@ -570,9 +576,33 @@ export class FirebaseHostSession {
   // --------------------------------------------------------------------------
   // DB → RoomManager
   // --------------------------------------------------------------------------
+  private onBeat(uid: string): void {
+    this.lastBeat.set(uid, Date.now());
+    if (this.quietUids.delete(uid)) this.onPresence(uid, true);
+  }
+
+  /** 소식이 끊긴 폰을 찾아 끊김으로 표시한다. 교사 탭이 잠들었다 깬 직후에는 다시 기다린다. */
+  private watchBeats(): void {
+    let last = Date.now();
+    const timer = setInterval(() => {
+      const now = Date.now();
+      if (now - last > 6_000) for (const uid of this.lastBeat.keys()) this.lastBeat.set(uid, now);
+      last = now;
+      for (const [uid, at] of this.lastBeat) {
+        if (now - at < PRESENCE_STALE_MS || !this.presentUids.has(uid)) continue;
+        this.onPresence(uid, false);
+        this.quietUids.add(uid);
+      }
+    }, 2_000);
+    this.unsubs.push(() => clearInterval(timer));
+  }
+
   private onPresence(uid: string, online: boolean): void {
     if (this.destroyed) return;
+    this.quietUids.delete(uid);
+    if (!online) this.lastBeat.delete(uid);
     if (online) {
+      this.lastBeat.set(uid, Date.now());
       this.presentUids.add(uid);
       const pid = this.bindings[uid];
       if (pid && this.room.engine.participants.has(pid)) {
@@ -663,6 +693,14 @@ export class FirebaseHostSession {
       return;
     }
 
+    // 1-1) 끊긴 자리로 PIN 없이 돌아오기. 지금 접속 중인 자리는 가져갈 수 없다.
+    if (req.playerId) {
+      const seat = engine.reclaimSeat(String(req.playerId));
+      if (seat.ok && seat.participant) this.bindParticipant(uid, seat.participant.id, req.reqId);
+      else this.respondJoin(uid, { reqId: req.reqId, ok: false, error: seat.error ?? '입장에 실패했어요.' });
+      return;
+    }
+
     // 2) 같은 기기(같은 uid)가 이미 입장해 있으면 그 자리로 자동 복귀 (PIN 미입력 시)
     if (existing && !req.pin) {
       if (existing.kicked) {
@@ -738,6 +776,7 @@ export class FirebaseHostSession {
       const sess = this.sessionForStudent(uid, playerId);
       this.manager.attachClient(sess);
     } else {
+      this.manager.awaitStudent(this.room, playerId, PRESENCE_STALE_MS);
       const priv = this.room.engine.projectStudentPrivate(playerId);
       if (priv) this.pendingPriv.set(uid, stripPublicBoard(priv));
     }

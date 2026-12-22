@@ -87,9 +87,9 @@ describe('참가자·문제팩·브리핑', () => {
     expect(engine.unkickParticipant(p1.id).ok).toBe(true);
     expect(engine.reconnectParticipant(p1.id, p1.pin).ok).toBe(true);
 
-    // 경기 중 처음 들어온 학생은 관전한다.
+    // 경기 중 처음 들어온 학생도 모둠에 탄다.
     expect(engine.joinParticipant('지각생').ok).toBe(false);
-    expect(engine.joinParticipant('지각생', { allowLateJoin: true }).participant?.isSpectator).toBe(true);
+    expect(engine.joinParticipant('지각생', { allowLateJoin: true }).participant?.isSpectator).toBe(false);
   });
 
   it('전광판 브리핑은 범위를 벗어나지 않고 경기가 시작되면 닫히며, CSV 양식은 오류 없이 읽힌다', () => {
