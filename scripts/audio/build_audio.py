@@ -5,7 +5,8 @@
 필요: ffmpeg, 네트워크 (raw.githubusercontent.com)
 
 - 효과음: SFX Kit by Wyzowl (CC0 1.0), 커밋 고정.
-- BGM: Komiku (CC0 1.0) 곡. SoundSafari/CC0-1.0-Music 미러의 Free Music Archive 원본 파일.
+- 분기점 BGM: Komiku (CC0 1.0) 곡. SoundSafari/CC0-1.0-Music 미러의 Free Music Archive 원본 파일.
+- 컬러 아틀라스 BGM은 scripts/audio/build_atlas_bgm.py가 따로 만든다.
 결과물은 public/audio/ 에 쓰고, 출처표는 docs/audio-credits.md 에 있다.
 """
 from __future__ import annotations
@@ -58,16 +59,12 @@ SFX = {
     "applause": ("celebration", "celebration-applause-small"),
 }
 
-# 게임 안 이름 -> (FMA 파일 이름, 최대 길이 초 또는 None)
+# 게임 안 이름 -> FMA 파일 이름
 MUSIC = {
-    "junction-lobby": ("Komiku - Village, 2018.mp3", None),
-    "junction-play": ("Komiku - Down the river.mp3", None),
-    "junction-tense": ("Komiku - Get Ready.mp3", None),
-    "junction-result": ("Komiku - Friends, 2068.mp3", None),
-    "atlas-lobby": ("Komiku - Champ de tournesol.mp3", None),
-    "atlas-play": ("Komiku - Big Person, Tiny cities (world map's theme).mp3", 180),
-    "atlas-tense": ("Komiku - Battle Theme.mp3", None),
-    "atlas-result": ("Komiku - Poupi's Theme.mp3", None),
+    "junction-lobby": "Komiku - Village, 2018.mp3",
+    "junction-play": "Komiku - Down the river.mp3",
+    "junction-tense": "Komiku - Get Ready.mp3",
+    "junction-result": "Komiku - Friends, 2068.mp3",
 }
 
 
@@ -110,19 +107,12 @@ def main() -> None:
              "-af", "alimiter=limit=0.89:level=false", "-codec:a", "libmp3lame", "-b:a", "96k", str(dst)])
         manifest["sfx"][name] = {"source": sid, "bytes": dst.stat().st_size}
 
-    for name, (fname, max_sec) in MUSIC.items():
+    for name, fname in MUSIC.items():
         src = fetch(f"{MUSIC_BASE}/{urllib.parse.quote(fname)}", cache / "music" / fname)
         dst = OUT / "music" / f"{name}.mp3"
-        length = duration(src)
-        filters = ["loudnorm=I=-18:TP=-1.5:LRA=11"]
-        if max_sec and length > max_sec:
-            filters.append(f"afade=t=out:st={max_sec - 4}:d=4")
-        cmd = ["ffmpeg", "-y", "-i", str(src)]
-        if max_sec and length > max_sec:
-            cmd += ["-t", str(max_sec)]
-        cmd += ["-map", "0:a", "-map_metadata", "-1", "-af", ",".join(filters), "-ar", "44100", "-ac", "2",
-                "-codec:a", "libmp3lame", "-b:a", "96k", str(dst)]
-        run(cmd)
+        run(["ffmpeg", "-y", "-i", str(src), "-map", "0:a", "-map_metadata", "-1",
+             "-af", "loudnorm=I=-18:TP=-1.5:LRA=11", "-ar", "44100", "-ac", "2",
+             "-codec:a", "libmp3lame", "-b:a", "96k", str(dst)])
         manifest["music"][name] = {"source": fname, "seconds": round(duration(dst), 1), "bytes": dst.stat().st_size}
 
     print(json.dumps(manifest, ensure_ascii=False, indent=1))
