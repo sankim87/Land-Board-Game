@@ -387,7 +387,7 @@ export class JunctionEngine {
     const engine = new JunctionEngine(snap.roomCode, snap.hostToken);
     engine.csvPackName = snap.csvPackName;
     engine.questions = snap.questions ?? [];
-    const participants = snap.participants instanceof Map ? snap.participants.entries() : Object.entries(snap.participants ?? {});
+    const participants = snap.participants instanceof Map ? snap.participants.entries() : Object.entries<RoomParticipant>(snap.participants ?? {});
     engine.participants = new Map(Array.from(participants, ([id, p]) => [id, { ...p }] as const));
     engine.idCounter = snap.idCounter ?? 1;
     if (!Array.isArray(snap.relay?.turn?.ring) || !snap.relay.turn.ring.length) {
