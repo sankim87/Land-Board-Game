@@ -154,6 +154,18 @@ describe('교사 진행', () => {
 });
 
 describe('저장과 복구', () => {
+  it('노선이 비어 있으면 원본 참가자 상태를 건드리지 않고 대기실로 복구한다', () => {
+    const e = game(4);
+    const p = [...e.participants.values()][0];
+    p.kicked = true;
+    const snap = e.exportSnapshot();
+    snap.relay!.turn.ring = [];
+    const back = JunctionEngine.fromSnapshot(snap);
+    expect(back.phase).toBe('LOBBY');
+    expect(back.participants.get(p.id)?.kicked).toBeFalsy();
+    expect(p.kicked).toBe(true);
+  });
+
   it('clones relay state on fromSnapshot and guards missing tickets cleanly', () => {
     const e = game(4);
     advance(e);

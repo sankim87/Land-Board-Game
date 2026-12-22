@@ -95,6 +95,17 @@ export const BOUNTY_CAPITAL = 30;
 export const DIPLOMACY_FROM_ROUND = 3;
 /** 언더독 상자: 3·4라운드 시작 때 하위 2팀에 역전 카드 1장 (마지막 라운드는 주지 않음). */
 export const UNDERDOG_FROM_ROUND = 3;
+/**
+ * 지원 물감: 가장 인원이 많은 팀보다 부족한 1명당 매 라운드 시작 때 팀에 주는 물감 (팀원이 나눠 받는다).
+ * 1명이 한 라운드에 버는 물감(모의 대전 평균 약 55)에 맞췄고, 2~6명으로 나눠떨어진다.
+ */
+export const SUPPORT_PAINT_PER_MISSING = 60;
+
+/** 지원 물감 지급 기록. shares는 학생 id별로 실제 받은 양이다. */
+export interface SupportGrant {
+  round: number;
+  teams: Array<{ teamId: TeamId; missing: number; total: number; shares: Record<string, number> }>;
+}
 
 export type CardKind = 'EXPRESS' | 'BOMB';
 export type MissionId = 'LAND2' | 'COOP2' | 'QUIZ6' | 'TACTIC1' | 'BOUNTY1' | 'FINISHER1';
@@ -299,6 +310,8 @@ export interface AtlasState {
   teamCards: Record<TeamId, number>;
   diplomacy: Record<TeamId, DiplomacySignal | null>;
   lastCrate: { round: number; teamIds: TeamId[] } | null;
+  /** 이번 라운드 시작 때 나눠 준 지원 물감 (받은 팀이 없으면 null) */
+  lastSupport: SupportGrant | null;
   sosPings: Record<TeamId, { name: string; at: number } | null>;
   /** 일시정지를 누른 호스트 시각 (드론 시간 보정용) */
   pausedAt?: number | null;
@@ -363,6 +376,8 @@ export interface AtlasPublicView {
   bountyActive: boolean;
   diplomacyOpen: boolean;
   lastCrate: { round: number; teamIds: TeamId[] } | null;
+  /** 이번 라운드 지원 물감 (팀별 부족 인원과 팀 합계) */
+  lastSupport: { round: number; teams: Array<{ teamId: TeamId; missing: number; total: number }> } | null;
   lastReveal: RevealSummary | null;
   log: Array<{ round: number; text: string }>;
   feverRound: boolean;
@@ -416,6 +431,8 @@ export interface AtlasPrivateView {
   /** 급행 점프 카드로 갈 수 있는 칸 (2칸 거리 포함) */
   expressTargets: string[];
   teamCards: number;
+  /** 이번 라운드 시작 때 내가 받은 지원 물감. 받지 않았으면 null. */
+  support: { missing: number; amount: number } | null;
   /** 다른 팀원이 이미 이번 출격에 카드를 쓰기로 했는지 */
   cardReservedBy: string | null;
   drone: { flying: boolean; usedThisRound: number; max: number };
@@ -592,6 +609,7 @@ export function normalize(s: AtlasState): AtlasState {
   s.teamCards ??= {};
   s.diplomacy ??= {};
   s.lastCrate ??= null;
+  s.lastSupport ??= null;
   s.sosPings ??= {};
   s.pace ??= 'normal';
   s.lakes ??= [];
@@ -719,6 +737,7 @@ export function createAtlasGame(questions: CsvQuestion[], opts: { maxRounds?: nu
     teamCards: {},
     diplomacy: {},
     lastCrate: null,
+    lastSupport: null,
     sosPings: {},
     pace: opts.pace ?? 'normal',
     lakes: [],
@@ -863,6 +882,7 @@ export function startGame(s: AtlasState, now: number, rng: () => number = Math.r
   }
   s.round = 1;
   recomputeScores(s);
+  grantSupportPaint(s, now);
   setPhase(s, 'CHARGE', now);
   const treasureCount = Object.values(s.tiles).filter((t) => t.treasure).length;
   pushLog(s, now, `${teamCount}팀 · 육지 ${Object.keys(s.tiles).length}칸 · 호수 ${s.lakes.length}곳 · 보물 상자 ${treasureCount}개, 새 지도로 시작했어요.`);
@@ -1195,6 +1215,32 @@ function grantUnderdogCrates(s: AtlasState, now: number) {
   pushLog(s, now, `언더독 상자! ${picked.map((id) => teamName(s, id)).join('·')}에 역전 카드 1장 (급행 점프 또는 물감 폭탄)`);
 }
 
+/**
+ * 지원 물감: 라운드 시작 때 접속 중인 인원을 세어, 가장 많은 팀보다 부족한 1명당 60을 팀원끼리 나눠 준다.
+ * 이월 상한(30)을 적용한 다음에 더하므로 줄어들지 않는다. 번 물감(paintEarned) 기록에는 넣지 않는다.
+ */
+function grantSupportPaint(s: AtlasState, now: number) {
+  const active = s.teams.map((t) => ({ team: t, members: playersOf(s, t.id).filter((p) => p.connected || p.isBot) }));
+  const max = Math.max(0, ...active.map((a) => a.members.length));
+  const teams: SupportGrant['teams'] = [];
+  for (const { team, members } of active) {
+    const missing = max - members.length;
+    const k = members.length;
+    if (missing <= 0 || k === 0) continue;
+    const total = missing * SUPPORT_PAINT_PER_MISSING;
+    const shares: Record<string, number> = {};
+    members.forEach((m, i) => {
+      // 나머지는 라운드마다 다른 학생부터 1씩 준다
+      const extra = (i + s.round) % k < total % k ? 1 : 0;
+      shares[m.id] = Math.floor(total / k) + extra;
+      m.paint += shares[m.id];
+    });
+    teams.push({ teamId: team.id, missing, total, shares });
+    pushLog(s, now, `${team.name} 지원 물감 +${total} (${missing}명 부족, 팀원이 나눠 받음)`);
+  }
+  s.lastSupport = teams.length ? { round: s.round, teams } : null;
+}
+
 /** 이웃한 우리 땅이 있는 칸인지 (급행 점프 없이 갈 수 있는 칸) */
 function isAdjacentCapture(s: AtlasState, tileKey: string, teamId: TeamId) {
   return legalTargets(s, teamId).CAPTURE.includes(tileKey);
@@ -1265,6 +1311,7 @@ function beginRound(s: AtlasState, now: number, rng: () => number = Math.random)
     s.diplomacy[t.id] = null;
     s.sosPings[t.id] = null;
   }
+  grantSupportPaint(s, now);
   grantUnderdogCrates(s, now);
   // 열린 상자 수만큼 채운다 (자리가 없으면 멈춤)
   while (spawnTreasure(s, now, rng)) {
@@ -1946,6 +1993,9 @@ export function projectPublic(s: AtlasState, now: number): AtlasPublicView {
     bountyActive: bounty !== null,
     diplomacyOpen: s.round >= DIPLOMACY_FROM_ROUND && s.phase !== 'LOBBY' && s.phase !== 'RESULT',
     lastCrate: s.lastCrate,
+    lastSupport: s.lastSupport
+      ? { round: s.lastSupport.round, teams: s.lastSupport.teams.map(({ teamId, missing, total }) => ({ teamId, missing, total })) }
+      : null,
     lastReveal: s.lastReveal ? { ...s.lastReveal, events: [] } : null,
     log: s.log.slice(0, 12).map((l) => ({ round: l.round, text: l.text })),
     feverRound: s.round === s.maxRounds && s.phase !== 'LOBBY',
@@ -1975,6 +2025,7 @@ export function projectPrivate(s: AtlasState, playerId: string): AtlasPrivateVie
   const reserved = p.teamId ? cardReservedBy(s, p.teamId, p.id) : null;
   const mp = missionProgress(p);
   const recipient = giftTarget(s, p);
+  const grant = s.lastSupport?.round === s.round ? s.lastSupport.teams.find((t) => t.shares[p.id]) : undefined;
   return {
     me: { id: p.id, name: p.name, teamId: p.teamId, paint: p.paint, streak: p.streak, cooldownUntil: p.cooldownUntil, correct: p.correct, wrong: p.wrong },
     question: asked,
@@ -1990,6 +2041,7 @@ export function projectPrivate(s: AtlasState, playerId: string): AtlasPrivateVie
     minInvest,
     expressTargets: express,
     teamCards: s.teamCards[p.teamId] ?? 0,
+    support: grant ? { missing: grant.missing, amount: grant.shares[p.id] } : null,
     cardReservedBy: reserved?.name ?? null,
     drone: { flying: p.droneUntil !== null, usedThisRound: p.dronesThisRound, max: DRONE_MAX_PER_ROUND },
     sos: { usedThisRound: p.sosRound === s.round, teamPing: s.sosPings[p.teamId] ?? null },

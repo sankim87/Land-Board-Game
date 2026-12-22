@@ -107,7 +107,7 @@ export function TurnMarkers({
               dy = upright ? 0 : shift;
             const line = { x1: a.x + dx, y1: a.y + dy, x2: c.x + dx, y2: c.y + dy };
             return (
-              <g key={t.id + edge} opacity={i < t.done ? 0.28 : 1}>
+              <g key={t.id + edge} opacity={(i < t.done ? 0.28 : 1) * (turn.act && turn.act.team !== t.id ? 0.18 : 1)}>
                 <line {...line} stroke="#fff" strokeWidth={9} strokeLinecap="round" />
                 <line {...line} stroke={train(t.id)?.color} strokeWidth={6} strokeLinecap="round" />
               </g>

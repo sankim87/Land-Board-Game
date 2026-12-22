@@ -3,9 +3,10 @@
 // - 시상대는 3위 → 2위 → 1위 순서로 단이 올라오고 그 위에 모둠 열차가 내려앉는다.
 // - 효과음은 같은 브라우저에서 음악을 맡은 창(보통 전광판) 한 곳에서만 낸다.
 // ============================================================================
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { soundEngine, type SfxCue } from '@platform/audio/soundEngine.js';
 import type { PublicBoardView } from '@junction/shared/types.js';
+import { cueOf } from '../board/actScene.js';
 import { useAudioSnapshot, useOnChange } from '../../audio/useAudio.js';
 
 type Board = PublicBoardView;
@@ -125,48 +126,6 @@ export function RelayPodium({ b, mine }: { b: Board; mine?: string }) {
   );
 }
 
-interface Highlight {
-  key: string;
-  label: string;
-  trains: Train[];
-  value: string;
-}
-
-/** 이번 턴에서 가장 많이 번 모둠, 순위가 가장 많이 오른 모둠, 현재 선두. */
-export function roundHighlights(b: Board): Highlight[] {
-  const r = b.relay!;
-  const earned = (t: Train) => r.teams.find((x) => x.id === t.id)?.earned ?? 0;
-  const now = b.trains.map((t) => t.score);
-  const before = b.trains.map((t) => t.score - earned(t));
-  const climb = (t: Train) =>
-    competitionRank(before, t.score - earned(t)) - competitionRank(now, t.score);
-  const out: Highlight[] = [];
-  const bestGain = Math.max(0, ...b.trains.map(earned));
-  if (bestGain > 0)
-    out.push({
-      key: 'gain',
-      label: '이번 턴 최다 득점',
-      trains: b.trains.filter((t) => earned(t) === bestGain),
-      value: '+' + bestGain + '점',
-    });
-  const bestClimb = Math.max(0, ...b.trains.map(climb));
-  if (bestClimb > 0)
-    out.push({
-      key: 'climb',
-      label: '순위 상승',
-      trains: b.trains.filter((t) => climb(t) === bestClimb),
-      value: '▲ ' + bestClimb + '계단',
-    });
-  const top = Math.max(...now);
-  out.push({
-    key: 'lead',
-    label: top > 0 ? '현재 선두' : '아직 모두 0점',
-    trains: top > 0 ? b.trains.filter((t) => t.score === top) : [],
-    value: top + '점',
-  });
-  return out;
-}
-
 /**
  * 단계·득점·시상대 효과음. 음악을 맡은 창에서만 울린다.
  * 음악을 끈 경우에는 교사 조작 화면이 아닌 전광판(display)만 울린다.
@@ -202,26 +161,47 @@ export function useRelayAudio(b: Board | null, display: boolean): void {
   useOnChange(sec, (next) => {
     if (next > 0 && next <= 5) play(next <= 3 ? 'tick-urgent' : 'tick');
   });
-  // 관람 중 어느 모둠이든 배송하면 전광판에서 팡.
-  const total = b ? b.trains.reduce((a, t) => a + t.score, 0) : 0;
-  useOnChange(total, (next, prev) => {
-    if (r?.stage === 'watch' && next > prev && ownerRef.current) soundEngine.playDelivery();
-  });
-  // 관람 중 열차가 바리케이드에 부딪히면 쿵.
-  const crashes = r?.stage === 'watch' ? r.turn.log.filter((x) => x.kind !== 'deliver').length : 0;
-  useOnChange(crashes, (next, prev) => {
-    if (next > prev) play('blocked');
+  const pending = useRef(new Set<number>());
+  const schedule = (cue: SfxCue, wait: number) => {
+    if (!ownerRef.current) return;
+    const timer = window.setTimeout(() => {
+      pending.current.delete(timer);
+      play(cue);
+    }, wait * 1000);
+    pending.current.add(timer);
+  };
+  useEffect(() => {
+    const timers = pending.current;
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+      timers.clear();
+    };
+  }, [stageKey, b?.paused, owner]);
+  // 관람 장면: 서버 시계가 1초 갈 때마다 다음 1초 안에 터질 소리를 화면과 같은 때에 예약한다.
+  const beat = r?.stage === 'watch' && !b!.paused ? (r.turn.clock) : null;
+  useOnChange(beat, (next) => {
+    const act = r?.turn.act;
+    if (next === null || !act) return;
+    const t = next - act.start;
+    if (t === 0) play('whoosh');
+    for (const step of act.steps) {
+      const wait = cueOf(step) - t;
+      if (step.kind === 'move' || wait < 0 || wait >= 1) continue;
+      if (step.kind === 'deliver') {
+        schedule('fanfare', wait);
+        if (step.first) schedule('confetti', wait + 0.2);
+      } else {
+        schedule('blocked', wait);
+        if (step.kind === 'break' && step.owners.length) schedule('coin', wait + 1);
+      }
+    }
   });
   // 동선 공개: 동선이 켜지고 바리케이드가 떨어진 뒤 기적 소리와 함께 출발한다.
   const reveal = r?.stage === 'watch' ? r.turn.reveal : null;
   useOnChange(reveal, (next, prev) => {
     if (next) {
-      play('whoosh', 0.4);
-      if (r?.turn.barriers.length) play('crate', 2.7);
+      schedule('whoosh', 0.4);
+      if (r?.turn.barriers.length) schedule('crate', 2.7);
     } else if (prev && next === false && ownerRef.current) soundEngine.playWhistle();
-  });
-  const firsts = r?.stage === 'watch' ? r.turn.log.filter((x) => x.kind === 'deliver' && x.first).length : 0;
-  useOnChange(firsts, (next, prev) => {
-    if (next > prev) play('confetti', 0.2);
   });
 }

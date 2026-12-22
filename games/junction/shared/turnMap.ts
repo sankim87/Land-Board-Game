@@ -23,8 +23,12 @@ export function turnTerrain(
 ): JunctionMapState {
   const n = base.rows;
   const longest = (n >= 10 ? 9 : 6) + 4;
-  const pick = (count: number) => Math.floor(rng() * count);
-  for (let attempt = 0; attempt < 200; attempt++) {
+  // 같은 값만 돌려주는 난수원도 유효한 지형으로 복구한다.
+  let seed = 42;
+  const fallback = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+  for (let attempt = 0; attempt < 400; attempt++) {
+    const random = attempt < 200 ? rng : fallback;
+    const pick = (count: number) => Math.floor(random() * count);
     const map = structuredClone(base);
     map.riverAfterCol = 2 + pick(n / 2);
     const banks = [map.riverAfterCol, map.riverAfterCol + 1];
@@ -77,5 +81,5 @@ export function turnTerrain(
     ];
     if (reach.every(Boolean) && ring.every((_, i) => legs(map, ring, i).every((d) => d <= longest))) return map;
   }
-  return base;
+  throw new Error('배송 가능한 지형을 만들 수 없어요.');
 }

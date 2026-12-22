@@ -416,10 +416,10 @@ export class JunctionEngine {
     const engine = new JunctionEngine(snap.roomCode, snap.hostToken);
     engine.csvPackName = snap.csvPackName;
     engine.questions = snap.questions ?? [];
-    engine.participants =
-      snap.participants instanceof Map ? snap.participants : new Map(Object.entries(snap.participants ?? {}));
+    const participants = snap.participants instanceof Map ? snap.participants.entries() : Object.entries<RoomParticipant>(snap.participants ?? {});
+    engine.participants = new Map(Array.from(participants, ([id, p]) => [id, { ...p }] as const));
     engine.idCounter = snap.idCounter ?? 1;
-    if (!snap.relay?.turn) {
+    if (!Array.isArray(snap.relay?.turn?.ring) || !snap.relay.turn.ring.length) {
       // 대기실이거나, 없앤 게임 방식(협상·실시간)으로 저장된 방이다. 명단과 문제팩만 살려 대기실에서 연다.
       if (snap.phase !== 'LOBBY') engine.returnToLobby();
       return engine;

@@ -14,6 +14,7 @@ import {
   DRONE_REWARD,
   MISSIONS,
   MISSION_ORDER,
+  SUPPORT_PAINT_PER_MISSING,
   TREASURE_PAINT,
   UNDERDOG_FROM_ROUND,
 } from '../../../games/color-atlas/engine/atlasGame.js';
@@ -72,6 +73,12 @@ export const ATLAS_FAQ: FaqItem[] = [
     q: '남은 물감은 다음 라운드로 넘어가나요?',
     short: `네. ${PAINT_CARRYOVER_CAP}까지만 넘어가요.`,
     detail: `라운드가 바뀔 때 ${PAINT_CARRYOVER_CAP}보다 많은 물감은 사라져요. 크리스탈을 가진 팀은 라운드마다 크리스탈 1곳당 +30을 팀원끼리 나눠 받아요.`,
+  },
+  {
+    cat: 'basic',
+    q: '우리 팀 인원이 다른 팀보다 적으면 불리하지 않나요?',
+    short: `부족한 1명당 지원 물감 ${SUPPORT_PAINT_PER_MISSING}을 받아요.`,
+    detail: `라운드가 시작될 때 접속한 인원을 세어요. 가장 인원이 많은 팀보다 부족한 1명당 물감 ${SUPPORT_PAINT_PER_MISSING}을 팀원끼리 나눠 받아요. 예를 들어 1명이 부족한 3명 팀은 ${SUPPORT_PAINT_PER_MISSING / 3}씩 받아요. 매 라운드 자동으로 들어와요.`,
   },
   {
     cat: 'basic',
