@@ -12,8 +12,16 @@ export const TURN_ROUNDS = 5;
 export const TURN_SECONDS = { meet: 30, mine: 40, commit: 20 } as const;
 /** 관람 시작 때 모든 동선과 바리케이드를 먼저 보여 주는 시간 */
 export const REVEAL_SECONDS = 4;
-/** 마지막 열차가 멈춘 뒤 결과를 보는 시간 */
-export const SETTLE_SECONDS = 6;
+/** 마지막 장면이 끝난 뒤 모둠별 결과를 보는 시간 */
+export const SETTLE_SECONDS = 8;
+/**
+ * 관람은 한 모둠씩 보여 준다. 장면 하나 = 소개 → 이동 → 결과(초).
+ * 모둠이 많으면 관람이 길어지지 않도록 빠르게 돌린다.
+ */
+export const actPace = (teams: number) =>
+  teams <= 5
+    ? { intro: 2, move: 0.6, crash: 1.6, outro: 3 }
+    : { intro: 1, move: 0.35, crash: 1, outro: 2 };
 
 /** 석탄 1칸 = 100 E */
 export const COAL = 100;
@@ -135,11 +143,41 @@ export interface TurnBarrierPublic {
   hits: string[];
   /** 뚫린 박자. 그 뒤에 오는 열차는 그냥 지나간다. */
   brokenAt?: number;
+  /** 이 바리케이드 때문에 놓친 점수(모둠별). 막힌 장면이 나온 뒤에 채운다. */
+  lost?: Record<string, number>;
+}
+/**
+ * 장면 속 한 동작. at은 장면이 시작된 뒤 지난 초다.
+ * 새 방해 요소는 kind를 하나 더하고 turns.ts의 writeActs·perform과 화면에 같은 종류를 더한다.
+ */
+export type ActStep = { at: number; dur: number } & (
+  | { kind: 'move'; edge: string; /** 앞서 이 길을 뚫어 준 모둠 */ cleared?: string[] }
+  | { kind: 'break' | 'stop'; edge: string; owners: string[]; /** 이 바리케이드가 없었다면 더 얻었을 점수 */ lost: number }
+  | { kind: 'deliver'; station: string; points: number; first: boolean; star: boolean }
+);
+/** 한 모둠의 관람 장면 */
+export interface TurnAct {
+  team: string;
+  from: string;
+  goal?: string;
+  /** 관람 시작부터 잰 초 */
+  start: number;
+  len: number;
+  /** 출발할 때 석탄 칸과 목적지까지 칸 수 */
+  fuel: number;
+  distance: number;
+  steps: ActStep[];
 }
 export interface TurnPublic {
   coalUnit: number;
   /** 관람에서 동선을 먼저 보여 주는 중 */
   reveal: boolean;
+  /** 관람이 시작된 뒤 지난 초 */
+  clock: number;
+  /** 관람 장면 순서(모둠). 관람 때만 있다. */
+  order: string[];
+  /** 지금 보여 주는 모둠의 장면. 동선 공개와 마무리 때는 null */
+  act: TurnAct | null;
   reopen: number;
   barriers: TurnBarrierPublic[];
   /** 지난 턴 바리케이드. 회의·확정에서 되짚어 본다. */
