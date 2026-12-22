@@ -866,6 +866,22 @@ export const TransitBoardCanvas: React.FC<TransitBoardCanvasProps> = ({
               </g>
             </g>
 
+            {/* 턴제 지도의 호수. 이 자리에는 역과 선로가 없다. */}
+            {map.lakes?.map(({ row, col }) => (
+              <g key={`lake_${row}_${col}`} transform={`translate(${padX + col * cell} ${padY + row * cell})`}>
+                <ellipse rx={cell * 0.56} ry={cell * 0.47} fill="#C5B9A3" />
+                <ellipse rx={cell * 0.52} ry={cell * 0.43} fill="#4D7FA3" />
+                <ellipse cy={3} rx={cell * 0.5} ry={cell * 0.4} fill="#7CC4E4" />
+                <path
+                  d={`M ${-cell * 0.26} ${-cell * 0.06} q 9 -7 18 0 t 18 0 M ${-cell * 0.04} ${cell * 0.16} q 8 -6 16 0 t 16 0`}
+                  fill="none"
+                  stroke="#E8F7FF"
+                  strokeWidth={2.4}
+                  strokeLinecap="round"
+                />
+              </g>
+            ))}
+
             {/* 5. 2.5D SCULPTED FOUNTAIN PLAZA BLOCKS (광장 포위 구역 — round-aware badge!) */}
             {map.plazas.map((plaza) => {
               const px = padX + plaza.col * cell + 9;

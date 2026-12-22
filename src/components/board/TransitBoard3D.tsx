@@ -2,6 +2,7 @@ import { useHops } from '../relay/useHops';
 import { useWatchShow } from './useWatchShow.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BoardToolDrawer } from '../shell/BoardToolDrawer.js';
+import { HAZARDS, cargoPoints } from '@junction/shared/relayTurns.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type {
@@ -292,7 +293,8 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
       .sort()
       .join(',');
     const plazas = map.plazas.map((p) => `${p.col},${p.row}`).join('|');
-    return `${map.cols}x${map.rows}:r${map.riverAfterCol}:b[${bridges}]:l[${landmarks}]:p[${plazas}]`;
+    const lakes = map.lakes?.map((l) => `${l.col},${l.row}`).join('|') ?? '';
+    return `${map.cols}x${map.rows}:r${map.riverAfterCol}:w[${lakes}]:b[${bridges}]:l[${landmarks}]:p[${plazas}]`;
   }, [map]);
 
   const relay = board.relay;
@@ -301,7 +303,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
   const relayPosRef = useRef(new Map<string, THREE.Vector3>());
   const fleetKey = relay ? trains.map(t => t.stationId).join('|') : '';
   const routeKey = relay ? JSON.stringify([relay.red, relay.owners, relay.options, relay.works]) : '';
-  const scoreKey = relay && [relay.claimed.join('|'), relay.turn?.teams.map(x => x.destination).join('|'), relay.turn?.events.length, relay.turn?.log.length, relay.stage].join('/');
+  const scoreKey = relay && [relay.claimed.join('|'), relay.turn?.teams.map(x => x.destination).join('|'), relay.turn?.forecasts?.map(x => x.edge).join('|'), relay.turn?.events.length, relay.turn?.log.length, relay.stage].join('/');
   const dynamicSceneKey = useMemo(() => {
     const edgeSig = Object.values(map.edges)
       .map((e) => `${e.id}:${e.kind}:${e.ownerTrainId ?? ''}`)
@@ -426,7 +428,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
         const owner = w ? curTrains.find(t => t.id === w.team) : undefined;
         list.push({
           id: 'goal-' + id, kind: 'relayMarker', worldPos: curStationWorld(id, w ? 0.52 : 0.38),
-          text: curMap.stations[id].code + ' · ' + (claimed ? 3 : 5),
+          text: curMap.stations[id].code + ' · ' + (relay.turn ? cargoPoints(relay.turn.cargo, id, !claimed) : claimed ? 3 : 5),
           color: claimed ? '#9aebd7' : '#ffcf61', textColor: '#143849',
           ...(w ? {
             subText: '🚧 ' + (owner?.numberLabel ?? '') + '호' + (w.paid.length ? ' +' + w.paid.length : ''),
@@ -447,6 +449,12 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
         const edge = curMap.edges[edgeId];
         return curStationWorld(edge.from, y).lerp(curStationWorld(edge.to, y), 0.5);
       };
+      for (const x of relay.turn?.forecasts ?? []) {
+        list.push({
+          id: 'forecast-' + x.edge, kind: 'relayMarker', worldPos: railMid(x.edge, 0.45),
+          text: '⚠ ' + HAZARDS[x.kind], color: '#ffc83d', textColor: '#3a2500', accent: true,
+        });
+      }
       for (const x of relay.turn?.barriers ?? []) {
         if (x.brokenAt !== undefined) continue;
         const owner = curTrains.find(t => t.id === x.teams[0]);
@@ -456,7 +464,10 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
         list.push({
           id: 'wall-' + x.edge, kind: 'relayMarker',
           worldPos: curStationWorld(from, 0.7).lerp(curStationWorld(to, 0.7), lean),
-          text: '🚧 ' + x.teams.map(id => curTrains.find(t => t.id === id)?.numberLabel).join('·') + '호',
+          text: [
+            x.hazard && '⚠ ' + HAZARDS[x.hazard],
+            x.teams.length && '🚧 ' + x.teams.map(id => curTrains.find(t => t.id === id)?.numberLabel).join('·') + '호',
+          ].filter(Boolean).join(' '),
           color: owner?.color ?? '#ff9f1c', textColor: owner?.textOnColor ?? '#fff', accent: true,
         });
       }
@@ -1682,6 +1693,19 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
       coping.position.set(sx, 0.025, 0);
       coping.receiveShadow = true;
       group.add(coping);
+    }
+
+    // 턴제 지도의 호수: 돌 테두리를 두른 얕은 물. 이 자리에는 역과 선로가 없다.
+    for (const lake of map.lakes ?? []) {
+      const p = worldOf(lake.col, lake.row, 0);
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(CELL * 0.5, CELL * 0.54, 0.09, 36), copingMat);
+      rim.position.set(p.x, 0.045, p.z);
+      rim.receiveShadow = true;
+      const water = new THREE.Mesh(new THREE.CircleGeometry(CELL * 0.45, 36), canalWater.material);
+      water.rotation.x = -Math.PI / 2;
+      water.position.set(p.x, 0.095, p.z);
+      water.receiveShadow = true;
+      group.add(rim, water);
     }
 
     // 5. Raised Layered Botanical Parks + Sculpted Miniature Trees

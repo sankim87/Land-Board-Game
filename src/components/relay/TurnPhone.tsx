@@ -7,7 +7,9 @@ import {
   BARRIER_COST,
   BREAK_COST,
   COAL,
+  HAZARDS,
   MAX_VIAS,
+  cargoPoints,
   stationsOn,
   wholeCoal,
 } from '@junction/shared/relayTurns.js';
@@ -21,9 +23,9 @@ import { RelayQuiz } from './RelayQuiz.js';
 import { EventLine, TurnScores, TurnSteps } from './TurnHost.js';
 import { Clock, Tag, code, headings, railName, type Send } from './RelayParts.js';
 
-const DUTY = { map: '지도', scout: '정찰', signal: '신호' } as const;
+const DUTY = { map: '지도', scout: '정찰', signal: '신호', forecast: '예보' } as const;
 type Duty = keyof typeof DUTY;
-const dutyNames = (d: Record<Duty, boolean>) =>
+const dutyNames = (d: Partial<Record<Duty, boolean>>) =>
   (Object.keys(DUTY) as Duty[])
     .filter((k) => d[k])
     .map((k) => DUTY[k])
@@ -73,6 +75,7 @@ export function TurnPhone({
   const blocking = planning && own.scout && !b.paused && !drawing;
   const stops = stationsOn(b.map, t.stationId, own.route);
   const need = own.route.length;
+  const risky = (turn.forecasts ?? []).filter((x) => own.route.includes(x.edge)).length;
   const fuel = own.coal - (own.payer ? BARRIER_COST : 0);
   const here = code(b, t.stationId);
   const spied = own.rivals.find((x) => x.id === spy);
@@ -144,7 +147,9 @@ export function TurnPhone({
             <small>
               {sameHere
                 ? '선택 불가'
-                : (r.claimed.includes(id) ? '3점' : '선착 5점') +
+                : (r.claimed.includes(id)
+                    ? cargoPoints(turn.cargo, id, false) + '점 · 이미 배송된 역'
+                    : cargoPoints(turn.cargo, id, true) + '점 · 늦으면 ' + cargoPoints(turn.cargo, id, false) + '점') +
                   (rivals.length > 0 ? ' · 경쟁 ' + rivals.length + '팀' : '')}
             </small>
           </button>
@@ -159,7 +164,7 @@ export function TurnPhone({
     <p className="tn-budget">
       {!me.destination ? (
         own.map ? (
-          <>두 역 가운데 한 곳을 골라요. 거리는 같아요.</>
+          <>두 역의 점수와 거리를 비교해 한 곳을 골라요.</>
         ) : (
           <>{pilot} 님이 목적지를 골라요. 의견을 말해 주세요.</>
         )
@@ -173,6 +178,12 @@ export function TurnPhone({
             </>
           ) : (
             <b>지금도 도착할 수 있어요</b>
+          )}
+          {risky > 0 && (
+            <>
+              {' '}
+              · ⚠ <b>{risky}곳</b> 지나요
+            </>
           )}
         </>
       )}
@@ -238,6 +249,21 @@ export function TurnPhone({
           </div>
         </section>
       )}
+      {own.forecast && !!turn.forecasts?.length && (
+        <section className="tn-card" aria-label="예보 정보">
+          <h2>
+            예보 <small>안전한 곳은 내 폰에만 보여요. 말로 알려 주세요</small>
+          </h2>
+          <p>
+            {turn.forecasts.map((x) => (
+              <span key={x.edge} className="tn-past">
+                {x.edge === own.safe ? '✓ ' : '⚠ '}
+                {railName(b, x.edge)} {x.edge === own.safe ? <b>사고 없음</b> : HAZARDS[x.kind]}
+              </span>
+            ))}
+          </p>
+        </section>
+      )}
       {own.signal && (
         <section className="tn-card" aria-label="신호 정보">
           <h2>
@@ -291,6 +317,11 @@ export function TurnPhone({
         ) : (
           <>
             <b>{code(b, stops[Math.max(0, fuel)])}</b>까지 가요. 목적지까지 {need - fuel}칸 남아요
+          </>
+        )}
+        {risky > 0 && (
+          <>
+            <br />⚠ {risky}곳을 지나요. 사고가 나면 한 곳에 {BREAK_COST}칸을 더 써요
           </>
         )}
       </p>
@@ -348,7 +379,7 @@ export function TurnPhone({
         {turn.reveal
           ? '모든 동선을 공개하고 있어요'
           : shared.halted && shared.destination
-            ? '바리케이드 앞에 멈췄어요'
+            ? '막힌 길 앞에 멈췄어요'
             : shared.destination
               ? shared.done + '/' + shared.route.length + '칸 이동 · 석탄 ' + shared.fuel + '칸'
               : '배송 완료!'}
@@ -425,7 +456,7 @@ export function TurnPhone({
               <div className="tn-duty">
                 {own.duties.map((d, i) => (
                   <span key={i} className={(d.ready ? 'is-ready' : '') + (d.me ? ' is-me' : '')}>
-                    <b>{dutyNames(d)}</b> {d.name}
+                    <b>{dutyNames(d) || '작전'}</b> {d.name}
                     {d.me && '(나)'}
                     {d.ready && ' ✓'}
                   </span>
