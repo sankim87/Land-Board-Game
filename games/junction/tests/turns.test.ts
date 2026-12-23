@@ -11,6 +11,7 @@ import {
   ACCIDENTS,
   CARGO,
   FORECASTS,
+  RACE_PACE,
   REVEAL_SECONDS,
   SETTLE_SECONDS,
   actPace,
@@ -227,6 +228,7 @@ describe('턴제 배송', () => {
   });
   it('부딪친 열차는 2칸을 내고 잠깐 멈춘 뒤 지나간다. 그 석탄은 막은 모둠이 받는다', () => {
     const { e, r, x } = readyToWatch();
+    e.round = 2;
     const [a, b] = r.teams;
     a.energy = 500;
     b.energy = 100;
@@ -368,6 +370,7 @@ describe('턴제 배송', () => {
   });
   it('관람 시간은 모둠별 장면 길이를 더한 값이고 교사가 늘릴 수 없다', () => {
     const { e, r } = readyToWatch();
+    e.round = 2;
     r.teams[0].energy = 400;
     advance(e);
     const { intro, move, outro } = actPace(3);
@@ -375,7 +378,7 @@ describe('턴제 배송', () => {
     expect(e.phaseDurationSec).toBe(REVEAL_SECONDS + moving + 2 * (intro + outro) + SETTLE_SECONDS);
     expect(relayAction(e, 'teacher', undefined, 'teacher:adjustTimer', { deltaSec: 15 }).ok).toBe(false);
   });
-  it('한 모둠씩 보여 준 결과가 모든 열차를 동시에 계산한 결과와 같다', () => {
+  it('장면으로 나눠 보여 준 결과가 모든 열차를 동시에 계산한 결과와 같다', () => {
     for (const n of [8, 10, 16])
       for (let k = 0; k < 6; k++) {
         const e = game(n);
@@ -389,10 +392,15 @@ describe('턴제 배송', () => {
           expect(new Set(turns.map((v) => v.team)).size).toBe(r.teams.length);
           expect(total).toBeLessThanOrEqual(85);
           // 장면 도중에는 지금 모둠보다 뒤에 나올 모둠의 결과가 보이지 않는다.
-          tick(e, turns[1].start - 1);
-          expect(e.projectPublicBoard().relay!.turn!.act?.team).toBe(turns[0].team);
-          expect(r.turn!.log.every((v) => v.team === turns[0].team)).toBe(true);
-          tick(e, total - turns[1].start);
+          if (e.round > 1) {
+            tick(e, turns[1].start - 1);
+            expect(e.projectPublicBoard().relay!.turn!.act?.team).toBe(turns[0].team);
+            expect(r.turn!.log.every((v) => v.team === turns[0].team)).toBe(true);
+            tick(e, total - turns[1].start);
+          } else {
+            expect(total).toBeLessThanOrEqual(40);
+            tick(e, total - 1);
+          }
           const brief = (t: (typeof r.teams)[number]) => [t.id, t.at, t.score, t.deliveries, t.steps, !!t.star, t.destination];
           expect(r.stage).toBe('watch');
           expect(r.teams.map(brief)).toEqual(dry.teams.map(brief));
@@ -403,6 +411,76 @@ describe('턴제 배송', () => {
           tick(e, 1);
         }
       }
+  });
+  it('첫 턴은 모든 열차가 함께 출발하고, 부딪힌 곳을 겹치지 않게 차례로 비춘다', () => {
+    const { e, r, x } = readyToWatch(8);
+    const [a, b] = r.teams;
+    for (const t of [a, b]) t.energy = 600;
+    advance(e);
+    // 두 열차의 두 번째 칸에 사고를 하나씩 놓고 장면을 다시 쓴다.
+    const walls = [a, b].map((t) => x[t.id].route[1]);
+    e.round = 1;
+    r.stage = 'commit';
+    r.turn.forecasts = walls.map((edge) => ({ edge, kind: 'rocks' }));
+    r.turn.accidents = walls;
+    advance(e);
+    const turn = () => e.projectPublicBoard().relay!.turn!;
+    tick(e, REVEAL_SECONDS - 1);
+    expect(turn().race).toBeNull();
+    tick(e, 1);
+    expect(turn().act).toBeNull();
+    const race = turn().race!;
+    expect(race.map((v) => v.team)).toEqual(r.teams.map((t) => t.id));
+    expect(new Set(race.map((v) => v.start + ':' + v.len)).size).toBe(1);
+    const lead = [a, b].map((t) => race.find((v) => v.team === t.id)!);
+    for (const v of lead) expect(v.steps[0]).toMatchObject({ kind: 'move', at: RACE_PACE.intro });
+    if (walls[0] !== walls[1]) {
+      const [p, q] = lead.map((v) => v.steps.find((k) => k.kind === 'break')!);
+      expect(q.at).toBeCloseTo(p.at + p.dur);
+    }
+    tick(e, race[0].len);
+    expect([a, b].map((t) => x[t.id].done)).toEqual([4, 4]);
+    expect(turn().verdict).toMatchObject({ far: 4, best: [a.id, b.id] });
+  });
+  it('가장 멀리 갈 열차를 확정한 뒤부터 출발 전까지 고르고, 점수는 그대로다', () => {
+    const { e, r } = readyToWatch();
+    const [a, b] = r.teams;
+    a.energy = 300;
+    const [p, q] = a.miners;
+    expect(send(e, p, 'turnGuess', { team: a.id }).ok).toBe(false);
+    send(e, p, 'turnReady');
+    expect(me(e, p).guessOpen).toBe(true);
+    expect(send(e, p, 'turnGuess', { team: '없는 열차' }).ok).toBe(false);
+    expect(send(e, p, 'turnGuess', { team: b.id }).ok).toBe(true);
+    expect(send(e, p, 'turnGuess', { team: a.id }).ok).toBe(true);
+    expect(me(e, p)).toMatchObject({ guess: a.id, ready: true });
+    advance(e);
+    expect(send(e, q, 'turnGuess', { team: b.id }).ok).toBe(true);
+    tick(e, REVEAL_SECONDS);
+    expect(send(e, q, 'turnGuess', { team: a.id }).ok).toBe(false);
+    expect(e.projectPublicBoard().relay!.turn!.verdict).toBeNull();
+    tick(e, e.timerRemainingSec - 1);
+    expect(e.projectPublicBoard().relay!.turn!.verdict).toEqual({ best: [a.id], far: 3, picks: 2, hits: 1 });
+    expect(r.teams.map((t) => t.score)).toEqual(r.teams.map(() => 0));
+    tick(e, 1);
+    expect(me(e, p).guess).toBeNull();
+  });
+  it('기적은 우리 장면에서 한 번만 울린다', () => {
+    const { e, r } = readyToWatch();
+    e.round = 2;
+    advance(e);
+    const [first, second] = r.turn.acts!.map((v) => r.teams.find((t) => t.id === v.team)!);
+    expect(send(e, first.miners[0], 'turnWhistle').ok).toBe(false);
+    tick(e, REVEAL_SECONDS);
+    expect(me(e, first.miners[0]).whistle).toBe('ready');
+    expect(me(e, second.miners[0]).whistle).toBeNull();
+    expect(send(e, second.miners[0], 'turnWhistle').ok).toBe(false);
+    expect(send(e, first.miners[0], 'turnWhistle').ok).toBe(true);
+    expect(send(e, first.miners[0], 'turnWhistle').ok).toBe(false);
+    expect(me(e, first.miners[0]).whistle).toBe('blown');
+    expect(e.projectPublicBoard().relay!.turn!.whistles).toEqual([
+      { team: first.id, name: e.participants.get(first.miners[0])!.name },
+    ]);
   });
   it('길막기 때문에 놓친 점수를 막힌 모둠 장면에 적는다', () => {
     const { e, r, x } = readyToWatch();

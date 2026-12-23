@@ -6,7 +6,7 @@
 import { useEffect, useRef } from 'react';
 import { soundEngine, type SfxCue } from '@platform/audio/soundEngine.js';
 import type { PublicBoardView } from '@junction/shared/types.js';
-import { cueOf } from '../board/actScene.js';
+import { cueOf, liveRace } from '../board/actScene.js';
 import { useAudioSnapshot, useOnChange } from '../../audio/useAudio.js';
 
 type Board = PublicBoardView;
@@ -180,13 +180,18 @@ export function useRelayAudio(b: Board | null, display: boolean): void {
   // 관람 장면: 서버 시계가 1초 갈 때마다 다음 1초 안에 터질 소리를 화면과 같은 때에 예약한다.
   const beat = r?.stage === 'watch' && !b!.paused ? (r.turn.clock) : null;
   useOnChange(beat, (next) => {
-    const act = r?.turn.act;
-    if (next === null || !act) return;
-    const t = next - act.start;
+    const acts = r?.turn.act ? [r.turn.act] : r && liveRace(r.turn);
+    if (next === null || !acts) return;
+    const t = next - acts[0].start;
     if (t === 0) play('whoosh');
-    for (const step of act.steps) {
+    // 같은 순간에 같은 곳에서 부딪히면 한 번만 울린다.
+    const heard = new Set<string>();
+    for (const step of acts.flatMap((a) => a.steps)) {
       const wait = cueOf(step) - t;
       if (step.kind === 'move' || wait < 0 || wait >= 1) continue;
+      const key = step.kind + step.at;
+      if (heard.has(key)) continue;
+      heard.add(key);
       if (step.kind === 'deliver') {
         schedule('fanfare', wait);
         if (step.first) schedule('confetti', wait + 0.2);
@@ -195,6 +200,13 @@ export function useRelayAudio(b: Board | null, display: boolean): void {
         if (step.kind === 'break' && step.owners.length) schedule('coin', wait + 1);
       }
     }
+  });
+  // 학생이 울린 기적. 한꺼번에 눌러도 0.7초에 한 번만 울린다.
+  const whistled = useRef(0);
+  useOnChange(r?.stage === 'watch' ? r.turn.whistles.length : 0, (next, prev) => {
+    if (next <= prev || !ownerRef.current || performance.now() - whistled.current < 700) return;
+    whistled.current = performance.now();
+    soundEngine.playWhistle();
   });
   // 동선 공개: 동선이 켜지고 바리케이드가 떨어진 뒤 기적 소리와 함께 출발한다.
   const reveal = r?.stage === 'watch' ? r.turn.reveal : null;
