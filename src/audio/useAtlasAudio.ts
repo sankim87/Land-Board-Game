@@ -1,6 +1,6 @@
 import { FINALE_BEATS } from '../components/color-atlas/atlasFinaleBeats.js';
 import { FLIGHT_MS, FLIP_WAIT_MS, THROW_WAIT_MS } from '../components/color-atlas/atlasRevealTiming.js';
-import { duelPaintMs, duelVerdictMs } from '../../games/color-atlas/engine/revealStage.js';
+import { METEOR_LAND_MS, duelPaintMs, duelVerdictMs } from '../../games/color-atlas/engine/revealStage.js';
 import { useEffect } from 'react';
 import { soundEngine, type MusicTrack, type SfxCue } from '../../platform/audio/soundEngine.js';
 import type { AtlasPhase, AtlasPrivateView, AtlasPublicView } from '../../games/color-atlas/engine/atlasGame.js';
@@ -52,7 +52,7 @@ export function useFinaleAudio(teamCount: number) {
 
 const HOST_SFX: SfxCue[] = [
   'ui-tap', 'ui-toggle', 'phase', 'phase-big', 'lightning', 'result', 'confetti', 'applause', 'coin', 'fanfare',
-  'join', 'leave', 'capture', 'card-flip', 'crate', 'tick', 'tick-urgent', 'time-up',
+  'join', 'leave', 'whoosh', 'blocked', 'capture', 'card-flip', 'crate', 'tick', 'tick-urgent', 'time-up',
 ];
 const STUDENT_SFX: SfxCue[] = [
   'ui-tap', 'correct', 'wrong', 'mission', 'coins-pour', 'sos', 'drone', 'whoosh', 'result', 'lightning', 'blocked',
@@ -116,7 +116,27 @@ export function useAtlasHostAudio(pub: AtlasPublicView | null): void {
       soundEngine.play(duel?.winner ? 'fanfare' : 'card-flip', { delay: duelVerdictMs(step.ms) / 1000 });
       if (duel?.changed) soundEngine.play('capture', { delay: (duelPaintMs(step.ms) + THROW_WAIT_MS.contested + FLIGHT_MS) / 1000 });
     } else if (step.kind === 'flip') soundEngine.play('card-flip', { delay: FLIP_WAIT_MS / 1000 });
-    else if (step.kind === 'score') soundEngine.play('coin');
+    else if (step.kind === 'meteor' && step.meteor) {
+      const land = METEOR_LAND_MS / 1000;
+      if (step.meteor.act === 'AWARD') return soundEngine.play(step.meteor.teamId ? 'fanfare' : 'card-flip');
+      soundEngine.duck(land + 1);
+      soundEngine.play('whoosh', { delay: Math.max(0, land - 0.8) });
+      if (step.meteor.act === 'STAR') soundEngine.play('crate', { delay: land });
+      else {
+        soundEngine.play('phase-big', { delay: land });
+        soundEngine.play('lightning', { delay: land });
+      }
+    } else if (step.kind === 'score') soundEngine.play('coin');
+  });
+
+  // 운석 경보가 울릴 때와 학급이 막아 냈을 때
+  const alarm = pub ? (pub.phase === 'CHARGE' && pub.meteor?.round === pub.round ? (pub.meteor.broken ? 'broken' : 'alarm') : 'none') : null;
+  useOnChange(alarm, (next, prev) => {
+    if (prev === null || next === 'none') return;
+    if (next === 'broken') {
+      soundEngine.play('blocked', { gain: 0.8 });
+      soundEngine.play('fanfare', { delay: 0.2 });
+    } else [1.9, 2.5, 3.1].forEach((delay) => soundEngine.play('time-up', { delay, gain: 0.8 }));
   });
 
   // 언더독 보급 상자

@@ -1,4 +1,5 @@
 import { PaintBurst, type Ink } from './PaintBurst.js';
+import { MeteorMark, type MeteorMarkKind } from './Meteor.js';
 // ============================================================================
 // 컬러 아틀라스 육각 보드 (SVG). 확대·축소·이동·회전·기울이기를 지원한다.
 // - 마우스: 끌어서 이동, 휠 확대/축소, Shift+휠 회전
@@ -90,6 +91,8 @@ export interface BoardPing {
   tileKey: string;
   color: string;
   text: string;
+  /** 운석 경보 표시. 없으면 표적 핀을 그린다. */
+  kind?: MeteorMarkKind;
 }
 
 const SIZE = 50;
@@ -570,7 +573,7 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
                         <image onError={svgFallback} href={mk.kind === 'CAPTURE' ? emblemAsset(mk.teamId) : atlasAsset(mk.kind === 'SHIELD' ? 'action-shield' : 'action-ink-trap')} x={-13} y={-13} width={26} height={26} filter="url(#atlas-soft)" />
                       </g>
                     ))}
-                    {(pingByTile.get(t.key) ?? []).slice(0, 2).map((pg, i) => (
+                    {(pingByTile.get(t.key) ?? []).filter((pg) => !pg.kind).slice(0, 2).map((pg, i) => (
                       <g key={`ping-${i}`} transform={`translate(${i * 22} ${-SIZE * 1.02})`} style={{ pointerEvents: 'none' }} className="atlas-ping">
                         <circle r={17} fill="#0F172A" stroke={pg.color} strokeWidth={4} />
                         <circle r={9} fill="none" stroke="#FFFFFF" strokeWidth={2} />
@@ -620,6 +623,12 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
             {tiles.filter(t => t.treasure).map(t => {
               const pos = toXY(t.q, t.r);
               return <g key={'chest-' + t.key} transform={`translate(${pos.x} ${pos.y}) rotate(${-cam.rot})`} pointerEvents="none"><TreasureMark /></g>;
+            })}
+            {pings.map((pg) => {
+              const t = pg.kind && tiles.find((x) => x.key === pg.tileKey);
+              if (!t) return null;
+              const pos = toXY(t.q, t.r);
+              return <g key={`${pg.kind}-${pg.tileKey}`} transform={`translate(${pos.x} ${pos.y}) rotate(${-cam.rot})`} pointerEvents="none" aria-hidden><MeteorMark kind={pg.kind!} /></g>;
             })}
             {ink.map(effect => {
               const tile = tiles.find(t => t.key === effect.key);

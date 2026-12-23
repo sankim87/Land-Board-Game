@@ -8,6 +8,8 @@ import { LastCall, RouteResult, RouteStrip, boardRoutes, routeChip } from './Rou
 import { useKeepAwake } from '../../hooks/useKeepAwake.js';
 import { DuelCard, GuessNote, GuessPicker, RevealEnvelope, guessResult, useEnvelope } from './RevealPhone.js';
 import { useDuelStage } from './useDuelStage.js';
+import { MeteorResult, MeteorStrip } from './Meteor.js';
+import { meteorPings, useMeteorStage } from './useMeteorStage.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DRONE_MS, SECRET_LUCKY_PAINT, SPREAD_COST, WRONG_COOLDOWN_MS, phaseSeconds, type CardKind } from '../../../games/color-atlas/engine/atlasGame.js';
 import type {
@@ -267,6 +269,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   useKeepAwake(Boolean(pub) && pub!.phase !== 'RESULT');
   const envelope = useEnvelope(pub, priv);
   const duelStage = useDuelStage(pub);
+  const meteorStage = useMeteorStage(pub, duelStage.tiles);
   const [toast, setToast] = useState<{ ok: boolean; msg: string; id: number } | null>(null);
   const [online, setOnline] = useState(true);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -559,7 +562,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
 
   const board = (interactive: boolean) => (
     <AtlasBoard
-      tiles={duelStage.tiles}
+      tiles={meteorStage.tiles}
       lakeKeys={pub.lakes}
       teams={pub.teams.map((t) => ({ id: t.id, name: t.name, main: t.main, border: t.border }))}
       highlightKeys={interactive ? legalFor : []}
@@ -570,7 +573,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
       selectColor={interactive ? (isTarget ? myTeam?.main : '#9F1239') : receipt?.ok ? myTeam?.main : '#9F1239'}
       trapKeys={priv.teamTrapKeys}
       markers={markers}
-      pings={pings}
+      pings={[...pings, ...meteorPings(pub, meteorStage)]}
       routes={boardRoutes(pub, priv.me.teamId)}
       onTileClick={interactive ? (k) => setSelKey(k) : undefined}
       showLabels={coords}
@@ -710,6 +713,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
         </div>
       )}
       {inGame && tab === 'now' && pub.phase === 'CHARGE' && <RouteStrip pub={pub} teamId={priv.me.teamId} slim={Boolean(priv.question)} />}
+      {inGame && tab !== 'mission' && tab !== 'team' && <MeteorStrip pub={pub} />}
       {pub.phase === 'DEPLOY' && !priv.deployment && <LastCall pub={pub} />}
 
       <main className={`st-main is-tab-${tab}`}>
@@ -981,6 +985,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
               <div className="st-reveal">
                 {!envelope.over && <RevealEnvelope pub={pub} teamId={priv.me.teamId} state={envelope.state} onOpen={envelope.open} />}
                 {envelope.over && <RouteResult pub={pub} teamId={priv.me.teamId} />}
+                {meteorStage.meteor && meteorStage.landed && <MeteorResult pub={pub} teamId={priv.me.teamId} meteor={meteorStage.meteor} />}
                 {guessNote && <GuessNote note={guessNote} />}
                 {envelope.state === 'open' && <DuelCard pub={pub} teamId={priv.me.teamId} tileKey={priv.deployment?.tileKey} />}
                 {receiptCard}

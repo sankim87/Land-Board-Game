@@ -29,6 +29,7 @@ import {
 } from '../../../games/color-atlas/engine/boardResolver.js';
 import { atlasAsset } from './atlasAssets.js';
 import { RulesTheater } from '../rules-theater/RulesTheater.js';
+import { METEOR_ROUND, STAR_POINTS } from '../../../games/color-atlas/engine/meteor.js';
 import { ATLAS_SCENES } from './atlasRuleScenes.js';
 
 // ---------------------------------------------------------------------------
@@ -124,6 +125,12 @@ export const ATLAS_FAQ: FaqItem[] = [
     q: '섬 안에 물이 있는 칸은 뭔가요?',
     short: '호수예요. 칠할 수 없고 바다처럼 취급해요.',
     detail: '호수는 판마다 1~5곳이 무작위로 생겨요. 호수 옆 칸은 포위 점령을 할 때 바다처럼 막아 줘요. 호수가 생겨도 팀마다 본부에서 가까운 땅·특별한 땅까지 거리는 1칸 넘게 차이 나지 않게 맞춰요.',
+  },
+  {
+    cat: 'comeback',
+    q: '운석 경보가 울리면 어떻게 해야 하나요?',
+    short: '팀과 상관없이 반 전체가 문제를 많이 맞히면 막아요.',
+    detail: `${METEOR_ROUND}라운드 퀴즈 충전 때 한 번 울려요. 3라운드 게임에서는 2라운드에 울려요. 목표는 직전 라운드에 우리 반이 맞힌 수의 90%예요. 목표를 채우면 운석이 부서지고, 리빌 때 별조각이 한 칸에 떨어져요. 다음 라운드 끝에 그 칸을 가진 팀이 +${STAR_POINTS}점을 받아요. 목표를 못 채우면 그림자 3곳 중 1곳에 떨어져 맞닿은 3칸이 빈 땅이 돼요. 본부에는 떨어지지 않아요. 떨어질 곳은 순위와 상관없이 정해요. 선생님이 시작하기 전에 끌 수 있어요.`,
   },
   {
     cat: 'comeback',

@@ -25,6 +25,8 @@ import { routeChange, type RouteChange } from './routes.js';
 import { buildRevealSteps, openSteps, revealStepAt, revealedSoFar, type DuelSide, type RevealCapture, type RevealDuel, type RevealHold, type RevealStep } from './revealStage.js';
 export type { RevealDuel, RevealStep } from './revealStage.js';
 export type { RouteChange } from './routes.js';
+export type { Meteor, RevealMeteor } from './meteor.js';
+import { STAR_POINTS, meteorGoal, meteorRound, pickSpots, pickStar, teamDistances, type Meteor, type RevealMeteor } from './meteor.js';
 
 export type AtlasPhase = 'LOBBY' | 'CHARGE' | 'DEPLOY' | 'LIGHTNING' | 'REVEAL' | 'RESULT';
 export type DeployAction = 'CAPTURE' | 'SHIELD' | 'INK_TRAP';
@@ -306,6 +308,8 @@ export interface TeamScore {
   routeBonus: number;
   encircleBonus: number;
   bountyBonus: number;
+  /** 별조각 점수. 옛 저장본에는 없다. */
+  starBonus?: number;
   total: number;
   tiles: number;
 }
@@ -374,6 +378,11 @@ export interface AtlasState {
   duel?: LightningDuel | null;
   /** 이번 충전 시간에 학급 전체가 맞힌 문제 수 */
   roundSolved?: number;
+  /** 운석 경보를 쓸지 (교사 설정) */
+  meteorOn?: boolean;
+  /** 이번 게임의 운석. 경보가 울리기 전이면 null. */
+  meteor?: Meteor | null;
+  starTotals?: Record<TeamId, number>;
 }
 
 // ---------------------------------------------------------------------------
@@ -439,6 +448,9 @@ export interface AtlasPublicView {
   duelVotes: { voted: number; total: number } | null;
   /** 충전 시간에 학급 전체가 맞힌 문제 수. 팀별 수는 물감 양을 드러내므로 보내지 않는다. */
   classSolved: number | null;
+  meteorOn: boolean;
+  /** 진행 중인 운석. 경보 전이거나 별조각 점수까지 끝났으면 null. */
+  meteor: PublicMeteor | null;
   log: Array<{ round: number; text: string }>;
   feverRound: boolean;
   blindRanking: boolean;
@@ -447,6 +459,17 @@ export interface AtlasPublicView {
   /** 이번 게임 문제 수 (최대 MAX_QUESTIONS) */
   questionCount: number;
   seq: number;
+}
+
+export interface PublicMeteor {
+  round: number;
+  goal: number;
+  solved: number;
+  /** 학급이 목표를 채워 운석이 부서졌는지 */
+  broken: boolean;
+  /** 그림자 칸. 운석 장면까지 남아 있고, 막았으면 비어 있다. */
+  spots: string[][];
+  star: string | null;
 }
 
 export interface ClassAward {
@@ -705,6 +728,9 @@ export function normalize(s: AtlasState): AtlasState {
   s.lastSupport ??= null;
   s.sosPings ??= {};
   s.pace ??= 'normal';
+  s.meteorOn ??= true;
+  s.meteor ??= null;
+  s.starTotals ??= {};
   s.lakes ??= [];
   s.layoutSource ??= 'fixed';
   for (const p of Object.values(s.players)) {
@@ -803,7 +829,7 @@ function setPhase(s: AtlasState, phase: AtlasPhase, now: number) {
 // ---------------------------------------------------------------------------
 // 생성·로비
 // ---------------------------------------------------------------------------
-export function createAtlasGame(questions: CsvQuestion[], opts: { maxRounds?: number; pace?: TimePace } = {}): AtlasState {
+export function createAtlasGame(questions: CsvQuestion[], opts: { maxRounds?: number; pace?: TimePace; meteor?: boolean } = {}): AtlasState {
   return {
     v: 1,
     phase: 'LOBBY',
@@ -833,6 +859,9 @@ export function createAtlasGame(questions: CsvQuestion[], opts: { maxRounds?: nu
     lastSupport: null,
     sosPings: {},
     pace: opts.pace ?? 'normal',
+    meteorOn: opts.meteor ?? true,
+    meteor: null,
+    starTotals: {},
     lakes: [],
     layoutSource: 'fixed',
   };
@@ -852,7 +881,19 @@ export function setMaxRounds(s: AtlasState, n: number, now: number): ActionResul
     // 피버(마지막 라운드)·블라인드 구간이 바뀔 수 있으니 점수를 다시 계산한다.
     recomputeScores(s);
     pushLog(s, now, `선생님이 라운드를 ${before} → ${next}로 ${next > before ? '늘렸어요' : '줄였어요'}.`);
+    if (s.meteor?.round === s.maxRounds) {
+      s.meteor = null;
+      pushLog(s, now, '남은 라운드가 없어 운석이 비껴갔어요.');
+    }
   }
+  s.seq += 1;
+  return { ok: true };
+}
+
+/** 교사 설정: 운석 경보를 쓸지. 시작하기 전에만 바꾼다. */
+export function setMeteorOn(s: AtlasState, on: boolean): ActionResult {
+  if (s.phase !== 'LOBBY') return { ok: false, error: '시작하기 전에만 바꿀 수 있어요.' };
+  s.meteorOn = on;
   s.seq += 1;
   return { ok: true };
 }
@@ -939,6 +980,7 @@ export function setConnected(s: AtlasState, id: string, connected: boolean) {
 
 export function startGame(s: AtlasState, now: number, rng: () => number = Math.random): ActionResult {
   if (s.phase !== 'LOBBY') return { ok: false, error: '이미 시작했어요.' };
+  normalize(s);
   const list = Object.values(s.players);
   if (list.length < MIN_PLAYERS) return { ok: false, error: '학생이 1명 이상 있어야 시작할 수 있어요.' };
   const teamCount = teamCountFor(list.length);
@@ -961,6 +1003,7 @@ export function startGame(s: AtlasState, now: number, rng: () => number = Math.r
     s.crystalOffsets[t.id] = 0;
     s.prevRanks[t.id] = 0;
     s.bountyTotals[t.id] = 0;
+    s.starTotals![t.id] = 0;
     s.teamCards[t.id] = 0;
     s.diplomacy[t.id] = null;
     s.sosPings[t.id] = null;
@@ -1472,6 +1515,7 @@ function beginRound(s: AtlasState, now: number, rng: () => number = Math.random)
     p.sosHidden = null;
   }
   s.duel = null;
+  soundAlarm(s, now, rng);
   s.roundSolved = 0;
   s.revealHold = null;
   for (const t of s.teams) {
@@ -1494,6 +1538,45 @@ function beginRound(s: AtlasState, now: number, rng: () => number = Math.random)
   setPhase(s, 'CHARGE', now);
 }
 
+/** 정한 라운드가 되면 운석 경보를 울린다. 게임에 한 번만 나온다. */
+function soundAlarm(s: AtlasState, now: number, rng: () => number) {
+  if (!s.meteorOn || s.meteor || s.round !== meteorRound(s.maxRounds)) return;
+  const spots = pickSpots(s.tiles, rng);
+  if (!spots.length) return;
+  const players = Object.values(s.players).filter((p) => p.connected || p.isBot).length;
+  s.meteor = { round: s.round, goal: meteorGoal(s.roundSolved ?? 0, players), spots, star: null };
+  pushLog(s, now, `운석 경보! 우리 반이 ${s.meteor.goal}문제를 맞히면 막아요.`);
+}
+
+const meteorBroken = (s: AtlasState) => Boolean(s.meteor && (s.roundSolved ?? 0) >= s.meteor.goal);
+
+/** 리빌 끝에 운석을 떨어뜨리거나 별조각을 정산한다. 이번 라운드에 할 일이 없으면 null. */
+function settleMeteor(s: AtlasState, rng: () => number): RevealMeteor | null {
+  const m = s.meteor;
+  if (!m) return null;
+  if (s.round === m.round) {
+    if (meteorBroken(s)) {
+      m.star = pickStar(s.tiles, s.teams.map((t) => t.id), rng);
+      return m.star ? { act: 'STAR', keys: [m.star] } : null;
+    }
+    const keys = m.spots[Math.floor(rng() * m.spots.length)];
+    const from = Object.fromEntries(keys.map((k) => [k, s.tiles[k].ownerTeamId]));
+    for (const k of keys) Object.assign(s.tiles[k], { ownerTeamId: null, shield: null, inkTrap: null });
+    return { act: 'HIT', keys, from };
+  }
+  if (s.round !== m.round + 1 || !m.star) return null;
+  const teamId = s.tiles[m.star].ownerTeamId;
+  if (teamId) s.starTotals![teamId] = (s.starTotals![teamId] ?? 0) + STAR_POINTS;
+  return { act: 'AWARD', keys: [m.star], teamId };
+}
+
+function meteorLine(s: AtlasState, m: RevealMeteor): string {
+  const at = m.keys.map((k) => s.tiles[k].label).join('·');
+  if (m.act === 'HIT') return `운석이 ${at}에 떨어져 빈 땅이 됐어요.`;
+  if (m.act === 'STAR') return `운석을 막아 ${at}에 별조각이 떨어졌어요.`;
+  return m.teamId ? `${teamName(s, m.teamId)} 팀이 별조각 ${at} 칸을 차지해 +${STAR_POINTS}점!` : `별조각 ${at} 칸을 가진 팀이 없었어요.`;
+}
+
 /**
  * 살아 있는 보물 상자가 팀 수보다 적으면 중립 초원에 1개를 새로 떨어뜨린다. beginRound가 부족분만큼 반복해 부른다.
  * 자리: 팀별 "가장 가까운 우리 땅까지 거리"의 차이가 가장 작은 칸들 중 무작위 (특정 팀 앞마당에 떨어지지 않게).
@@ -1501,14 +1584,10 @@ function beginRound(s: AtlasState, now: number, rng: () => number = Math.random)
 export function spawnTreasure(s: AtlasState, now: number, rng: () => number = Math.random): string | null {
   const live = Object.values(s.tiles).filter((t) => t.treasure).length;
   if (live >= s.teams.length) return null;
-  const owned = new Map(s.teams.map((t) => [t.id, Object.values(s.tiles).filter((x) => x.ownerTeamId === t.id)]));
-  const dist = (a: AtlasTile, b: AtlasTile) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+  const teams = s.teams.map((t) => t.id);
   const cands = Object.values(s.tiles)
     .filter((t) => t.terrain === 'MEADOW' && !t.ownerTeamId && !t.treasure && !t.inkTrap)
-    .map((t) => {
-      const ds = s.teams.map((tm) => Math.min(...(owned.get(tm.id) ?? []).map((o) => dist(o, t)), 99));
-      return { t, spread: Math.max(...ds) - Math.min(...ds), near: Math.min(...ds) };
-    })
+    .map((t) => ({ t, ...teamDistances(s.tiles, teams, t) }))
     .filter((c) => c.near >= 1);
   if (!cands.length) return null;
   const best = Math.min(...cands.map((c) => c.spread));
@@ -2031,6 +2110,12 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
   }
 
   const newlyDone = checkMissions(s, now);
+  const meteor = settleMeteor(s, rng);
+  if (meteor) {
+    lines.unshift(meteorLine(s, meteor));
+    recomputeScores(s);
+    s.prevRanks = competitionRanks(s);
+  }
   if (lines.length === 0) lines.push('이번 라운드는 판세 변화가 없어요.');
   const spotlight = revealSpotlight(events, capturedKeys);
   s.lastReveal = { round: s.round, lines, events, spotlight, clashes, capturedKeys, flippedKeys, anchorKeys, routeGains, routes, bountyGains, missionsCompleted: newlyDone, treasures };
@@ -2052,7 +2137,7 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
   }
   const turn = s.teams.length ? s.round % s.teams.length : 0;
   const order = s.teams.map((t) => t.id);
-  const steps = buildRevealSteps({ teams: [...order.slice(turn), ...order.slice(0, turn)], captures, duels, mainDuelKey: main?.key, flips, totalMs: PHASE_SECONDS.REVEAL * 1000 });
+  const steps = buildRevealSteps({ teams: [...order.slice(turn), ...order.slice(0, turn)], captures, duels, mainDuelKey: main?.key, flips, meteor, totalMs: PHASE_SECONDS.REVEAL * 1000 });
   s.lastReveal.steps = steps;
   s.revealStep = 0;
   const last = steps.length - 1;
@@ -2129,12 +2214,14 @@ export function recomputeScores(s: AtlasState) {
       // 마지막 라운드(피버)는 황금 수도 40 → 80점
       capitalFeverDouble: s.round === s.maxRounds && s.phase !== 'LOBBY',
     });
+    const star = s.starTotals?.[t.id] ?? 0;
     s.scores[t.id] = {
       tilePoints: sc.tilePoints,
       routeBonus: sc.cumulativeRouteBonus,
       encircleBonus: sc.cumulativeEncircleBonus,
       bountyBonus: sc.bountyBonus,
-      total: sc.total,
+      starBonus: star,
+      total: sc.total + star,
       tiles: [...tiles.values()].filter((x) => x.ownerTeamId === t.id).length,
     };
   }
@@ -2272,6 +2359,17 @@ export function computeAwards(s: AtlasState): AtlasAwards {
   };
 }
 
+function projectMeteor(s: AtlasState): PublicMeteor | null {
+  const m = s.meteor;
+  if (!m || s.round > m.round + 1 || s.phase === 'RESULT') return null;
+  const at = s.phase === 'REVEAL' ? s.lastReveal?.steps?.findIndex((x) => x.kind === 'meteor') ?? -1 : -1;
+  // 떨어진 자리는 운석 장면이 나온 뒤에 알린다
+  const shown = s.phase === 'REVEAL' && (!holding(s) || (s.revealStep ?? 0) >= at);
+  if (s.round > m.round) return m.star ? { round: m.round, goal: m.goal, solved: m.goal, broken: true, spots: [], star: m.star } : null;
+  const broken = meteorBroken(s);
+  return { round: m.round, goal: m.goal, solved: s.roundSolved ?? 0, broken, spots: broken || (shown && s.revealStep !== at) ? [] : m.spots, star: shown ? m.star : null };
+}
+
 export function projectPublic(s: AtlasState, now: number): AtlasPublicView {
   normalize(s);
   const hold = holding(s) ? s.revealHold! : null;
@@ -2336,6 +2434,8 @@ export function projectPublic(s: AtlasState, now: number): AtlasPublicView {
     duel: s.phase === 'LIGHTNING' ? s.duel ?? null : null,
     duelVotes: s.phase === 'LIGHTNING' && s.duel ? votesOf(s) : null,
     classSolved: s.phase === 'CHARGE' ? s.roundSolved ?? 0 : null,
+    meteorOn: s.meteorOn ?? true,
+    meteor: projectMeteor(s),
     log: s.log.slice(hold?.logs ?? 0).slice(0, 12).map((l) => ({ round: l.round, text: l.text })),
     feverRound: s.round === s.maxRounds && s.phase !== 'LOBBY',
     blindRanking: blind,

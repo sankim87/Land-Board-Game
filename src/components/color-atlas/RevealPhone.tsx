@@ -60,6 +60,7 @@ function nowShowing(pub: AtlasPublicView, teamId: string): string {
   if (step?.kind === 'team') return step.teamId === teamId ? '지금 우리 팀 차례예요!' : `지금 ${pub.teams.find((t) => t.id === step.teamId)?.name ?? ''} 차례예요`;
   if (step?.kind === 'duel') return step.duels?.[0]?.teams.includes(teamId) ? '우리 팀의 번개 승부예요!' : '번개 승부가 벌어져요!';
   if (step?.kind === 'flip') return '포위된 칸이 뒤집혀요!';
+  if (step?.kind === 'meteor') return step.meteor?.act === 'HIT' ? '운석이 떨어져요!' : step.meteor?.act === 'STAR' ? '별조각이 떨어져요!' : '별조각의 주인을 발표해요!';
   return '물감이 날아가고 있어요';
 }
 
