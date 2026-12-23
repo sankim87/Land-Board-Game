@@ -1,6 +1,7 @@
 // 교사용 화면: 단계 띠, 단계 안내, 모둠 표, 관람 중계.
 import { useRef } from 'react';
-import { ActPanel, TurnResults } from './TurnShow.js';
+import { ActPanel, RacePanel, TurnResults } from './TurnShow.js';
+import { liveRace } from '../board/actScene.js';
 import {
   BARRIER_COST,
   ACCIDENTS,
@@ -92,7 +93,7 @@ export function TurnNotice({ b }: { b: Board }) {
           </>
         ) : (
           <>
-            <b>한 모둠씩 차례로 보여 줘요</b>
+            <b>{turn.race ? '첫 턴은 모두 함께 출발해요' : '한 모둠씩 차례로 보여 줘요'}</b>
             <p>점수는 모든 열차가 동시에 달린 결과로 정해요.</p>
             <p>먼저 도착하면 역에 적힌 점수를 모두 받고 늦으면 절반이에요. ★길을 지났으면 {STAR_POINTS}점을 더해요.</p>
           </>
@@ -239,6 +240,8 @@ export function TurnFeed({ b }: { b: Board }) {
         </div>
       ) : turn.act ? (
         <ActPanel b={b} act={turn.act} />
+      ) : liveRace(turn) ? (
+        <RacePanel b={b} race={turn.race!} />
       ) : (
         <TurnResults b={b} />
       )}

@@ -103,6 +103,75 @@
   margin-left: 0.5em;
   color: #ffb3a3;
 }
+.is-blown {
+  color: var(--sun);
+  font-weight: 850;
+}
+.tn-race {
+  position: absolute;
+  left: 2cqw;
+  bottom: 3cqh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.55em;
+  width: min(34cqw, 64cqh);
+  padding: 0.8em;
+  border-radius: 0.8em;
+  background: #0b1c2af0;
+  font-size: min(1.75cqw, 3.1cqh);
+  font-weight: 650;
+  animation: tn-slide 0.45s both cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.tn-race > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.3em;
+  padding: 0.25em 0.4em;
+  border: 0.12em solid transparent;
+  border-radius: 0.5em;
+}
+.tn-race > div.is-best {
+  border-color: var(--sun);
+  background: #ffd25722;
+}
+.tn-race p {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  margin: 0;
+}
+.tn-race p > .tn-tag {
+  flex: none;
+}
+.tn-race p > .is-blown {
+  color: var(--sun);
+}
+.tn-line-up p > b {
+  white-space: nowrap;
+}
+.tn-race p > span:not(.is-blown) {
+  color: #c9dde3;
+}
+.tn-race p > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.8em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tn-race p > b:last-child {
+  flex: none;
+  color: var(--sun);
+}
+.tn-verdict {
+  margin: 0;
+  font-size: min(2.6cqw, 4.4cqh);
+  font-weight: 750;
+}
+.tn-verdict b:last-child {
+  color: var(--sun);
+}
 .tn-line-up {
   position: absolute;
   inset: auto 2cqw 5cqh 0;
@@ -275,6 +344,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .tn-act,
+  .tn-race,
   .tn-line-up p,
   .tn-results,
   .tn-results tbody tr,

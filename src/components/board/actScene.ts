@@ -1,5 +1,5 @@
 // 관람 장면을 읽는 순수 함수. 3D 연출과 자막이 같은 시각표를 쓴다.
-import type { ActStep, TurnAct } from '@junction/shared/relayTurns.js';
+import type { ActStep, TurnAct, TurnPublic } from '@junction/shared/relayTurns.js';
 import { BREAK_COST } from '@junction/shared/relayTurns.js';
 import { getOtherStation } from '@junction/shared/maps.js';
 import type { JunctionMapState } from '@junction/shared/types.js';
@@ -31,6 +31,23 @@ export function actStatus(act: TurnAct, t: number) {
   const over = !last || last.at + last.dur <= t;
   const phase: 'intro' | 'run' | 'end' = over && (last || t >= 1) ? 'end' : t < (act.steps[0]?.at ?? 1) ? 'intro' : 'run';
   return { done, fuel, now, phase };
+}
+
+/** 함께 달리는 장면이 나오는 중이면 그 대본들. 끝난 뒤에는 null */
+export const liveRace = (turn: Pick<TurnPublic, 'race' | 'clock'>) =>
+  turn.race && turn.clock < turn.race[0].start + turn.race[0].len ? turn.race : null;
+
+/** 함께 달리는 장면에서 t초에 비출 곳: 부딪힌 열차들 → 모두 멈춘 뒤에는 가장 멀리 간 열차들 */
+export function raceStatus(race: TurnAct[], t: number) {
+  const crash = race.flatMap((act) =>
+    act.steps.flatMap((step) =>
+      (step.kind === 'break' || step.kind === 'stop') && step.at <= t && t < step.at + step.dur - 0.01 ? [{ act, step }] : [],
+    ),
+  );
+  const over = t >= Math.max(1, ...race.flatMap((act) => act.steps.map((s) => s.at + s.dur)));
+  const moved = race.map((act) => act.steps.filter((s) => s.kind === 'move').length);
+  const far = Math.max(...moved);
+  return { crash, over, far, best: far ? race.filter((_, i) => moved[i] === far) : [] };
 }
 
 /** 열차가 있는 곳: from에서 to로 part만큼 간 자리 */

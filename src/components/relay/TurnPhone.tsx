@@ -27,6 +27,7 @@ import { Clock, Tag, code, railName, type Send } from './RelayParts.js';
 import { PhoneMap } from './PhoneMap.js';
 import { TrainArt, trainColorName, trainNumber } from './TrainArt.js';
 import { OfflineBar, TeamIntro, TrainTrack } from './TurnPhoneParts.js';
+import { GuessPicker, GuessResult, Whistle, useCaught } from './TurnWatchPhone.js';
 import { lazyView } from '../../lazyView.js';
 import './relay.css';
 import './turns.css';
@@ -109,6 +110,13 @@ export function TurnPhone({
     else if (team.steps > prev.current.steps) soundEngine.playRailClack();
     prev.current = { steps: team.steps, score: t.score };
   }, [team.steps, t.score]);
+
+  // 확정을 누르면 맨 위에 열리는 예측 고르기로 올려 준다.
+  const guessing = own.guessOpen || (r.stage === 'commit' && own.ready);
+  useEffect(() => {
+    if (guessing) page.current?.scrollTo({ top: 0 });
+  }, [guessing]);
+  const caught = useCaught(b, me.id);
 
   /** 서버 답을 기다리지 않고 결과(after)를 먼저 보여 준다. 서버가 거절하면 되돌린다. */
   const act = (action: string, more: Record<string, unknown> = {}, after?: Guess) => {
@@ -349,6 +357,9 @@ export function TurnPhone({
     </>
   );
 
+  const picker = guessing && !b.paused && (
+    <GuessPicker b={b} mine={me.id} picked={own.guess} onPick={(team) => act('turnGuess', { team }, { guess: team })} />
+  );
   const commit = r.stage === 'commit' && (
     <section className="tn-card tn-commit" aria-label="석탄 나누기">
       <div className="tn-coal" aria-hidden>
@@ -420,8 +431,22 @@ export function TurnPhone({
   );
   const watching = r.stage === 'watch' && (
     <section className="tn-watch">
-      <strong>{turn.act ? (turn.act.team === me.id ? '우리 열차 차례예요!' :
-        <>지금 교실 화면은 <Tag b={b} id={turn.act.team} /> 차례예요</>) : '고개를 들어 교실 화면을 보세요'}</strong>
+      {picker}
+      {own.whistle && !b.paused && (
+        <Whistle key={b.round + t.id} blown={own.whistle === 'blown'} onBlow={() => act('turnWhistle', {}, { whistle: 'blown' })} />
+      )}
+      <GuessResult b={b} picked={own.guess} />
+      <strong>
+        {own.whistle ? (
+          turn.race ? '모든 열차가 함께 달려요!' : '우리 열차 차례예요!'
+        ) : turn.act ? (
+          <>
+            지금 교실 화면은 <Tag b={b} id={turn.act.team} /> 차례예요
+          </>
+        ) : (
+          '고개를 들어 교실 화면을 보세요'
+        )}
+      </strong>
       <TrainTrack t={t} here={here} team={shared} goal={shared.destination && code(b, shared.destination)} />
       <p>
         {turn.reveal
@@ -514,6 +539,11 @@ export function TurnPhone({
           </div>
         )}
         {error && <div role="alert">{error}</div>}
+        {caught && (
+          <div className="tp-caught" role="status" key={caught.key}>
+            <b>걸렸다!</b> {caught.text}
+          </div>
+        )}
         <div className="rl-body">
           {(b.paused || r.stage === 'finish') && (
             <button onClick={() => setGuide(true)}>모션 규칙 다시 보기</button>
@@ -529,6 +559,7 @@ export function TurnPhone({
                   </span>
                 ))}
               </div>
+              {picker}
               {goalButtons}
               {budget}
               {modes}
