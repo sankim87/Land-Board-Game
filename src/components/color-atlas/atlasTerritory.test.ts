@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { borderGeometry, QUIET_LAND, quietHex, quietRgb } from './atlasTerritory.js';
+import { borderGeometry, QUIET_LAND, quietRgb } from './atlasTerritory.js';
 
 const chroma = (c: number[]) => Math.max(...c) - Math.min(...c);
 
@@ -7,12 +7,8 @@ describe('칠하지 않은 땅 가라앉히기', () => {
   it('채도를 크게 줄이고 밝은 쪽으로 옮긴다', () => {
     const grass = [0.55, 0.79, 0.27];
     const quiet = quietRgb(grass[0], grass[1], grass[2], QUIET_LAND);
-    expect(chroma(quiet)).toBeLessThan(chroma(grass) * 0.3);
+    expect(chroma(quiet)).toBeLessThan(chroma(grass) * 0.4);
     expect(Math.min(...quiet)).toBeGreaterThan(Math.min(...grass));
-  });
-
-  it('여섯 자리 색 코드를 돌려준다', () => {
-    expect(quietHex('#000000', QUIET_LAND)).toMatch(/^#[0-9a-f]{6}$/);
   });
 });
 

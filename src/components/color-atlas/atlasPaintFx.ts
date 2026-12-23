@@ -5,7 +5,8 @@
 //    - 붓 터치: 구와하라(Kuwahara) 필터. 가장자리는 남기고 면 안쪽만 붓 자국처럼 뭉친다
 //    - 채색 등장: reveal 0 → 1 동안 연필 밑그림 위로 붓이 지나가며 색이 채워진다
 // 3. MOODS             단계별 하늘·햇빛 색
-// 느린 기기에서는 단계(level)를 낮춘다: 2 붓 터치 → 1 종이 질감·색 보정만 → 0 필터 없음.
+// 화질 단계(level): 2 붓 터치(교사가 켤 때만) / 1 기본, 필터 없이 바로 그린다 / 0 느린 기기, 선명도를 낮춘다.
+// 기본이던 붓 터치는 칸 경계를 뭉개 지저분해 보이고 가장 무거웠다 (2026-12-23).
 // ============================================================================
 import * as THREE from 'three';
 import { hash01 } from './atlasTextures.js';
@@ -107,7 +108,6 @@ export function createPaintedSky(): PaintedSky {
     side: THREE.BackSide,
     depthWrite: false,
     depthTest: false,
-    toneMapped: false,
     uniforms: {
       uNoise: { value: noise },
       uTime: { value: 0 },
@@ -168,6 +168,7 @@ export function createPaintedSky(): PaintedSky {
         col += uSun * pow(sunSide, 3.0) * 0.12;
         col += vec3(0.62, 0.66, 0.9) * uFlash * (0.35 + 0.65 * cover);
         gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
     `,
@@ -317,21 +318,20 @@ export function createPainter(renderer: THREE.WebGLRenderer): Painter {
       void main() {
         vec3 raw = texture2D(uScene, vUv).rgb;
         vec3 col = raw;
-        if (uBrush > 0.5) col = mix(raw, brush(vUv), 0.86);
-
-        // 색을 조금 진하게, 어두운 곳은 푸른 보라 쪽으로 (수채 물감의 그늘)
-        float l = luma(col);
-        col = max(vec3(0.0), mix(vec3(l), col, 1.14));
-        col = mix(col, col * vec3(0.92, 0.94, 1.12), smoothstep(0.32, 0.0, l) * 0.6);
-
-        // 캔버스 천 결과 붓 자국 두께
         vec2 px = vUv / uTexel;
-        float weave = sin(px.x * 1.9) * sin(px.y * 1.9) * 0.5 + (grain(px * 0.55) - 0.5);
-        col *= 1.0 + weave * 0.035;
-
-        // 가장자리는 물감이 살짝 진하게 고인다
-        vec2 e = (vUv - 0.5) * vec2(1.0, 0.94);
-        col *= 1.0 - smoothstep(0.42, 0.78, length(e)) * 0.22;
+        if (uBrush > 0.5) {
+          col = mix(raw, brush(vUv), 0.86);
+          // 색을 조금 진하게, 어두운 곳은 푸른 보라 쪽으로 (수채 물감의 그늘)
+          float l = luma(col);
+          col = max(vec3(0.0), mix(vec3(l), col, 1.14));
+          col = mix(col, col * vec3(0.92, 0.94, 1.12), smoothstep(0.32, 0.0, l) * 0.6);
+          // 캔버스 천 결과 붓 자국 두께
+          float weave = sin(px.x * 1.9) * sin(px.y * 1.9) * 0.5 + (grain(px * 0.55) - 0.5);
+          col *= 1.0 + weave * 0.035;
+          // 가장자리는 물감이 살짝 진하게 고인다
+          vec2 e = (vUv - 0.5) * vec2(1.0, 0.94);
+          col *= 1.0 - smoothstep(0.42, 0.78, length(e)) * 0.22;
+        }
 
         if (uReveal < 0.999) {
           vec2 o = texture2D(uOrder, vUv).rg;
@@ -360,14 +360,20 @@ export function createPainter(renderer: THREE.WebGLRenderer): Painter {
   const stage = new THREE.Scene();
   stage.add(quad);
   const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  let width = 4;
+  let height = 4;
 
   return {
     render(scene, camera, level, reveal) {
-      if (level <= 0) {
+      // 필터가 할 일이 없으면 화면에 바로 그린다
+      if (level < 2 && reveal >= 0.999) {
+        // 쓰지 않는 동안은 큰 도화지를 비워 그래픽 메모리를 돌려준다
+        if (target.width !== 4) target.setSize(4, 4);
         renderer.setRenderTarget(null);
         renderer.render(scene, camera);
         return;
       }
+      if (target.width !== width || target.height !== height) target.setSize(width, height);
       mat.uniforms.uBrush.value = level >= 2 ? 1 : 0;
       mat.uniforms.uReveal.value = reveal;
       renderer.setRenderTarget(target);
@@ -377,9 +383,8 @@ export function createPainter(renderer: THREE.WebGLRenderer): Painter {
     },
     resize(cssWidth, cssHeight) {
       const ratio = Math.min(renderer.getPixelRatio(), Math.sqrt(MAX_PIXELS / Math.max(1, cssWidth * cssHeight)));
-      const w = Math.max(4, Math.round(cssWidth * ratio));
-      const h = Math.max(4, Math.round(cssHeight * ratio));
-      target.setSize(w, h);
+      const w = (width = Math.max(8, Math.round(cssWidth * ratio)));
+      const h = (height = Math.max(8, Math.round(cssHeight * ratio)));
       // 붓 크기는 화면 높이에 비례한다 (작은 노트북과 큰 전광판에서 같은 굵기로 보인다)
       const step = Math.max(0.75, h / 900);
       mat.uniforms.uTexel.value.set(step / w, step / h);
@@ -396,13 +401,13 @@ export function createPainter(renderer: THREE.WebGLRenderer): Painter {
 // ---------------------------------------------------------------------------
 // 기기 성능에 맞춘 단계 조절
 // ---------------------------------------------------------------------------
-export type PaintFxSetting = 'auto' | 'on' | 'off';
+/** on: 붓 터치를 켜 둔다. auto: 필터 없이 그리고, 느리면 선명도를 낮춘다 */
+export type PaintFxSetting = 'auto' | 'on';
 const FX_KEY = 'atlas.paintfx';
 
 export function readPaintFx(): PaintFxSetting {
   try {
-    const v = window.localStorage.getItem(FX_KEY);
-    return v === 'on' || v === 'off' ? v : 'auto';
+    return window.localStorage.getItem(FX_KEY) === 'on' ? 'on' : 'auto';
   } catch {
     return 'auto';
   }
@@ -417,10 +422,10 @@ export function savePaintFx(v: PaintFxSetting): void {
 }
 
 /** 보기 도구의 붓 터치 버튼에 보일 내용. level은 지금 화면에 적용된 단계다. */
-export function paintFxButton(level: number, auto: boolean): { on: boolean; label: string; title: string } {
+export function paintFxButton(level: number): { on: boolean; label: string; title: string } {
   if (level >= 2) return { on: true, label: '붓 터치', title: '화면이 느리면 꺼 주세요' };
-  if (level === 1) return { on: true, label: '종이 질감만', title: '화면이 느려서 붓 터치를 자동으로 껐어요. 누르면 종이 질감도 꺼져요' };
-  return { on: false, label: '붓 터치', title: auto ? '화면이 느려서 자동으로 껐어요. 누르면 다시 켜요' : '누르면 켜요' };
+  if (level === 1) return { on: false, label: '붓 터치', title: '누르면 그림처럼 붓 자국을 입혀요. 화면이 느려질 수 있어요' };
+  return { on: false, label: '붓 터치', title: '화면이 느려서 선명도를 자동으로 낮췄어요. 붓 터치는 끈 채로 두세요' };
 }
 
 /**

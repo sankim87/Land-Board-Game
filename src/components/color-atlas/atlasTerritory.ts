@@ -1,19 +1,18 @@
 // ============================================================================
 // 3D 섬에서 팀 영토를 또렷하게 보이는 도구 (2026-12-23, San: "팀 색이 약해서 타일과 구분이 모호하다").
 // 원인: 아직 아무도 칠하지 않은 땅이 팀 물감만큼 진했다. 흰 무늬와 하늘 반사는 팀 색을 더 옅게 했다.
-// 1. quiet*          칠하지 않은 땅을 밑그림처럼 연하게 가라앉힌다. 팀이 칠한 곳만 진한 색이 된다
+// 1. quiet*          칠하지 않은 땅의 소품을 연하게 가라앉힌다. 팀이 칠한 곳만 진한 색이 된다
 // 2. borderGeometry  다른 팀·빈 땅과 맞닿은 변에 세우는 국경 띠
 // ============================================================================
 import * as THREE from 'three';
-import type { SurfaceTex } from './atlasTextures.js';
 
 /** keep: 남길 채도(0~1), wash: 종이 색을 섞는 정도(0~1) */
 export interface Quiet {
   keep: number;
   wash: number;
 }
-/** 게임 칸 */
-export const QUIET_LAND: Quiet = { keep: 0.4, wash: 0.6 };
+/** 빈 칸의 소품. 땅보다 조금 진해 모양이 읽히지만 팀 색보다는 연하다 */
+export const QUIET_LAND: Quiet = { keep: 0.55, wash: 0.36 };
 /** 섬 둘레 풀밭. 게임 칸이 아니라서 풀빛을 더 남긴다 */
 export const QUIET_RIM: Quiet = { keep: 0.82, wash: 0.16 };
 
@@ -25,28 +24,6 @@ export function quietRgb(r: number, g: number, b: number, { keep, wash }: Quiet)
   const l = r * 0.299 + g * 0.587 + b * 0.114;
   const one = (v: number, paper: number) => (l + (v - l) * keep) * (1 - wash) + paper * wash;
   return [one(r, PAPER[0]), one(g, PAPER[1]), one(b, PAPER[2])];
-}
-
-export function quietHex(hex: string, q: Quiet): string {
-  const n = parseInt(hex.slice(1), 16);
-  const c = quietRgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255, q);
-  return '#' + c.map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
-}
-
-export function quietSurface(s: SurfaceTex, q: Quiet): SurfaceTex {
-  const cv = s.map.image as HTMLCanvasElement;
-  const g = cv.getContext('2d')!;
-  const im = g.getImageData(0, 0, cv.width, cv.height);
-  const d = im.data;
-  for (let i = 0; i < d.length; i += 4) {
-    const c = quietRgb(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255, q);
-    d[i] = c[0] * 255;
-    d[i + 1] = c[1] * 255;
-    d[i + 2] = c[2] * 255;
-  }
-  g.putImageData(im, 0, 0);
-  s.map.needsUpdate = true;
-  return s;
 }
 
 /** 꼭짓점 색으로 칠한 소품(나무·꽃·봉우리)도 땅과 같은 비율로 가라앉힌다. */
@@ -91,5 +68,14 @@ export function borderGeometry(sides: number[], r: number, from: number, to: num
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.computeVertexNormals();
+  return geo;
+}
+
+/** 모양 전체를 한 가지 꼭짓점 색으로 칠한다. 색이 다른 띠를 합쳐 한 번에 그리려고 쓴다. */
+export function tintGeometry(geo: THREE.BufferGeometry, color: THREE.Color): THREE.BufferGeometry {
+  const n = geo.getAttribute('position').count;
+  const col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) col.set([color.r, color.g, color.b], i * 3);
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return geo;
 }
