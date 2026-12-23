@@ -1,7 +1,7 @@
 // 관람 때 학생 폰. 장면을 보기 전에 한 번 고르고, 우리 장면에서 한 번 누른다.
 import { useEffect, useRef, useState } from 'react';
 import type { StudentPrivateView } from '@junction/shared/types.js';
-import { BREAK_COST } from '@junction/shared/relayTurns.js';
+import { BLOCK_POINTS, BREAK_COST } from '@junction/shared/relayTurns.js';
 import { Tag } from './RelayParts.js';
 
 type Board = StudentPrivateView['publicBoard'];
@@ -95,7 +95,7 @@ export function useCaught(b: Board, mine: string) {
       key: b.round + '-' + log.length,
       text:
         hit.kind === 'break'
-          ? who + '가 부딪혔어요. 석탄 +' + +(BREAK_COST / hit.owners.length).toFixed(1) + '칸'
+          ? who + '가 부딪혔어요. 석탄 +' + +(BREAK_COST / hit.owners.length).toFixed(1) + '칸' + (hit.scorers?.includes(mine) ? ' · 막기 +' + BLOCK_POINTS + '점' : '')
           : who + '가 우리 바리케이드 앞에 멈췄어요',
     });
     buzz([60, 40, 60, 40, 160]);

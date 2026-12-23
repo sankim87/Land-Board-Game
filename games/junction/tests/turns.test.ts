@@ -496,6 +496,58 @@ describe('턴제 배송', () => {
     tick(e, e.phaseDurationSec - 1);
     expect(e.projectPublicBoard().relay!.turn!.barriers[0].lost).toEqual({ [a.id]: 5 });
   });
+  describe('막기 점수', () => {
+    /** a가 달리고 b가 a의 길을 막은 뒤 관람까지 끝낸다. */
+    const block = (scoreA: number, scoreB: number, energyA = 900) => {
+      const { e, r, x } = readyToWatch();
+      e.round = 2;
+      const [a, b] = r.teams;
+      a.score = scoreA;
+      b.score = scoreB;
+      a.energy = energyA;
+      b.energy = 100;
+      x[b.id].barrier = x[a.id].route[1];
+      x[b.id].payer = b.miners[0];
+      a.destination = undefined;
+      advance(e);
+      const steps = r.turn.acts!.find((v) => v.team === a.id)!.steps;
+      tick(e, e.phaseDurationSec - 1);
+      return { a, b, r, step: steps.find((v) => v.kind === 'break' || v.kind === 'stop')! };
+    };
+    it('앞선 열차가 뚫으면 석탄과 함께 1점을 받는다', () => {
+      const { a, b, r, step } = block(8, 3);
+      expect(step).toMatchObject({ kind: 'break', scorers: [b.id] });
+      expect(r.turn.log[0]).toMatchObject({ team: a.id, scorers: [b.id] });
+      expect(b.score).toBe(4);
+      expect(b.energy).toBe(200);
+      expect(a.score).toBe(8);
+    });
+    it('점수가 같거나 낮은 열차, 멈춘 열차로는 받지 않는다', () => {
+      for (const [mine, theirs, coal] of [[5, 5, 900], [2, 5, 900], [8, 3, 250]]) {
+        const { b, step } = block(mine, theirs, coal);
+        expect(step).not.toHaveProperty('scorers');
+        expect(b.score).toBe(theirs);
+      }
+    });
+    it('같은 곳을 막은 모둠은 조건에 맞는 모둠만 1점씩 받고, 놓친 점수에는 섞이지 않는다', () => {
+      const { e, r, x } = readyToWatch();
+      e.round = 2;
+      const [a, b, c] = r.teams;
+      [a.score, b.score, c.score] = [6, 2, 9];
+      a.energy = x[a.id].route.length * 100;
+      for (const t of [b, c]) {
+        t.energy = 100;
+        x[t.id].barrier = x[a.id].route[1];
+        x[t.id].payer = t.miners[0];
+      }
+      advance(e);
+      const hit = r.turn.acts!.find((v) => v.team === a.id)!.steps.find((v) => v.kind === 'break');
+      expect(hit).toMatchObject({ scorers: [b.id], lost: 5 });
+      advance(e);
+      expect([b.score, c.score]).toEqual([3, 9]);
+      expect(b.earned).toBe(0);
+    });
+  });
   it('저장했다가 다시 열어도 이어진다', () => {
     const e = game();
     advance(e);
