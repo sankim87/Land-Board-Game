@@ -55,6 +55,8 @@ export interface AtlasBoardProps {
   selectColor?: string;
   compact?: boolean;
   showLabels?: boolean;
+  /** 좌표 끄기와 상관없이 좌표를 적을 칸 */
+  labelKeys?: string[];
   initialRotation?: number;
   className?: string;
   /** 3D(떠 있는 섬) 보기로 바꾸는 버튼 동작. 없으면 버튼을 숨긴다. */
@@ -225,6 +227,7 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
   onTileClick,
   compact = false,
   showLabels = false,
+  labelKeys = [],
   initialRotation = 0,
   className,
   onSwitchTo3D,
@@ -578,7 +581,7 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
                         <line x1={6} y1={0} x2={12} y2={0} stroke="#FFFFFF" strokeWidth={1.8} strokeLinecap="round" />
                       </g>
                     ))}
-                    {(showLabels || isSel || anim) && (
+                    {(showLabels || isSel || anim || labelKeys.includes(t.key)) && (
                       <g className="atlas-coordinate" transform={`translate(0 ${SIZE * 0.55})`} style={{ pointerEvents: 'none' }}>
                         <rect x={-21} y={-12} width={42} height={23} rx={10} fill="#fff" opacity=".96" />
                         <text textAnchor="middle" y={5} className="atlas-tile-label">

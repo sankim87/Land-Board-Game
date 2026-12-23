@@ -308,7 +308,7 @@
 .st-short input { flex: 1; font: inherit; font-size: 19px; padding: 12px 14px; border-radius: 12px; border: 2px solid var(--line); min-width: 0; }
 
 .st-deploy { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.st-board { position: relative; display: flex; flex: 0 0 clamp(184px, 100dvh - 486px - env(safe-area-inset-bottom), 490px); }
+.st-board { position: relative; display: flex; flex: 0 0 clamp(184px, 100dvh - 538px - env(safe-area-inset-bottom), 490px); }
 .st-sheet { display: flex; flex: 1; flex-direction: column; background: #fff; position: relative; z-index: 2; padding: 0 12px; box-shadow: 0 -8px 20px -16px rgba(15, 23, 42, .6); }
 .st-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .st-target { display: flex; gap: 10px; align-items: center; padding: 7px 0; line-height: 1.3; }
@@ -335,6 +335,12 @@
 .st-slider input { flex: 1; min-width: 0; accent-color: var(--team-head); height: 42px; margin: 0; }
 .st-slider b { font-size: 22px; min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; }
 .st-hint { font-size: 15px; color: var(--muted); margin: 3px 0; line-height: 1.45; }
+.st-spread { display: flex; align-items: center; gap: 6px; margin-top: 8px; overflow-x: auto; }
+.st-spread span { flex: 1 0 auto; line-height: 1.2; font-size: 15px; }
+.st-spread small { display: block; font-size: 13px; color: #475569; }
+.st-spread button { flex: 0 0 auto; min-width: 48px; min-height: 44px; border: 2px dashed var(--team-head); border-radius: 10px; background: #fff; color: #1E293B; font: inherit; font-weight: 800; }
+.st-spread button.is-on { border-style: solid; background: var(--team-head); color: var(--team-ink); }
+.st-spread button:disabled { border-color: #CBD5E1; color: #64748B; }
 .st-power { position: relative; border-radius: 10px; background: #F1F5F9; overflow: hidden; }
 .st-power i { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--team) 22%, #fff); transition: width .25s ease; }
 .st-power span { position: relative; display: flex; flex-wrap: wrap; justify-content: space-between; line-height: 30px; padding: 0 8px; font-size: 14px; font-weight: 700; }
@@ -732,7 +738,7 @@
   .is-planning .st-slider input { height: 36px; }
   .is-planning .st-confirm { position: static; padding-block: 6px; }
   .is-planning .st-confirm .atlas-btn { min-height: 44px; font-size: 16px; }
-  .is-planning .st-board { flex-basis: clamp(178px, 100dvh - 388px - env(safe-area-inset-bottom), 360px); }
+  .is-planning .st-board { flex-basis: clamp(178px, 100dvh - 432px - env(safe-area-inset-bottom), 360px); }
 }
 @media (max-width: 359px) {
   .st-shell .st-team img { width: 32px; height: 32px; }

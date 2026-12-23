@@ -1,4 +1,4 @@
-import type { AtlasPrivateView, AtlasPublicView, DeployAction } from '../../../games/color-atlas/engine/atlasGame.js';
+import { SPREAD_COST, type AtlasPrivateView, type AtlasPublicView, type DeployAction } from '../../../games/color-atlas/engine/atlasGame.js';
 
 /** 출격 초안의 예상 합계. 협동 전투력은 물감이 아니며 최소량에 못 미쳐도 합류할 수 있다. */
 export function paintPreview(
@@ -8,7 +8,7 @@ export function paintPreview(
   minimum: number,
 ) {
   const others = teammates.reduce((sum, { deployment: d }) =>
-    d?.tileKey === tileKey && d.action === 'CAPTURE' ? sum + d.paint : sum, 0);
+    d?.action !== 'CAPTURE' ? sum : d.tileKey === tileKey ? sum + d.paint : d.spread === tileKey ? sum + SPREAD_COST : sum, 0);
   const total = others + draft;
   return { others, total, shortfall: Math.max(0, minimum - total) };
 }

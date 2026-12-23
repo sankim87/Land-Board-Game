@@ -19,6 +19,7 @@ import {
   TREASURE_TABLE,
   UNDERDOG_FROM_ROUND,
   WRONG_COOLDOWN_MS,
+  SPREAD_COST,
 } from '../../../games/color-atlas/engine/atlasGame.js';
 import {
   COOP_BONUS,
@@ -476,6 +477,7 @@ function SceneDeploy(beat: number) {
   const crystal = P(1, -1);
   const home = P(0, 0);
   const trap = P(1, 0);
+  const spread = P(0, -1);
   const step = beat === 0 ? 0 : beat <= 2 ? 1 : beat <= 4 ? 1 : 2;
   return (
     <>
@@ -496,6 +498,11 @@ function SceneDeploy(beat: number) {
         <Img src={atlasAsset('action-capture')} />
       </Spr>
       <Pop x={crystal.x + 10} y={crystal.y - 150} text={`25 + 15 + 협동 ${COOP_BONUS} = ${25 + 15 + COOP_BONUS}`} show={beat === 2} size={36} trigger="coop" />
+      {/* 번짐 */}
+      <Spr x={spread.x} y={beat >= 6 ? spread.y - 30 : crystal.y - 60} w={110} h={110} show={beat >= 6} z={64} className="ca-token">
+        <Img src={atlasAsset('action-capture')} />
+      </Spr>
+      <Pop x={spread.x} y={spread.y - 120} text={`번짐 물감 -${SPREAD_COST}`} tone="loss" show={beat === 6} size={34} trigger="spread" />
       {/* 방어 코팅 */}
       <Spr x={home.x} y={home.y - 20} w={130} h={130} show={beat >= 3} z={62} className="ca-token">
         <Img src={atlasAsset('action-shield')} />
@@ -861,6 +868,7 @@ export const ATLAS_SCENES: TheaterScene[] = [
       `방어 코팅(물감 ${SHIELD_COST})은 우리 땅 1칸에 씌워요. 다음 리빌의 공격을 모두 막아요.`,
       `먹물 함정(물감 ${INK_TRAP_COST})은 우리 땅이나 바로 옆 빈 땅에 몰래 숨겨요.`,
       '다른 팀은 내 출격을 볼 수 없어요. 모두 동시에 비밀로 정해요.',
+      `번짐: 물감 ${SPREAD_COST}을 더 쓰면 고른 칸 옆의 빈 땅 1칸도 함께 칠해요.`,
     ],
     render: SceneDeploy,
   },

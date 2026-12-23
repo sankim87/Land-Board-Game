@@ -9,7 +9,7 @@ import { useKeepAwake } from '../../hooks/useKeepAwake.js';
 import { DuelCard, GuessNote, GuessPicker, RevealEnvelope, guessResult, useEnvelope } from './RevealPhone.js';
 import { useDuelStage } from './useDuelStage.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DRONE_MS, SECRET_LUCKY_PAINT, WRONG_COOLDOWN_MS, phaseSeconds, type CardKind } from '../../../games/color-atlas/engine/atlasGame.js';
+import { DRONE_MS, SECRET_LUCKY_PAINT, SPREAD_COST, WRONG_COOLDOWN_MS, phaseSeconds, type CardKind } from '../../../games/color-atlas/engine/atlasGame.js';
 import type {
   AskedQuestion,
   AtlasAction,
@@ -295,6 +295,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const [act, setAct] = useState<DeployAction>('CAPTURE');
   const [paint, setPaint] = useState<number | null>(null);
   const [card, setCard] = useState<CardKind | null>(null);
+  const [spread, setSpread] = useState<string | null>(null);
   const [focusTile, setFocusTile] = useState<string | null>(null);
   const [tab, setTab] = useState<StudentTab>('now');
   const [peek, setPeek] = useState(false);
@@ -433,6 +434,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
     setTab('now');
     setFocusTile(null);
     setCard(null);
+    setSpread(null);
     if (pub?.phase !== 'DEPLOY') {
       setSelKey(null);
       setAct('CAPTURE');
@@ -446,6 +448,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
       setSelKey(priv.deployment.tileKey);
       setAct(priv.deployment.action);
       setCard(priv.deployment.card ?? null);
+      setSpread(priv.deployment.spread ?? null);
       if (priv.deployment.action === 'CAPTURE') setPaint(priv.deployment.paint);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -456,14 +459,20 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
     if (act === 'CAPTURE' && card === 'EXPRESS') return priv.expressTargets;
     return priv.legal[act];
   }, [priv, act, card]);
+  // 번짐: 고른 칸 옆 빈 땅 1칸. 최소량을 채우고도 20이 남을 때만 열린다.
+  const spreadKeys = (act === 'CAPTURE' && selKey && legalFor.includes(selKey) && priv?.spreadTargets?.[selKey]) || [];
+  const spreadNeed = (selKey ? priv?.minInvest[selKey] ?? 10 : 10) + SPREAD_COST;
+  const spreadKey = spread && spreadKeys.includes(spread) && (priv?.me.paint ?? 0) >= spreadNeed ? spread : null;
   const markers: BoardMarker[] = useMemo(() => {
     if (!priv || !myTeam) return [];
-    const m: BoardMarker[] = priv.teammates
-      .filter((t) => t.deployment)
-      .map((t) => ({ tileKey: t.deployment!.tileKey, teamId: myTeam.id, kind: t.deployment!.action, label: t.name }));
-    if (priv.deployment) m.push({ tileKey: priv.deployment.tileKey, teamId: myTeam.id, kind: priv.deployment.action, label: '나' });
+    const mark = (d: { tileKey: string; action: DeployAction; spread?: string | null }, label: string): BoardMarker[] =>
+      [d.tileKey, d.spread].flatMap((k) => (k ? [{ tileKey: k, teamId: myTeam.id, kind: d.action, label }] : []));
+    const m = priv.teammates.flatMap((t) => (t.deployment ? mark(t.deployment, t.name) : []));
+    if (priv.deployment) m.push(...mark(priv.deployment, '나'));
+    // 확정하기 전에도 번질 칸을 지도에서 보여 준다
+    if (spreadKey && priv.deployment?.spread !== spreadKey) m.push({ tileKey: spreadKey, teamId: myTeam.id, kind: 'CAPTURE', label: '번짐' });
     return m;
-  }, [priv, myTeam]);
+  }, [priv, myTeam, spreadKey]);
   const pings: BoardPing[] = useMemo(() => {
     const list: BoardPing[] = (pub?.teams ?? [])
       .filter((t) => t.diplomacy?.kind === 'TARGET')
@@ -514,7 +523,8 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const selTile = selKey ? pub.tiles.find((t) => t.key === selKey) ?? null : null;
   const minInvest = selKey ? priv.minInvest[selKey] ?? 10 : 10;
   // 슬라이더 값은 보유 물감을 넘을 수 없다. 표시·검사·전송 모두 같은 값을 쓴다.
-  const effectivePaint = Math.max(0, Math.min(paint ?? priv.me.paint, priv.me.paint));
+  const maxPaint = priv.me.paint - (spreadKey ? SPREAD_COST : 0);
+  const effectivePaint = Math.max(0, Math.min(paint ?? maxPaint, maxPaint));
   const cost = act === 'CAPTURE' ? effectivePaint : act === 'SHIELD' ? SHIELD_COST : INK_TRAP_COST;
   const useCard = act === 'CAPTURE' ? card : null;
   const blocker = deployBlocker(act, legalFor, selKey, priv.me.paint, cost);
@@ -536,6 +546,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
     accepted.tileKey === selKey &&
     accepted.action === act &&
     (accepted.card ?? null) === useCard &&
+    (accepted.spread ?? null) === spreadKey &&
     (act !== 'CAPTURE' || accepted.paint === effectivePaint);
   const coolingDown = Date.now() < localCooldownUntil;
   const richOn = Boolean(priv.rich?.open || priv.rich?.scout);
@@ -563,6 +574,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
       routes={boardRoutes(pub, priv.me.teamId)}
       onTileClick={interactive ? (k) => setSelKey(k) : undefined}
       showLabels={coords}
+      labelKeys={interactive ? spreadKeys : undefined}
       onToggleLabels={toggleCoords}
       compact
     />
@@ -822,7 +834,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                           <li>
                             <div className="st-slider">
                               <span>내 물감</span>
-                              <input type="range" min={priv.me.paint > 0 ? 1 : 0} max={Math.max(1, priv.me.paint)} value={effectivePaint} disabled={priv.me.paint <= 1} onChange={(e) => setPaint(Number(e.target.value))} aria-label="걸 물감" />
+                              <input type="range" min={priv.me.paint > 0 ? 1 : 0} max={Math.max(1, maxPaint)} value={effectivePaint} disabled={maxPaint <= 1} onChange={(e) => setPaint(Number(e.target.value))} aria-label="걸 물감" />
                               <b>{effectivePaint}</b>
                             </div>
                             {preview && (
@@ -833,6 +845,20 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                                   <strong>{preview.shortfall ? `${preview.shortfall} 더 필요`
                                     : preview.others ? `협동 전투력 +${COOP_BONUS}` : '최소 충족'}</strong>
                                 </span>
+                              </div>
+                            )}
+                            {spreadKeys.length > 0 && (
+                              <div className="st-spread" role="group" aria-label={`번짐: 물감 ${SPREAD_COST}으로 옆 빈 땅 1칸 더`}>
+                                <span><b>번짐 +1칸</b><small>{priv.me.paint >= spreadNeed ? `물감 ${SPREAD_COST}` : `물감 ${spreadNeed}부터`}</small></span>
+                                {spreadKeys.map((k) => {
+                                  const t = pub.tiles.find((x) => x.key === k);
+                                  return (
+                                    <button key={k} type="button" aria-pressed={spreadKey === k} className={spreadKey === k ? 'is-on' : ''} disabled={priv.me.paint < spreadNeed}
+                                      aria-label={`${t?.label} ${TERRAIN_META[t?.terrain as keyof typeof TERRAIN_META]?.label ?? ''}에 번짐`} onClick={() => setSpread(spreadKey === k ? null : k)}>
+                                      {t?.label}
+                                    </button>
+                                  );
+                                })}
                               </div>
                             )}
                           </li>
@@ -914,15 +940,16 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                           <span className="st-saved" role="status">
                             현재 등록: {acceptedTile?.label} · {ACTION_LABEL[accepted.action]} {accepted.paint}
                             {accepted.card === 'EXPRESS' ? ' · 급행 점프' : accepted.card === 'BOMB' ? ' · 물감 폭탄' : ''}
+                            {accepted.spread ? ` · ${pub.tiles.find((t) => t.key === accepted.spread)?.label} 번짐` : ''}
                           </span>
                         )}
                         <button
                           type="button"
                           className={`atlas-btn is-primary is-xl ${confirmed ? 'is-saved' : ''}`}
                           disabled={!!blocker || Boolean(confirmed)}
-                          onClick={() => selKey && send({ type: 'deploy:set', tileKey: selKey, action: act, paint: cost, card: useCard })}
+                          onClick={() => selKey && send({ type: 'deploy:set', tileKey: selKey, action: act, paint: cost, card: useCard, spread: spreadKey })}
                         >
-                          {confirmed ? `✓ ${selTile?.label} 출격 등록됨` : blocker ?? (needsGate ? '관문 퀴즈 풀고 출격' : accepted ? '수정 확정' : '출격 확정')}
+                          {confirmed ? `✓ ${selTile?.label}${spreadKey ? `·${pub.tiles.find((t) => t.key === spreadKey)?.label}` : ''} 출격 등록됨` : blocker ?? (needsGate ? '관문 퀴즈 풀고 출격' : accepted ? '수정 확정' : '출격 확정')}
                         </button>
                         {priv.deployment && (
                           <button type="button" className="atlas-btn is-ghost" onClick={() => send({ type: 'deploy:clear' })}>출격 취소</button>
