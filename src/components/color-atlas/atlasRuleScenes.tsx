@@ -34,6 +34,8 @@ import {
 import { TEAM_PALETTES, TERRAIN_META } from '../../../games/color-atlas/shared/themeTokens.js';
 import { atlasAsset, emblemAsset, hqAsset, svgFallback, terrainAsset } from './atlasAssets.js';
 import { Counter, Pop, Spr, StageSvg, Tag, type TheaterScene } from '../rules-theater/RulesTheater.js';
+import { METEOR_ROUND, STAR_POINTS } from '../../../games/color-atlas/engine/meteor.js';
+import { MeteorIcon } from './Meteor.js';
 import './atlas-rules.css';
 import { BoltIcon, ChatIcon, CoinIcon, DroneIcon, EyeOffIcon, GiftIcon, LockIcon, MysteryBoxIcon, TargetIcon } from '../icons/GameIcons.js';
 
@@ -776,6 +778,7 @@ const COMEBACK = [
   { icon: <GiftIcon size={92} color="#E11D48" />, title: '언더독 상자', big: '역전 카드', sub: '하위 팀에게 급행 점프·물감 폭탄', when: `${UNDERDOG_FROM_ROUND}라운드부터`, tone: '#E11D48' },
   { icon: <TargetIcon size={92} color="#0284C7" />, title: '외교 배지', big: '표적 · 불가침', sub: '라운드에 1번 전광판에 띄워요', when: `${DIPLOMACY_FROM_ROUND}라운드부터`, tone: '#0284C7' },
   { icon: <ChatIcon size={92} color="#0D9488" />, title: '팀 SOS', big: '보기 2개 지우기', sub: '퀴즈 충전 중 라운드에 1번', when: '매 라운드', tone: '#0D9488' },
+  { icon: <MeteorIcon size={92} />, title: '운석 경보', big: '반 전체가 방어', sub: `막으면 별조각 칸 +${STAR_POINTS}점 · 못 막으면 3칸이 빈 땅`, when: `${METEOR_ROUND}라운드에 1번`, tone: '#C2410C' },
 ];
 
 function SceneComeback(beat: number) {
@@ -784,9 +787,9 @@ function SceneComeback(beat: number) {
     <>
       {COMEBACK.map((c, i) => {
         const on = !all && i === beat;
-        const x = all ? 200 + i * 300 : on ? 800 : i < beat ? 140 + i * 70 : 1460 - (COMEBACK.length - 1 - i) * 70;
+        const x = all ? (1600 / COMEBACK.length) * (i + 0.5) : on ? 800 : i < beat ? 140 + i * 70 : 1460 - (COMEBACK.length - 1 - i) * 70;
         return (
-          <Spr key={c.title} x={x} y={on ? 420 : 450} w={280} h={400} scale={on ? 1.45 : all ? 1 : 0.62} z={on ? 30 : 10 + i} rot={on || all ? 0 : i < beat ? -6 : 6} className={`ca-card${on ? ' is-on' : ''}${!on && !all ? ' is-side' : ''}`}>
+          <Spr key={c.title} x={x} y={on ? 420 : 450} w={280} h={400} scale={on ? 1.45 : all ? 0.86 : 0.62} z={on ? 30 : 10 + i} rot={on || all ? 0 : i < beat ? -6 : 6} className={`ca-card${on ? ' is-on' : ''}${!on && !all ? ' is-side' : ''}`}>
             <div className="ca-card-in" style={{ ['--tone' as string]: c.tone }}>
               <span className="ca-card-when">{c.when}</span>
               <div className="ca-card-icon">{c.icon}</div>
@@ -920,6 +923,7 @@ export const ATLAS_SCENES: TheaterScene[] = [
       `언더독 상자: ${UNDERDOG_FROM_ROUND}라운드부터 하위 팀이 급행 점프·물감 폭탄 카드를 받아요.`,
       `외교 배지: ${DIPLOMACY_FROM_ROUND}라운드부터 팀마다 라운드에 1번 표적이나 불가침을 띄워요.`,
       '팀 SOS: 퀴즈 충전 중 라운드에 1번, 보기 2개를 지워 줘요.',
+      `운석 경보: ${METEOR_ROUND}라운드에 반 전체가 문제를 풀어 운석을 막아요. 막으면 별조각 칸이 생겨요.`,
       '이제 준비 끝! 섬을 우리 팀 색으로 칠하러 가요.',
     ],
     render: SceneComeback,

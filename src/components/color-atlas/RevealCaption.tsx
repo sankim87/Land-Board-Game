@@ -6,6 +6,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { AtlasPublicView, RevealStep } from '../../../games/color-atlas/engine/atlasGame.js';
 import { emblemAsset, svgFallback } from './atlasAssets.js';
 import { duelHeadline } from './DuelArena.js';
+import { meteorCaption } from './Meteor.js';
 import { nameLine } from './atlasReadout.js';
 
 type Team = AtlasPublicView['teams'][number];
@@ -14,11 +15,12 @@ type Team = AtlasPublicView['teams'][number];
 export function stepFocus(step: RevealStep | null, tiles: AtlasPublicView['tiles']): string | undefined {
   if (step?.kind === 'team') return step.captures?.[0]?.key ?? tiles.find((t) => t.base && t.owner === step.teamId)?.key;
   if (step?.kind === 'duel') return step.duels?.[0]?.key;
+  if (step?.kind === 'meteor') return step.meteor?.keys[0];
   if (step?.kind === 'flip') return step.flips?.[0]?.anchor ?? step.flips?.[0]?.keys[0];
   return undefined;
 }
 
-export const RevealCaption: React.FC<{ pub: AtlasPublicView; step: RevealStep }> = ({ pub, step }) => {
+export const RevealCaption: React.FC<{ pub: AtlasPublicView; step: RevealStep; meteorLanded?: boolean }> = ({ pub, step, meteorLanded = true }) => {
   const team = (id: string | null | undefined): Team | undefined => pub.teams.find((t) => t.id === id);
   const label = (key: string) => pub.tiles.find((t) => t.key === key)?.label ?? key;
   const emblem = (id: string) => <img key={id} src={emblemAsset(id)} onError={svgFallback} alt="" />;
@@ -70,6 +72,20 @@ export const RevealCaption: React.FC<{ pub: AtlasPublicView; step: RevealStep }>
         <div>
           <strong>포위 성공! <em>{flips.map((f) => `${team(f.teamId)?.name.split(' ')[0]} ${f.keys.length}칸`).join(' · ')}</em></strong>
           <p>둘러싼 칸이 한꺼번에 뒤집혀요</p>
+        </div>
+      </div>
+    );
+  }
+  if (step.kind === 'meteor') {
+    if (!step.meteor) return null;
+    const c = meteorCaption(pub, step.meteor, meteorLanded);
+    const winner = team(step.meteor.teamId);
+    return (
+      <div className={`atlas-act is-meteor ${step.meteor.act === 'HIT' ? 'is-danger' : ''}`} style={skin(winner)}>
+        {winner && emblem(winner.id)}
+        <div>
+          <strong>{c.title} {c.em && <em>{c.em}</em>}</strong>
+          <p>{c.text}</p>
         </div>
       </div>
     );

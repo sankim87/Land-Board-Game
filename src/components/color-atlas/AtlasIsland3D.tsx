@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { AtlasBoardProps } from './AtlasBoard.js';
+import { MeteorMark } from './Meteor.js';
 import { atlasAsset, emblemAsset, hqAsset, terrainAsset } from './atlasAssets.js';
 import { computeBiomes, HEX_DIRS, riverPiece, type Biome } from './atlasBiomes.js';
 import { TargetIcon } from '../icons/GameIcons.js';
@@ -729,11 +730,13 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
           const pin = R.pingEls.get(tr.key);
           if (pin) {
             tr.group.getWorldPosition(v);
-            v.y += tr.top + 1.5;
+            // 운석 그림자와 충돌은 땅에 붙이고, 나머지 핀은 칸 위에 띄운다
+            const ground = pin.dataset.ground === 'on';
+            v.y += tr.top + (ground ? 0.05 : 1.5);
             p0.copy(v).project(camera);
             const x = (p0.x * 0.5 + 0.5) * w;
             const y = (-p0.y * 0.5 + 0.5) * h;
-            pin.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+            pin.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, ${ground ? '-50%' : '-100%'})`;
             pin.style.visibility = p0.z < 1 ? 'visible' : 'hidden';
           }
           const el = R.labelEls.get(tr.key);
@@ -1521,9 +1524,10 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
               if (el) rt.current.pingEls.set(key, el);
               else rt.current.pingEls.delete(key);
             }}
-            className="atlas-island-ping"
+            data-ground={list.some((p) => p.kind === 'shadow' || p.kind === 'impact') ? 'on' : undefined}
+            className={`atlas-island-ping ${list.some((p) => p.kind) ? 'is-meteor' : ''}`}
           >
-            {list.slice(0, 2).map((p, i) => (
+            {list.slice(0, 2).map((p, i) => (p.kind ? <svg key={p.kind} viewBox="-50 -50 100 100"><MeteorMark kind={p.kind} /></svg> :
               <b key={i} style={{ borderColor: p.color }}><TargetIcon size={13} color={p.color} /> {p.text}</b>
             ))}
           </span>

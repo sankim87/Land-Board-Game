@@ -46,6 +46,9 @@ import { CURTAIN_COVER_MS, CURTAIN_MS, PaintCurtain } from './PaintCurtain.js';
 import { FLIP_WAIT_MS, LAND_MS, PAINT_MS } from './atlasRevealTiming.js';
 import { DuelArena } from './DuelArena.js';
 import { useDuelStage } from './useDuelStage.js';
+import { MeteorAlarm, MeteorNote } from './Meteor.js';
+import { meteorPings, useMeteorStage } from './useMeteorStage.js';
+import { meteorRound } from '../../../games/color-atlas/engine/meteor.js';
 import { duelPaintMs } from '../../../games/color-atlas/engine/revealStage.js';
 import { CountUp, RevealCaption, RevealOrder, stepFocus } from './RevealCaption.js';
 import { useAnnounceHostStage } from '../shell/hostPhase.js';
@@ -141,6 +144,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
   const step = reveal ? steps?.[pub!.revealStep] ?? null : null;
   const duelStage = useDuelStage(pub);
   const inArena = duelStage.stage !== 'paint';
+  const meteorStage = useMeteorStage(pub, duelStage.tiles);
   const focusKey = pub ? stepFocus(step, pub.tiles) : undefined;
   // 번개 승부는 승부 화면이 걷힌 뒤에 칸을 칠한다
   const paintWait = step?.kind === 'duel' ? duelPaintMs(step.ms) : 0;
@@ -217,6 +221,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
     : [];
   const stepKeys = step?.kind === 'team' ? (step.captures ?? []).map((c) => c.key)
     : step?.kind === 'duel' ? (step.duels ?? []).map((d) => d.key)
+    : step?.kind === 'meteor' && meteorStage.landed ? step.meteor?.keys ?? EMPTY_KEYS
     : EMPTY_KEYS;
   const flipKeys = step?.kind === 'flip' ? (step.flips ?? []).flatMap((f) => f.keys) : EMPTY_KEYS;
   const flipAnchors = step?.kind === 'flip' ? (step.flips ?? []).flatMap((f) => f.anchor ?? []) : EMPTY_KEYS;
@@ -352,6 +357,10 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
                   ))}
                 </select>
               </label>
+              <label className="atlas-setup2-check">
+                <input type="checkbox" checked={pub.meteorOn} onChange={(e) => host.setMeteorOn(e.target.checked)} />
+                <span>운석 경보<small>{meteorRound(pub.maxRounds)}라운드에 반 전체가 함께 막는 이벤트</small></span>
+              </label>
               <span className="atlas-note">예상 {estimateMinutes(pub.maxRounds, pub.pace)}분 · 지도는 시작할 때마다 새로 섞여요</span>
             </div>
             <button type="button" className="atlas-btn is-primary is-xl atlas-start" disabled={n === 0 || csvLoading} onClick={host.next}>
@@ -408,7 +417,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
                   <span className="atlas-rank">{t.rank}</span>
                   <img onError={svgFallback} src={emblemAsset(t.id)} alt="" />
                   <b>{t.name}</b>
-                  <span className="atlas-final-break">영토 {t.score.tilePoints} · 노선 {t.score.routeBonus} · 포위 {t.score.encircleBonus} · 현상금 {t.score.bountyBonus}</span>
+                  <span className="atlas-final-break">영토 {t.score.tilePoints} · 노선 {t.score.routeBonus} · 포위 {t.score.encircleBonus} · 현상금 {t.score.bountyBonus}{t.score.starBonus ? ` · 별조각 ${t.score.starBonus}` : ''}</span>
                   <strong>{t.score.total}</strong>
                 </li>
               ))}
@@ -490,6 +499,8 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
     const t = pub.teams.find((x) => x.id === id);
     return t ? [{ tileKey: pub.duel!.key, color: t.main, text: t.name.split(' ')[0] }] : [];
   });
+  const meteorMarks = meteorPings(pub, meteorStage);
+  const alarm = pub.phase === 'CHARGE' && pub.meteor?.round === pub.round;
   const peace = pub.teams.filter((t) => t.diplomacy?.kind === 'PEACE');
   const crateNow = pub.lastCrate && pub.lastCrate.round === pub.round && pub.phase === 'CHARGE' && crateShownFor !== pub.round ? pub.lastCrate : null;
   const supportNow = pub.phase === 'CHARGE' && pub.lastSupport?.round === pub.round ? pub.lastSupport : null;
@@ -571,7 +582,8 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
             </div>
             {reveal ? (steps && <RevealOrder pub={pub} steps={steps} />)
               : pub.duel ? <DuelTeaser pub={pub} />
-              : <ClassSolved solved={pub.classSolved} hint={PHASE_STEPS[stepIdx]?.hint} />}
+              : <ClassSolved solved={alarm ? null : pub.classSolved} hint={PHASE_STEPS[stepIdx]?.hint} />}
+            <MeteorNote pub={pub} />
             {supportNow && (
               <ul className="atlas-support" aria-label="지원 물감">
                 <li className="is-title">지원 물감</li>
@@ -606,11 +618,12 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               </div>
             </div>
           )}
+          <MeteorAlarm pub={pub} />
           {inArena && duelStage.duel && <DuelArena key={duelStage.key} pub={pub} duel={duelStage.duel} ms={duelStage.ms} verdict={duelStage.stage === 'verdict'} />}
-          {step && !inArena && <div className="atlas-act-slot" role="status" key={stepKey}><RevealCaption pub={pub} step={step} /></div>}
-          <div className={`atlas-cam-shot ${step?.kind === 'open' ? 'is-hushed' : ''}`} ref={camRef}>
+          {step && !inArena && <div className="atlas-act-slot" role="status" key={stepKey}><RevealCaption pub={pub} step={step} meteorLanded={meteorStage.landed} /></div>}
+          <div className={`atlas-cam-shot ${step?.kind === 'open' ? 'is-hushed' : step?.kind === 'meteor' && meteorStage.falling && meteorStage.landed && meteorStage.meteor?.act === 'HIT' ? 'is-quake' : ''}`} ref={camRef}>
             <AtlasBoardView
-              tiles={duelStage.tiles}
+              tiles={meteorStage.tiles}
               lakeKeys={pub.lakes}
               teams={teamsForBoard}
               ink={ink}
@@ -618,7 +631,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               capturedKeys={stepKeys}
               flippedKeys={landed ? reveal?.flippedKeys ?? EMPTY_KEYS : (reveal?.flippedKeys ?? EMPTY_KEYS).filter((k) => !flipKeys.includes(k))}
               anchorKeys={flipAnchors}
-              pings={pub.phase === 'REVEAL' ? [] : pub.duel ? duelPings : pings}
+              pings={[...(pub.phase === 'REVEAL' ? [] : pub.duel ? duelPings : pings), ...meteorMarks]}
               clashKeys={reveal?.clashes?.map((c) => c.key) ?? EMPTY_KEYS}
               pendingKeys={landed ? EMPTY_KEYS : flipKeys}
               scene={{
@@ -656,6 +669,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
                   <span>노선 +{t.score.routeBonus}</span>
                   <span>포위 +{t.score.encircleBonus}</span>
                   {t.score.bountyBonus > 0 && <span>현상금 +{t.score.bountyBonus}</span>}
+                  {Boolean(t.score.starBonus) && <span>별조각 +{t.score.starBonus}</span>}
                 </div>
                 {(pub.bountyTeamId === t.id || t.cards > 0 || t.missionsDone > 0 || t.diplomacy) && (
                   <div className="atlas-team-badges">

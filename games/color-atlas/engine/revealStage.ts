@@ -1,10 +1,11 @@
 // ============================================================================
 // 리빌 무대: 판정은 한 번에 끝내고, 결과는 장면 차례대로 공개한다.
 // 전광판과 학생 폰은 이미 공개된 장면만 받는다. 그래서 어느 기기도 결과를 먼저 보여 줄 수 없다.
-//   open(숨 고르기) → duel(번개 승부, 칸마다 한 장면) → team(팀마다 한 장면) → flip(포위) → score(점수)
+//   open(숨 고르기) → duel(번개 승부, 칸마다 한 장면) → team(팀마다 한 장면) → flip(포위) → meteor(운석) → score(점수)
 // 번개 승부는 번개 퀴즈 바로 다음에 보여 준다. 사이에 다른 장면이 끼면 무엇의 결과인지 잊는다.
 // ============================================================================
 import type { TeamId, TeamScore } from './atlasGame.js';
+import type { RevealMeteor } from './meteor.js';
 
 export interface RevealCapture {
   key: string;
@@ -46,6 +47,7 @@ export type RevealStep =
   | { kind: 'team'; ms: number; teamId: TeamId; captures?: RevealCapture[] }
   | { kind: 'duel'; ms: number; duels?: RevealDuel[] }
   | { kind: 'flip'; ms: number; flips?: Array<{ teamId: TeamId; anchor: string | null; keys: string[] }> }
+  | { kind: 'meteor'; ms: number; meteor?: RevealMeteor }
   | { kind: 'score'; ms: number };
 
 export interface TileFace {
@@ -77,6 +79,10 @@ const DUEL_MAIN_MS = 6800;
 const DUEL_MS = 4800;
 const OTHER_DUELS_MS = 11000;
 const FLIP_MS = 2600;
+const METEOR_MS = 4600;
+const STAR_AWARD_MS = 3400;
+/** 운석이나 별조각이 땅에 닿는 때(ms). 전광판·효과음·학생 폰이 함께 쓴다. */
+export const METEOR_LAND_MS = 1500;
 const SCORE_MIN_MS = 2500;
 
 /** 한 대결 장면의 박자(ms). 전광판·효과음·학생 폰이 함께 쓴다. */
@@ -92,10 +98,11 @@ export function buildRevealSteps(input: {
   duels: RevealDuel[];
   mainDuelKey?: string;
   flips: Array<{ teamId: TeamId; anchor: string | null; keys: string[] }>;
+  meteor?: RevealMeteor | null;
   /** 리빌 시간. 장면이 많으면 이보다 길어질 수 있다. */
   totalMs: number;
 }): RevealStep[] {
-  const { teams, captures, duels, mainDuelKey, flips, totalMs } = input;
+  const { teams, captures, duels, mainDuelKey, flips, meteor, totalMs } = input;
   const count = (id: TeamId) => captures[id]?.length ?? 0;
   const steps: RevealStep[] = [{ kind: 'open', ms: OPEN_MS }];
   if (teams.some(count) || duels.length || flips.length) {
@@ -117,6 +124,7 @@ export function buildRevealSteps(input: {
     }
     if (flips.length) steps.push({ kind: 'flip', ms: FLIP_MS, flips });
   }
+  if (meteor) steps.push({ kind: 'meteor', ms: meteor.act === 'AWARD' ? STAR_AWARD_MS : METEOR_MS, meteor });
   const used = steps.reduce((sum, s) => sum + s.ms, 0);
   steps.push({ kind: 'score', ms: Math.max(SCORE_MIN_MS, totalMs - used) });
   return steps;
@@ -142,7 +150,7 @@ export function openSteps(steps: RevealStep[], at: number): RevealStep[] {
 
 /** 지금까지 공개된 점령 칸·포위 칸·대결 */
 export function revealedSoFar(steps: RevealStep[], at: number) {
-  const owners = new Map<string, TeamId>();
+  const owners = new Map<string, TeamId | null>();
   const captured: string[] = [];
   const flipped: string[] = [];
   const duels: RevealDuel[] = [];
@@ -167,6 +175,8 @@ export function revealedSoFar(steps: RevealStep[], at: number) {
           owners.set(k, f.teamId);
         }
       }
+    } else if (s.kind === 'meteor' && s.meteor?.act === 'HIT') {
+      for (const k of s.meteor.keys) owners.set(k, null);
     }
   }
   return { owners, captured, flipped, duels };

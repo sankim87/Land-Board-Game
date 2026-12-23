@@ -1,0 +1,80 @@
+/* 운석 경보: 전광판 운석 · 보드 위 표시 · 학생 폰 */
+.meteor-crack { fill: none; stroke: #FDBA2D; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; transition: stroke-dashoffset .5s ease-out, opacity .1s; }
+.meteor-crack.is-on { stroke-dashoffset: 0; opacity: 1; }
+.meteor-tail { animation: meteor-flicker .5s ease-in-out infinite alternate; transform-origin: 0 0; }
+
+.meteor-alarm {
+  position: absolute; z-index: 6; top: 14px; right: 14px; width: clamp(260px, 27cqw, 460px); padding: 14px 18px 18px; border-radius: 22px;
+  background: rgba(20, 30, 48, .95); color: #fff; border: 4px solid #F97316; text-align: center; word-break: keep-all; pointer-events: none;
+  box-shadow: 0 18px 44px -14px rgba(2, 6, 23, .75); animation: meteor-enter .7s 1.9s cubic-bezier(.2, 1.3, .4, 1) both;
+}
+.meteor-alarm > svg { display: block; width: 100%; height: clamp(120px, 34cqh, 300px); overflow: visible; }
+.meteor-alarm strong { display: block; font-size: clamp(28px, 3cqw, 48px); line-height: 1.15; color: #FDBA74; }
+.meteor-alarm p { margin: 4px 0 10px; font-size: clamp(18px, 1.7cqw, 28px); font-weight: 700; }
+.meteor-alarm.is-broken { border-color: #FACC15; }
+.meteor-alarm.is-broken strong { color: #FDE68A; }
+.meteor-bar { position: relative; overflow: hidden; height: clamp(34px, 3.4cqw, 52px); border-radius: 999px; background: #475569; }
+.meteor-bar i { position: absolute; inset: 0; background: #C2410C; transform-origin: left; transition: transform .4s ease-out; }
+.is-broken .meteor-bar i { background: #A16207; }
+.meteor-bar b { position: absolute; inset: 0; display: grid; place-items: center; font-size: clamp(22px, 2.2cqw, 36px); font-variant-numeric: tabular-nums; }
+.meteor-hover { animation: meteor-hover 1.8s ease-in-out infinite alternate; }
+.meteor-hit { animation: meteor-shake .35s ease-out; }
+.meteor-shards polygon:not(.meteor-prize) { animation: meteor-shard 1.1s cubic-bezier(.1, .8, .3, 1) both; }
+.meteor-prize { animation: meteor-prize .7s .25s cubic-bezier(.2, 1.6, .4, 1) both; }
+
+.atlas-phase-banner > .meteor-note, .meteor-note { margin: 10px 0 0; padding: 8px 12px; border-radius: 12px; font-weight: 800; line-height: 1.3; word-break: keep-all; }
+.atlas-phase-banner > .meteor-note.is-danger, .meteor-note.is-danger { background: #7C2D12; color: #fff; }
+.atlas-phase-banner > .meteor-note.is-star, .meteor-note.is-star { background: #FACC15; color: #422006; }
+.meteor-note.is-phone { margin: 0; padding: 7px 12px; border-radius: 0; text-align: center; font-size: 16px; }
+
+/* 보드 위 표시 */
+.atlas-island-ping.is-meteor { display: grid; justify-items: center; animation: none; }
+.atlas-island-ping.is-meteor > svg { grid-area: 1 / 1; display: block; width: clamp(56px, 6cqw, 104px); height: clamp(56px, 6cqw, 104px); overflow: visible; }
+.meteor-shadow { animation: meteor-pulse 1.2s ease-in-out infinite alternate; }
+.meteor-drop { animation: meteor-drop 1.5s cubic-bezier(.5, 0, .9, .6) both; }
+.meteor-blast { opacity: 0; animation: meteor-blast .8s 1.45s ease-out forwards; }
+.meteor-ring { opacity: 0; animation: meteor-ring 1.1s 1.45s ease-out forwards; }
+.meteor-star.is-falling { animation: meteor-starfall 1.5s cubic-bezier(.4, 0, .7, 1) both; }
+.atlas-cam-shot.is-quake { animation: meteor-quake .6s linear; }
+
+.st-meteor { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 2px 10px; padding: 7px 14px; background: #1E293B; color: #fff; font-size: 15px; font-weight: 700; word-break: keep-all; }
+.st-meteor svg { width: 34px; height: 34px; grid-row: span 2; }
+.st-meteor b { color: #FDBA74; }
+.st-meteor strong { font-size: 19px; font-variant-numeric: tabular-nums; }
+.st-meteor > i { grid-column: 2 / -1; height: 7px; border-radius: 4px; background: #475569; overflow: hidden; }
+.st-meteor > i i { display: block; height: 100%; background: #FB923C; transform-origin: left; transition: transform .4s ease-out; }
+.st-meteor-result.is-lost { background: #7C2D12; color: #fff; }
+.st-guess-note.st-meteor-result { font-size: 21px; }
+.st-guess-note.st-meteor-result span { font-size: 17px; }
+
+@keyframes meteor-flicker { from { transform: scale(.94); } to { transform: scale(1.06); } }
+@keyframes meteor-enter { from { opacity: 0; transform: translateY(-60px) scale(.8); } }
+@keyframes meteor-hover { from { transform: translate(5px, -6px); } to { transform: translate(-5px, 6px); } }
+@keyframes meteor-shake { 0% { transform: scale(1.1) rotate(4deg); } 50% { transform: scale(.97) rotate(-3deg); } }
+@keyframes meteor-shard { from { transform: rotate(var(--a)) translateX(18px); } to { transform: rotate(var(--a)) translateX(150px) rotate(200deg); opacity: 0; } }
+@keyframes meteor-prize { from { transform: scale(0) rotate(-120deg); } to { transform: scale(2.2); } }
+@keyframes meteor-pulse { from { opacity: .55; } }
+@keyframes meteor-drop { from { transform: translate(430px, -560px) scale(1.5); } 99% { opacity: 1; } to { transform: scale(.9); opacity: 0; } }
+@keyframes meteor-blast { 0% { opacity: 1; transform: scale(.4); } to { opacity: 0; transform: scale(3); } }
+@keyframes meteor-ring { 0% { opacity: 1; transform: scale(.3); } to { opacity: 0; transform: scale(3.8); } }
+@keyframes meteor-starfall { from { transform: translateY(-620px) rotate(-300deg); } 85% { transform: translateY(0); } 92% { transform: translateY(-16px); } }
+@keyframes meteor-quake { 0%, 100% { transform: none; } 15% { transform: translate(-12px, 7px); } 35% { transform: translate(10px, -8px); } 55% { transform: translate(-7px, -4px); } 75% { transform: translate(5px, 4px); } }
+
+/* 현황판이 지도 위 줄로 올라가는 전광판에서는 그만큼 내려 그린다 */
+@container atlas-stage (max-aspect-ratio: 19/10) or (width < 920px) {
+  .meteor-alarm { top: 96px; right: 24px; }
+  .atlas-phase-banner > .meteor-note { margin: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .meteor-alarm, .meteor-alarm *, .meteor-tail, .meteor-shadow, .meteor-star, .meteor-drop, .atlas-cam-shot.is-quake { animation: none !important; transition: none !important; }
+  .meteor-prize { transform: scale(2.2); }
+  .meteor-shards polygon:not(.meteor-prize), .meteor-drop { opacity: 0; }
+}
+
+.atlas-setup2-check { display: flex; align-items: center; gap: 10px; flex: 1 1 260px; font-size: 18px; font-weight: 800; cursor: pointer; }
+.atlas-setup2-check input { width: 26px; height: 26px; accent-color: #C2410C; }
+.atlas-setup2-check small { display: block; font-size: 15px; font-weight: 700; color: var(--muted); }
+.atlas-act.is-meteor.is-danger { border-left-color: #F97316; }
+/* 출격 화면은 확정 버튼까지 한눈에 보여야 해서, 띠 높이만큼 지도를 줄인다 */
+.is-planning .meteor-note.is-phone ~ .st-main .st-board { flex-basis: clamp(150px, 100dvh - 575px - env(safe-area-inset-bottom), 455px); }
+@media (max-height: 740px) { .is-planning .meteor-note.is-phone ~ .st-main .st-board { flex-basis: clamp(146px, 100dvh - 466px - env(safe-area-inset-bottom), 330px); } }

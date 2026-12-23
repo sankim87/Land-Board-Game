@@ -16,6 +16,7 @@ import {
   removePlayer,
   setConnected,
   setMaxRounds,
+  setMeteorOn,
   setPace,
   tick,
   togglePause,
@@ -50,6 +51,7 @@ export interface AtlasHostApi {
   setRounds: (n: number) => void;
   /** 교사 설정: 단계 시간 배율 */
   setPace: (pace: TimePace) => void;
+  setMeteorOn: (on: boolean) => void;
 }
 
 export function useAtlasHost(initialQuestions: CsvQuestion[], resumeRoom?: string | null): AtlasHostApi {
@@ -196,10 +198,11 @@ export function useAtlasHost(initialQuestions: CsvQuestion[], resumeRoom?: strin
     }),
     setRounds: (n) => mutate((g) => setMaxRounds(g, n, Date.now())),
     setPace: (pace) => mutate((g) => setPace(g, pace)),
+    setMeteorOn: (on) => mutate((g) => setMeteorOn(g, on)),
     restart: () =>
       mutate((g) => {
         // 같은 인원·같은 설정으로 다시 (지도는 새로 랜덤)
-        const fresh = createAtlasGame(g.questions, { maxRounds: g.maxRounds, pace: g.pace ?? 'normal' });
+        const fresh = createAtlasGame(g.questions, { maxRounds: g.maxRounds, pace: g.pace ?? 'normal', meteor: g.meteorOn });
         for (const p of Object.values(g.players)) addPlayer(fresh, p.id, p.name, { isBot: p.isBot });
         gameRef.current = fresh;
       }),
