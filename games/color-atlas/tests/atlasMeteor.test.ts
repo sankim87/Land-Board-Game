@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getMixedSampleQuestions } from '../../../platform/csv/samples.js';
 import {
-  addBots, addPlayer, advancePhase, createAtlasGame, projectPublic, setMaxRounds, setMeteorOn, startGame, tick,
+  addBots, addPlayer, advancePhase, createAtlasGame, legalTargets, projectPublic, setMaxRounds, setMeteorOn, spreadTargets, startGame, tick,
   type AtlasState,
 } from '../engine/atlasGame.js';
 import { METEOR_SPOTS, METEOR_SPOT_TILES, STAR_POINTS, meteorGoal, meteorRound } from '../engine/meteor.js';
@@ -91,6 +91,28 @@ describe('운석 경보', () => {
     for (const k of meteor!.keys) expect(g.tiles[k]).toMatchObject({ ownerTeamId: null, shield: null });
     expect(g.scores[a.id].tiles).toBe(Object.values(after).filter((o) => o === a.id).length);
     expect(g.scores[b.id].starBonus).toBe(0);
+  });
+
+  it('이미 점령됐던 크리스탈 산맥과 황금 수도가 빈 땅이 돼도 번질 수 없다', () => {
+    const { g } = game();
+    const near = (a: string, b: string) => {
+      const [x, y] = [g.tiles[a], g.tiles[b]];
+      return Math.max(Math.abs(x.q - y.q), Math.abs(x.r - y.r), Math.abs(x.q + x.r - y.q - y.r)) === 1;
+    };
+    const team = g.teams[0].id;
+    const keys = Object.keys(g.tiles).filter((k) => !g.tiles[k].isBase);
+    const spreads = (terrain: string) => {
+      const target = keys.find((k) => g.tiles[k].terrain === terrain)!;
+      const main = keys.find((k) => near(k, target))!;
+      const ours = keys.find((k) => k !== main && near(k, target))!;
+      g.tiles[ours].ownerTeamId = team;
+      Object.assign(g.tiles[target], { ownerTeamId: null, firstCaptured: true });
+      expect(legalTargets(g, team).CAPTURE).toContain(target);
+      return spreadTargets(g, main, team).includes(target);
+    };
+    expect(spreads('CRYSTAL')).toBe(false);
+    expect(spreads('CAPITAL')).toBe(false);
+    expect(spreads('MEADOW')).toBe(true);
   });
 
   it('운석 장면 전에는 떨어진 자리를 어디에도 알리지 않는다', () => {

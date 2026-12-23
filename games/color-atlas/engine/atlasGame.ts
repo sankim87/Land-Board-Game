@@ -1052,13 +1052,14 @@ function hasGate(t: AtlasTile) {
   return (t.terrain === 'CAPITAL' || t.terrain === 'CRYSTAL') && !t.firstCaptured;
 }
 
-/** 번짐으로 함께 칠할 수 있는 칸: 고른 칸과 맞닿고 우리 땅과도 맞닿은 빈 땅. 관문이 남은 칸은 빠진다. */
+/** 번짐으로 함께 칠할 수 있는 칸: 고른 칸과 맞닿고 우리 땅과도 맞닿은 빈 땅.
+ * 관문이 남은 칸과, 번짐 물감만으로는 최소 투자량을 못 채우는 지형(크리스탈 산맥·황금 수도)은 빠진다. */
 export function spreadTargets(s: AtlasState, tileKey: string, teamId: TeamId, legal: string[] = legalTargets(s, teamId).CAPTURE): string[] {
   const t = s.tiles[tileKey];
   if (!t) return [];
   return getNeighbors(t.q, t.r)
     .map((n: { key: string }) => s.tiles[n.key])
-    .filter((x: AtlasTile | undefined): x is AtlasTile => Boolean(x && !x.ownerTeamId && !x.isBase && !hasGate(x) && legal.includes(x.key)))
+    .filter((x: AtlasTile | undefined): x is AtlasTile => Boolean(x && !x.ownerTeamId && !x.isBase && !hasGate(x) && minInvestFor(x.terrain) <= SPREAD_COST && legal.includes(x.key)))
     .map((x: AtlasTile) => x.key);
 }
 
