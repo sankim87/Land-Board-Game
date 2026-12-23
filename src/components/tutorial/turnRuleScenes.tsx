@@ -1,6 +1,6 @@
 // 턴제 배송 규칙 극장: 처음 보는 학생이 목표 → 한 턴의 순서 → 단계별 할 일 → 담당 → 직접 해 보기 차례로 배운다.
 import React, { useState } from 'react';
-import { ACCIDENTS, BARRIER_COST, BREAK_COST, FORECASTS, TURN_ROUNDS, TURN_SECONDS } from '../../../games/junction/shared/relayTurns.js';
+import { ACCIDENTS, BARRIER_COST, BLOCK_POINTS, BREAK_COST, FORECASTS, TURN_ROUNDS, TURN_SECONDS } from '../../../games/junction/shared/relayTurns.js';
 import { TRAIN_THEMES } from '../../../games/junction/shared/themes.js';
 import { Counter, Pop, Spr, StageSvg, Tag, type TheaterScene } from '../rules-theater/RulesTheater.js';
 import { Rail, Station, Train } from './ruleStage.js';
@@ -290,7 +290,7 @@ export const turnScenes: TheaterScene[] = [
     title: `확정 ${TURN_SECONDS.commit}초 · 석탄을 쓸 곳을 정해요`,
     lines: [
       `석탄 ${BARRIER_COST}칸으로 선로 한 곳을 막을 수 있어요. 나머지 석탄은 이동에 써요.`,
-      `부딪힌 상대는 ${BREAK_COST}칸을 내고 뚫어요. 그 ${BREAK_COST}칸은 막은 모둠이 받아요.`,
+      `부딪힌 상대는 ${BREAK_COST}칸을 내고 뚫어요. 그 ${BREAK_COST}칸은 막은 모둠이 받아요. 우리보다 점수가 높은 열차를 막으면 ${BLOCK_POINTS}점도 받아요.`,
     ],
     render: (b) => (
       <>
@@ -348,6 +348,7 @@ const qa = [
   ['목적지에 못 가면요?', '석탄이 떨어진 역에 서요. 다음 회의에서 그 역부터 동선을 다시 정해요. 목적지를 다른 후보로 바꿔도 돼요.'],
   ['석탄은 누가 써요?', '모은 석탄을 캔 만큼 1칸씩 나눠 받아요. 길막기는 자기 석탄이 1칸 이상 있는 학생이 넣어요. 나머지는 모두 이동에 써요. 남은 석탄은 다음 턴으로 넘어가요.'],
   ['바리케이드는 어디에 놓아요?', '열차가 서 있는 역에 닿은 선로는 막을 수 없어요. 한 모둠이 한 턴에 한 곳만 막아요. 우리 바리케이드는 우리 열차를 막지 않아요. 한 번 뚫리거나 관람이 끝나면 사라져요.'],
+  ['막기 점수는 언제 받아요?', '턴을 시작할 때 우리보다 점수가 높던 열차가 우리 바리케이드를 뚫으면 1점을 받아요. 석탄 2칸도 함께 받아요. 점수가 같거나 낮은 열차를 막으면 석탄만 받아요. 열차가 석탄이 모자라 멈추면 점수와 석탄을 받지 않아요. 첫 턴에는 모두 0점이라 막기 점수가 없어요.'],
   ['같은 때 부딪히면요?', '같은 박자에 부딪힌 열차는 모두 2칸을 내요. 뚫린 뒤에 온 열차는 그냥 지나가요. 석탄이 2칸보다 적으면 그 앞에 멈춰요.'],
   ['★길은 무엇이에요?', '우리보다 점수가 높은 모둠이 지난 턴 마지막에 지난 선로예요. 그 선로를 지나면 다음 배송에 2점을 더해요. 선생님이 추격 지원을 켰을 때만 나와요.'],
   ['추격 지원은 얼마예요?', '채굴을 시작할 때 1등과 5점 넘게 벌어지면 석탄 1칸을 받아요. 차이가 그보다 작으면 1점마다 석탄 0.2칸이에요.'],

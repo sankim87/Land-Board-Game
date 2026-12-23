@@ -40,6 +40,8 @@ export const mineYield = (rows: number) => (rows >= 10 ? { rate: 8, bonus: 100 }
 export const BARRIER_COST = 1;
 /** 바리케이드를 뚫는 값. 그대로 놓은 모둠이 받는다. */
 export const BREAK_COST = 2;
+/** 턴을 시작할 때 나보다 점수가 높던 열차가 내 바리케이드를 뚫으면 받는 점수. 뒤처진 모둠이 끝까지 따라갈 길을 남긴다. */
+export const BLOCK_POINTS = 1;
 /** 배송역 여덟 곳에 섞어 놓는 화물 점수. 수치는 scripts/relay-turns.ts로 비교했다. */
 export const CARGO = [3, 4, 5, 6, 6, 7, 8, 9] as const;
 /** 회의 때 ⚠로 예고하는 선로 수와 관람 때 실제로 사고가 나는 수 */
@@ -157,7 +159,7 @@ export const railBetween = (map: JunctionMapState, a: string, b: string) =>
 export type TurnEvent =
   | { team: string; kind: 'deliver'; station: string; points: number; first: boolean; star: boolean }
   /** hazard가 있으면 사고 때문이다. 그때 owners가 비면 석탄을 받는 모둠이 없다. */
-  | { team: string; kind: 'break' | 'stop'; edge: string; owners: string[]; hazard?: HazardKind };
+  | { team: string; kind: 'break' | 'stop'; edge: string; owners: string[]; hazard?: HazardKind; /** 막기 점수를 받는 모둠 */ scorers?: string[] };
 
 export interface TurnBarrierPublic {
   edge: string;
@@ -177,7 +179,7 @@ export interface TurnBarrierPublic {
  */
 export type ActStep = { at: number; dur: number } & (
   | { kind: 'move'; edge: string; /** 앞서 이 길을 뚫어 준 모둠 */ cleared?: string[] }
-  | { kind: 'break' | 'stop'; edge: string; owners: string[]; hazard?: HazardKind; /** 이 바리케이드가 없었다면 더 얻었을 점수 */ lost: number }
+  | { kind: 'break' | 'stop'; edge: string; owners: string[]; hazard?: HazardKind; /** 막기 점수를 받는 모둠 */ scorers?: string[]; /** 이 바리케이드가 없었다면 더 얻었을 점수 */ lost: number }
   | { kind: 'deliver'; station: string; points: number; first: boolean; star: boolean }
 );
 /** 한 모둠의 관람 장면 */

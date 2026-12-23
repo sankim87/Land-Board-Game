@@ -5,6 +5,7 @@ import { liveRace } from '../board/actScene.js';
 import {
   BARRIER_COST,
   ACCIDENTS,
+  BLOCK_POINTS,
   BREAK_COST,
   HAZARDS,
   TURN_STAGES,
@@ -85,7 +86,12 @@ export function TurnNotice({ b }: { b: Board }) {
             <p>
               석탄 {BARRIER_COST}칸으로 선로 한 곳을 막아요. 부딪힌 열차는 {BREAK_COST}칸을 내고 뚫어요.
             </p>
-            <p>그 {BREAK_COST}칸은 막은 모둠이 받아요. 모두 확정하면 바로 출발해요.</p>
+            <p>그 {BREAK_COST}칸은 막은 모둠이 받아요.</p>
+            {b.trains.some((t) => t.score > 0) && (
+              <p>
+                우리보다 점수가 높은 열차가 뚫으면 <b>+{BLOCK_POINTS}점</b>도 받아요.
+              </p>
+            )}
           </>
         );
       case 'watch':
@@ -229,6 +235,13 @@ export function EventLine({ b, ev }: { b: Board; ev: TurnEvent }) {
         {ev.owners.map((id) => (
           <Tag key={id} b={b} id={id} />
         ))}
+        {ev.scorers && (
+          <>
+            {' '}
+            {ev.scorers.length < ev.owners.length && ev.scorers.map((id) => <Tag key={id} b={b} id={id} />)}{' '}
+            <b style={{ whiteSpace: 'nowrap' }}>막기 +{BLOCK_POINTS}점</b>
+          </>
+        )}
       </span>
     </>
   );

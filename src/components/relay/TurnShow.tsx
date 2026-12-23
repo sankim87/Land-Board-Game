@@ -1,6 +1,6 @@
 // 관람 자막: 지금 장면 모둠의 상황판, 사건 자막, 이번 턴 결과표.
 import { useLayoutEffect, useReducer, useRef } from 'react';
-import { BREAK_COST, HAZARDS, type HazardKind, type TurnAct } from '@junction/shared/relayTurns.js';
+import { BLOCK_POINTS, BREAK_COST, HAZARDS, type HazardKind, type TurnAct } from '@junction/shared/relayTurns.js';
 import { actStatus, raceStatus } from '../board/actScene.js';
 import { competitionRank } from './RelayStage.js';
 import './turn-show.css';
@@ -212,6 +212,11 @@ export function ActPanel({ b, act }: { b: Board; act: TurnAct }) {
             {s.now.owners.length > 0 && (
               <small>
                 낸 석탄은 <Tags b={b} ids={s.now.owners} />가 받아요
+                {s.now.scorers && (
+                  <>
+                    {' · '}앞선 열차를 막아 <Tags b={b} ids={s.now.scorers} /> <b>+{BLOCK_POINTS}점</b>
+                  </>
+                )}
               </small>
             )}
           </>
@@ -340,6 +345,7 @@ export function TurnResults({ b }: { b: Board }) {
               (sum, ev) => sum + (ev.kind === 'break' && ev.owners.includes(t.id) ? BREAK_COST / ev.owners.length : 0),
               0,
             );
+            const bonus = turn.log.filter((ev) => ev.kind === 'break' && ev.scorers?.includes(t.id)).length * BLOCK_POINTS;
             // 사고와 겹친 자리는 누구 때문에 놓쳤는지 나눌 수 없어 적지 않는다.
             const cost = wall?.hazard ? 0 : caught.reduce((sum, id) => sum + (wall?.lost?.[id] ?? 0), 0);
             return (
@@ -374,7 +380,7 @@ export function TurnResults({ b }: { b: Board }) {
                     '막지 않음'
                   ) : caught.length ? (
                     <b className="is-good">
-                      <Tags b={b} ids={caught} /> 막음{coal > 0 && ' · 석탄 +' + +coal.toFixed(1) + '칸'}
+                      <Tags b={b} ids={caught} /> 막음{bonus > 0 && ' +' + bonus + '점'}{coal > 0 && ' · 석탄 +' + +coal.toFixed(1) + '칸'}
                       {cost > 0 && ' · 상대 ' + cost + '점 놓침'}
                     </b>
                   ) : (

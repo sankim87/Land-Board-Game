@@ -8,6 +8,7 @@ import { ASSIST_PER_POINT, departureEnergy } from '../shared/relay.js';
 import {
   ACCIDENTS,
   BARRIER_COST,
+  BLOCK_POINTS,
   BREAK_COST,
   CARGO,
   COAL,
@@ -82,6 +83,8 @@ export interface TurnState {
   played?: number;
   /** 이번 채굴에서 학급이 맞힌 문제 수 */
   solved?: number;
+  /** 관람을 시작할 때의 총점. 막기 점수를 받을 모둠을 이것으로 정한다. */
+  scoresBefore?: Record<string, number>;
   /** 학생이 고른 '가장 멀리 갈 열차'. 점수는 없다. */
   guesses?: Record<string, string>;
   /** 이번 관람에서 기적을 울린 학생 */
@@ -282,6 +285,7 @@ function openWatch(e: JunctionEngine) {
     if (same) same.hazard = kind;
     else s.barriers.push({ edge, teams: [], hits: [], hazard: kind });
   }
+  s.scoresBefore = Object.fromEntries(r.teams.map((t) => [t.id, t.score]));
   s.acts = writeActs(e);
   s.played = 0;
   setTurnStage(e, 'watch', showEnd(s) + SETTLE_SECONDS);
@@ -293,6 +297,13 @@ const showEnd = (s: TurnState) => Math.max(REVEAL_SECONDS, ...(s.acts ?? []).map
 const isRace = (s: TurnState) => (s.acts?.length ?? 0) > 1 && s.acts![0].start === s.acts![1].start;
 const together = (e: JunctionEngine) => e.round === 1 && e.relay!.teams.length > 1;
 
+/** 뚫은 열차가 낸 석탄을 막은 모둠이 나눠 받고, 앞선 열차를 막은 모둠은 점수도 받는다. */
+function payOwners(teams: Team[], owners: string[], scorers: string[] = []) {
+  for (const t of teams) {
+    if (owners.includes(t.id)) t.energy += (BREAK_COST * COAL) / owners.length;
+    if (scorers.includes(t.id)) t.score += BLOCK_POINTS;
+  }
+}
 type Track = { teams: Team[]; claimed: Record<string, number>; turn: TurnState };
 /** 규칙 계산: 모든 열차를 동시에 한 칸 움직인다. 움직이거나 부딪친 열차가 없으면 false. */
 function beat(e: JunctionEngine, r: Track, clock: number) {
@@ -320,9 +331,9 @@ function beat(e: JunctionEngine, r: Track, clock: number) {
       wall.brokenAt = clock;
       x.fuel -= BREAK_COST;
       t.energy = Math.max(0, t.energy - BREAK_COST * COAL);
-      for (const id of owners)
-        r.teams.find((o) => o.id === id)!.energy += (BREAK_COST * COAL) / owners.length;
-      s.events.push({ team: t.id, kind: 'break', edge, owners, ...why });
+      const scorers = owners.filter((id) => (s.scoresBefore?.[id] ?? 0) < (s.scoresBefore?.[t.id] ?? 0));
+      payOwners(r.teams, owners, scorers);
+      s.events.push({ team: t.id, kind: 'break', edge, owners, ...why, ...(scorers.length ? { scorers } : {}) });
       continue;
     }
     x.fuel--;
@@ -375,7 +386,10 @@ export function rehearse(e: JunctionEngine, without?: string) {
     for (const { team, ...ev } of dry.turn.events)
       did[team].push(ev.kind === 'deliver' ? { ...ev, beat: clock } : { ...ev, lost: 0, beat: clock });
   }
-  const points = Object.fromEntries(dry.teams.map((t, i) => [t.id, t.score - r.teams[i].score]));
+  // 배송으로 얻은 점수만 센다. 막기 점수를 섞으면 '막혀서 놓친 점수'가 틀어진다.
+  const points = Object.fromEntries(
+    dry.teams.map((t) => [t.id, did[t.id].reduce((sum, x) => sum + (x.kind === 'deliver' ? x.points : 0), 0)]),
+  );
   return { did, points, dry };
 }
 /** 동시에 계산한 관람을 한 모둠씩 보여 줄 장면으로 옮긴다. */
@@ -521,7 +535,7 @@ function perform(e: JunctionEngine, clock: number) {
       x.halted = true;
       s.events.push({ team: t.id, kind: 'deliver', station, points, first, star });
     } else {
-      const { kind, edge, owners, lost, hazard } = step;
+      const { kind, edge, owners, lost, hazard, scorers } = step;
       const wall = s.barriers.find((b) => b.edge === edge)!;
       wall.hits.push(t.id);
       for (const id of owners) credit(s, s.teams[id].blocker, 'blocked');
@@ -531,10 +545,9 @@ function perform(e: JunctionEngine, clock: number) {
         wall.brokenAt ??= clock;
         x.fuel -= BREAK_COST;
         t.energy = Math.max(0, t.energy - BREAK_COST * COAL);
-        for (const id of owners)
-          r.teams.find((o) => o.id === id)!.energy += (BREAK_COST * COAL) / owners.length;
+        payOwners(r.teams, owners, scorers);
       }
-      s.events.push({ team: t.id, kind, edge, owners, ...(hazard ? { hazard } : {}) });
+      s.events.push({ team: t.id, kind, edge, owners, ...(hazard ? { hazard } : {}), ...(scorers ? { scorers } : {}) });
     }
     s.log.push(s.events.at(-1)!);
   }
