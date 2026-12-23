@@ -16,6 +16,7 @@ export function TurnMarkers({
   mine,
   me,
   under,
+  big = 1,
 }: {
   board: Board;
   posOf: Pos;
@@ -23,6 +24,8 @@ export function TurnMarkers({
   me?: RelayPrivate;
   /** 동선은 열차 번호를 가리지 않도록 열차 아래 층에 따로 그린다. */
   under?: boolean;
+  /** 학생 폰에서 멀리서 봐도 목적지 깃발이 작아지지 않게 키우는 배율 */
+  big?: number;
 }) {
   const r = b.relay!,
     turn = r.turn,
@@ -214,7 +217,7 @@ export function TurnMarkers({
         />
       )}
       {reach < Infinity && reach > 0 && reach < stops.length - 1 && (
-        <g transform={`translate(${posOf(stops[reach]).x} ${posOf(stops[reach]).y})`}>
+        <g transform={`translate(${posOf(stops[reach]).x} ${posOf(stops[reach]).y}) scale(${big})`}>
           <rect x={-46} y={-52} width={92} height={32} rx={10} fill="#133344" stroke="#fff" strokeWidth={3} />
           <text y={-29} fontSize={19} fill="#fff">
             여기까지
@@ -225,24 +228,60 @@ export function TurnMarkers({
       {[...new Set(goals)].map((id) => {
         const p = posOf(id),
           claimed = r.claimed.includes(id),
-          chosen = !own || me?.destination === id,
+          chosen = me?.destination === id,
           aim = turn.teams.filter((t) => t.destination === id && t.id !== mine),
           occupied = b.trains.some((t) => t.stationId === id),
           pts = cargoPoints(turn.cargo, id, !claimed) + (me?.star && chosen ? STAR_POINTS : 0);
+        if (own) {
+          // 학생 폰: 우리 목적지는 모둠 색 고리와 큰 깃발로, 아직 고르지 않은 후보는 노란 이름표로 보인다.
+          const mark = chosen && !!me?.destination,
+            // 동선이 위에서 내려오거나 위에 자리가 없으면 이름표를 역 아래에 붙인다.
+            before = mark && stops.length > 1 ? posOf(stops[stops.length - 2]) : null,
+            down = p.y < 85 * big || (!!before && before.y < p.y - 1),
+            side = down ? 1 : -1;
+          return (
+            <g
+              key={'goal-' + id}
+              data-goal={id}
+              transform={`translate(${p.x} ${p.y}) scale(${big})`}
+              opacity={mark || !me?.destination ? 1 : 0.6}
+            >
+              {mark && <circle className="pm-ring" r={36} fill={self?.color} />}
+              <circle r={mark ? 17 : 12} fill="#fff" stroke={mark ? self?.color : '#183c49'} strokeWidth={mark ? 9 : 5} />
+              <g transform={`translate(0 ${side * (mark ? 58 : 38)})`}>
+                {mark && <path d={`M0 0V${-side * 40}`} stroke="#183c49" strokeWidth={6} />}
+                <rect
+                  x={mark ? -66 : -52}
+                  y={mark ? -27 : -20}
+                  width={mark ? 132 : 104}
+                  height={mark ? 54 : 40}
+                  rx={12}
+                  fill={mark ? self?.color : claimed ? '#9aebd7' : '#ffcc54'}
+                  stroke={mark ? '#fff' : '#183c49'}
+                  strokeWidth={mark ? 5 : 3}
+                />
+                <text y={mark ? 12 : 9} fontSize={mark ? 34 : 26} fill={mark ? self?.textOnColor : '#112f40'}>
+                  {mark && '⚑'}
+                  {b.map.stations[id].code}
+                  {!mark && ' ' + pts + '점'}
+                </text>
+              </g>
+              {aim.map((t, i) => (
+                <g key={t.id} transform={`translate(${(i - (aim.length - 1) / 2) * 25} ${-side * 33})`}>
+                  <circle r={13} fill={train(t.id)?.color} stroke="#fff" strokeWidth={3} />
+                  <text y={5.5} fontSize={15} fill={train(t.id)?.textOnColor}>
+                    {train(t.id)?.numberLabel.replace(/^0/, '')}
+                  </text>
+                </g>
+              ))}
+            </g>
+          );
+        }
         return (
           <g
             key={'goal-' + id}
             transform={`translate(${p.x} ${p.y + (occupied ? -40 : 0)})`}
-            opacity={chosen || !me?.destination ? 1 : 0.6}
           >
-            {own && chosen && (
-              <path
-                d="M-27 -19 V-56 H22 L10 -43 L22 -30 H-27"
-                fill="#ffc43d"
-                stroke="#183c49"
-                strokeWidth={4}
-              />
-            )}
             <rect
               x={-44}
               y={-20}
@@ -258,9 +297,9 @@ export function TurnMarkers({
             </text>
             {!watch &&
               aim.map((t, i) => (
-                <g key={t.id} transform={`translate(${(i - (aim.length - 1) / 2) * 25} 33)`}>
-                  <circle r={13} fill={train(t.id)?.color} stroke="#fff" strokeWidth={3} />
-                  <text y={5.5} fontSize={15} fill={train(t.id)?.textOnColor}>
+                <g key={t.id} transform={`translate(${(i - (aim.length - 1) / 2) * 44} 42)`}>
+                  <circle r={21} fill={train(t.id)?.color} stroke="#fff" strokeWidth={3} />
+                  <text y={8.5} fontSize={24} fill={train(t.id)?.textOnColor}>
                     {train(t.id)?.numberLabel.replace(/^0/, '')}
                   </text>
                 </g>

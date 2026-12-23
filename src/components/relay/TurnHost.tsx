@@ -162,10 +162,16 @@ export function TurnScores({ b, mine }: { b: Board; mine?: string }) {
                 <span>
                   {x.destination ? (
                     <>
-                      <b>{code(b, x.destination)}</b>까지 {left}칸
+                      <b className="tn-goal" style={{ background: t.color, color: t.textOnColor }}>
+                        ⚑ {code(b, x.destination)}
+                      </b>{' '}
+                      {left}칸
                     </>
                   ) : r.stage === 'meet' ? (
-                    '고르는 중'
+                    (team.goals ?? [])
+                      .filter((id) => id !== t.stationId)
+                      .map((id) => code(b, id))
+                      .join('·') + ' 고르는 중'
                   ) : r.stage === 'watch' ? (
                     '도착'
                   ) : (
@@ -192,6 +198,7 @@ export function TurnScores({ b, mine }: { b: Board; mine?: string }) {
             </span>
             <b className="tn-total">
               {t.score}
+              <small>점</small>
               {delta[t.id] > 0 && <span className="rl-pop">+{delta[t.id]}</span>}
             </b>
           </div>

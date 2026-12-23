@@ -39,9 +39,8 @@ interface LabelAnchor {
   text: string;
   color?: string;
   textColor?: string;
-  subText?: string;
-  subColor?: string;
-  subTextColor?: string;
+  /** 배송역 이름표에 붙는, 그 역이 목적지인 모둠 */
+  teams?: { id: string; label: string; color: string; textColor: string }[];
   accent?: boolean;
 }
 
@@ -205,15 +204,12 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
         const claimed = relay.claimed.includes(id);
         list.push({
           id: 'goal-' + id, kind: 'relayMarker', worldPos: curStationWorld(id, 0.38),
-          text: curMap.stations[id].code + ' · ' + cargoPoints(relay.turn.cargo, id, !claimed),
+          text: curMap.stations[id].code + ' ' + cargoPoints(relay.turn.cargo, id, !claimed) + '점',
           color: claimed ? '#9aebd7' : '#ffcf61', textColor: '#143849',
-          // 이 역을 노리는 모둠을 모두에게 보여 준다.
-          ...(relay.stage !== 'watch' && relay.turn.teams.some(x => x.destination === id) ? {
-            subText: '← ' + relay.turn.teams.filter(x => x.destination === id)
-              .map(x => curTrains.find(t => t.id === x.id)?.numberLabel).join('·') + '호',
-            subColor: '#143849',
-            subTextColor: '#fff',
-          } : {}),
+          // 이 역이 목적지인 모둠을 모둠 색 깃발로 모두에게 보여 준다.
+          teams: relay.stage === 'watch' ? [] : curTrains
+            .filter(t => relay.turn.teams.some(x => x.id === t.id && x.destination === id))
+            .map(t => ({ id: t.id, label: t.numberLabel + '호', color: t.color, textColor: t.textOnColor })),
         });
       }
       const railMid = (edgeId: string, y: number) => {
@@ -519,7 +515,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
         const w = Math.max(
           24,
           el.offsetWidth ||
-            (anchor.text.length + (anchor.subText?.length ?? 0)) * 8 + (anchor.subText ? 26 : 14),
+            (anchor.text.length + (anchor.teams?.length ?? 0) * 5) * 8 + 14,
         );
         const h = Math.max(18, el.offsetHeight || 22);
         const prio =
@@ -1429,15 +1425,15 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
               <div
                 key={a.id}
                 ref={bindRef}
-                className={`b3d-tag rl-marker${a.subText ? ' has-work' : ''}${a.id.startsWith('wall-') ? ' is-wall' : ''}`}
+                className={`b3d-tag rl-marker${a.teams?.length ? ' is-goal' : ''}${a.id.startsWith('wall-') ? ' is-wall' : ''}`}
                 style={{ background: a.color, color: a.textColor }}
               >
                 <span>{a.text}</span>
-                {a.subText && (
-                  <b className="rl-marker-work" style={{ background: a.subColor, color: a.subTextColor }}>
-                    {a.subText}
+                {a.teams?.map((t) => (
+                  <b key={t.id} style={{ background: t.color, color: t.textColor }}>
+                    ⚑ {t.label}
                   </b>
-                )}
+                ))}
               </div>
             );
           }

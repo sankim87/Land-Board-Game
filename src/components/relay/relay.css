@@ -449,6 +449,19 @@
   box-shadow: 0 2px 4px #132a3944;
   font-weight: 900;
 }
+/* 목적지로 고른 역은 다른 배송역보다 크고, 고른 모둠의 색 깃발이 붙는다. */
+.rl .b3d-tag.rl-marker.is-goal {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px 3px 8px;
+  border: 3px solid #143849;
+  font-size: clamp(17px, 1.4vw, 26px);
+}
+.rl-marker.is-goal b {
+  padding: 1px 6px;
+  border-radius: 6px;
+}
 @media (max-width: 630px) {
   .rl-host header {
     flex-wrap: wrap;

@@ -45,15 +45,71 @@
 }
 .tp-score {
   display: grid;
-  justify-items: end;
-  line-height: 1.2;
+  justify-items: center;
+  min-width: 62px;
+  padding: 3px 9px 4px;
+  border-radius: 12px;
+  background: #fff;
+  color: #133344;
+  line-height: 1;
   white-space: nowrap;
 }
 .tp-score b {
-  font-size: 18px;
+  font-size: 32px;
+  font-weight: 900;
 }
-.tp-score small {
+.tp-score i {
+  margin-left: 1px;
+  font-size: 16px;
+  font-style: normal;
+}
+.tn-phone .tp-score small {
+  color: #48616a;
   font-size: 14px;
+  letter-spacing: 0;
+}
+/* 우리 목적지 띠: 모든 단계에서 같은 자리에 있다. */
+.tp-goal {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 50px;
+  padding: 4px 14px;
+  background: #ffcd62;
+  color: #133344;
+  font-size: 17px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+.tp-goal svg {
+  flex: none;
+}
+.tp-goal small {
+  font-size: 15px;
+  font-weight: 700;
+}
+.tp-goal strong {
+  font-size: 32px;
+  font-weight: 900;
+  line-height: 1;
+}
+.tp-goal > b {
+  padding: 3px 9px;
+  border-radius: 9px;
+  background: #133344;
+  color: #ffcd62;
+  font-size: 20px;
+  font-weight: 900;
+}
+.tp-goal.is-empty {
+  white-space: normal;
+}
+.tp-goal.is-done {
+  background: #00695c;
+  color: #fff;
+}
+.tp-goal.is-done strong {
+  font-size: 26px;
 }
 .tn-phone .tp-head .rl-clock {
   padding: 5px 8px;
@@ -64,9 +120,10 @@
 }
 .tn-phone.rl-mobile .tn-steps {
   background: var(--team-dark);
-  padding: 7px 10px;
+  padding: 5px 10px;
 }
 .tn-phone .tn-steps li {
+  padding: 2px 0;
   color: #fff;
 }
 .tn-phone .tn-steps li.is-past {
@@ -108,6 +165,10 @@
   top: 6px;
   bottom: auto;
 }
+.pm-tools.is-left {
+  right: auto;
+  left: 6px;
+}
 .rl .pm-tools button {
   min-width: 44px;
   height: 44px;
@@ -119,6 +180,25 @@
   background: var(--team);
   color: var(--team-ink);
   font-size: 15px;
+}
+
+/* 지도 밖에 있는 목적지를 가리킨다. */
+.rl .pm-goal {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 4px 11px;
+  border: 3px solid #fff;
+  border-radius: 99px;
+  background: var(--team);
+  color: var(--team-ink);
+  font-size: 16px;
+  font-weight: 900;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px #0006;
+  transform: translate(-50%, -50%);
 }
 
 /* 우리 열차 소개 */
@@ -146,6 +226,13 @@
   font-size: 52px;
   font-weight: 900;
   line-height: 1.1;
+}
+.tn-intro .tn-intro-goal {
+  padding: 6px 18px;
+  border-radius: 14px;
+  background: #ffcd62;
+  color: #133344;
+  font-size: 22px;
 }
 .tn-intro ul {
   display: flex;
@@ -275,6 +362,14 @@
   @keyframes tp-arrive {
     from {
       transform: translateX(-110vw);
+    }
+  }
+  .tp-score b {
+    animation: tp-score 0.6s ease-out;
+  }
+  @keyframes tp-score {
+    30% {
+      transform: scale(1.35);
     }
   }
   .pm-ring {

@@ -26,7 +26,7 @@ import { EventLine, TurnScores, TurnSteps } from './TurnHost.js';
 import { Clock, Tag, code, railName, type Send } from './RelayParts.js';
 import { PhoneMap } from './PhoneMap.js';
 import { TrainArt, trainColorName, trainNumber } from './TrainArt.js';
-import { OfflineBar, TeamIntro, TrainTrack } from './TurnPhoneParts.js';
+import { GoalBar, OfflineBar, TeamIntro, TrainTrack } from './TurnPhoneParts.js';
 import { GuessPicker, GuessResult, Whistle, useCaught } from './TurnWatchPhone.js';
 import { lazyView } from '../../lazyView.js';
 import './relay.css';
@@ -165,7 +165,9 @@ export function TurnPhone({
     }
     if (drawing) return stops;
     const wall = blocking && own.barrier ? b.map.edges[own.barrier] : null;
-    return [...stops.slice(0, Math.max(0, fuel) + 1), ...(wall ? [wall.from, wall.to] : [])];
+    // 목적지까지 5칸 안으로 남으면 목적지까지 함께 보여 준다.
+    const seen = need - fuel <= 5 ? stops : stops.slice(0, Math.max(0, fuel) + 1);
+    return [...seen, ...(wall ? [wall.from, wall.to] : [])];
   };
   const fit =
     r.stage === 'commit'
@@ -241,31 +243,21 @@ export function TurnPhone({
   const pilot = own.duties.find((d) => d.map)?.name;
   const have = wholeCoal(Math.max(0, me.energy) + own.assist);
   const needCoal = Math.max(0, need - have);
-  const budget = r.stage === 'meet' && (
+  const budget = r.stage === 'meet' && me.destination && (
     <p className="tn-budget">
-      {!me.destination ? (
-        own.map ? (
-          <>두 역의 점수와 거리를 비교해 한 곳을 골라요.</>
-        ) : (
-          <>{pilot} 님이 목적지를 골라요. 의견을 말해 주세요.</>
-        )
-      ) : (
+      동선 <b>{need}칸</b> · 지금 석탄 <b>{have}칸</b>
+      {own.assist > 0 && ' (추격 지원 포함)'} ·{' '}
+      {needCoal ? (
         <>
-          동선 <b>{need}칸</b> · 지금 석탄 <b>{have}칸</b>
-          {own.assist > 0 && ' (추격 지원 포함)'} ·{' '}
-          {needCoal ? (
-            <>
-              이번 턴에 <b>{needCoal}칸</b> 더 캐면 도착
-            </>
-          ) : (
-            <b>지금도 도착할 수 있어요</b>
-          )}
-          {risky > 0 && (
-            <>
-              {' '}
-              · <span style={{ whiteSpace: 'nowrap' }}>⚠ <b>{risky}곳</b> 지나요</span>
-            </>
-          )}
+          이번 턴에 <b>{needCoal}칸</b> 더 캐면 도착
+        </>
+      ) : (
+        <b>지금도 도착할 수 있어요</b>
+      )}
+      {risky > 0 && (
+        <>
+          {' '}
+          · <span style={{ whiteSpace: 'nowrap' }}>⚠ <b>{risky}곳</b> 지나요</span>
         </>
       )}
     </p>
@@ -539,6 +531,18 @@ export function TurnPhone({
       )}
     </section>
   );
+  // 관람 때는 장면이 지나간 만큼만 바뀌는 공개 정보를 쓴다. 도착을 미리 알리지 않는다.
+  const goalId = r.stage === 'watch' ? shared.destination : me.destination;
+  const reached = r.stage === 'watch' && !goalId ? turn.log.find((ev) => ev.team === me.id && ev.kind === 'deliver') : undefined;
+  const goalBar = r.stage !== 'finish' && (
+    <GoalBar
+      goal={goalId && code(b, goalId)}
+      points={goalId ? cargoPoints(turn.cargo, goalId, !r.claimed.includes(goalId)) + (me.star ? STAR_POINTS : 0) : 0}
+      left={r.stage === 'watch' ? shared.route.length - shared.done : need}
+      arrived={reached?.kind === 'deliver' ? { station: code(b, reached.station), points: reached.points } : undefined}
+      picking={own.map ? '목적지를 한 곳 골라요' : (pilot ?? '지도 담당') + ' 님이 고르는 중 · 의견을 말해요'}
+    />
+  );
   const mining = r.stage === 'mine' && (
     <>
       <div className="rl-meter">
@@ -580,7 +584,7 @@ export function TurnPhone({
           document.body,
         )}
       {intro && (
-        <TeamIntro auto={intro === 'auto'} t={t} here={here} me={view.me.playerName} onClose={() => setIntro(null)} />
+        <TeamIntro auto={intro === 'auto'} t={t} here={here} me={view.me.playerName} goal={me.destination && r.stage !== 'watch' ? code(b, me.destination) : undefined} onClose={() => setIntro(null)} />
       )}
       <div className="rl-device" style={{ '--team': t.color, '--team-ink': t.textOnColor, '--team-dark': t.darkColor, '--team-soft': t.softBg } as CSSProperties}>
         <header className="tp-head">
@@ -595,7 +599,10 @@ export function TurnPhone({
           </button>
           <span className="rl-fill" />
           <span className="tp-score">
-            <b>{t.score}점</b>
+            <b key={t.score}>
+              {t.score}
+              <i>점</i>
+            </b>
             <small>
               {b.round}/{b.totalRounds}턴
             </small>
@@ -603,6 +610,7 @@ export function TurnPhone({
           <Clock b={b} />
         </header>
         {r.stage !== 'finish' && <TurnSteps b={b} />}
+        {goalBar}
         <OfflineBar connected={connected} name={view.me.playerName} onRetry={onRetry} />
         {away.length > 0 && r.stage !== 'finish' && (
           <div className="tp-away" role="status">
