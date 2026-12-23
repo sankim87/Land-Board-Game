@@ -1,0 +1,58 @@
+/* 번개 승부 화면 · 학생 폰 승부 카드 · 투표 */
+.duel-arena { position: absolute; inset: 0; z-index: 8; display: grid; grid-template-rows: auto minmax(0, 1fr) clamp(120px, 27cqh, 240px); background: #0B1324; color: #fff; word-break: keep-all; animation: duel-fade .25s ease-out both; }
+.duel-arena > header { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 14px 20px; font-size: clamp(24px, 3cqw, 48px); }
+.duel-sides { position: relative; display: flex; gap: 6px; min-height: 0; }
+.duel-side { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(2px, .8cqh, 10px); padding: 8px; background: var(--team-head); color: var(--team-ink); text-align: center; transition: opacity .35s ease, transform .45s cubic-bezier(.2, 1.4, .4, 1); animation: duel-slam .5s cubic-bezier(.2, 1.1, .3, 1) both; }
+.duel-side img { width: clamp(64px, 19cqh, 170px); height: clamp(64px, 19cqh, 170px); }
+.duel-side h3 { margin: 0; font-size: clamp(22px, 2.6cqw, 44px); }
+.duel-power { font-size: clamp(56px, 17cqh, 168px); line-height: 1; font-variant-numeric: tabular-nums; }
+.duel-side ul { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; min-height: clamp(32px, 6cqh, 52px); margin: 0; padding: 0; }
+.duel-side li { padding: 4px 14px; border-radius: 999px; background: #fff; color: #0F172A; font-size: clamp(18px, 1.8cqw, 30px); font-weight: 800; animation: duel-pop .3s cubic-bezier(.2, 1.6, .4, 1) both; }
+.duel-side li.is-bolt { background: #FACC15; color: #422006; }
+.duel-out { margin: 0; font-size: clamp(18px, 1.8cqw, 30px); font-weight: 800; }
+.duel-votes { font-size: clamp(18px, 1.6cqw, 28px); font-weight: 800; }
+.duel-side.is-winner { z-index: 2; transform: scale(1.04); box-shadow: inset 0 0 0 10px #FACC15; }
+.duel-side:first-child { transform-origin: left center; }
+.duel-side:last-of-type { transform-origin: right center; }
+.duel-side.is-loser { opacity: .42; transform: scale(.94); }
+.is-draw .duel-side.is-loser { opacity: .6; transform: none; }
+.duel-vs { position: absolute; z-index: 3; left: 50%; top: 50%; display: grid; place-items: center; width: clamp(72px, 9cqw, 150px); aspect-ratio: 1; margin: calc(clamp(72px, 9cqw, 150px) / -2); border-radius: 50%; background: #FACC15; color: #422006; font-size: clamp(30px, 4cqw, 66px); font-weight: 900; animation: duel-pop .4s .35s cubic-bezier(.2, 1.6, .4, 1) both; }
+/* 세 팀 이상이면 가운데 원이 가운데 팀을 가린다 */
+.duel-sides:not([data-count="2"]) .duel-vs { display: none; }
+.duel-sides:not([data-count="2"]) img { width: clamp(48px, 13cqh, 130px); height: clamp(48px, 13cqh, 130px); }
+.duel-side > * { flex: none; }
+.duel-arena > footer { display: grid; place-items: center; padding: 8px 20px; }
+.duel-stamp { text-align: center; animation: duel-stamp .4s cubic-bezier(.2, 1.3, .4, 1) both; }
+.duel-stamp strong { font-size: clamp(38px, min(5.4cqw, 12cqh), 92px); line-height: 1.1; color: #FDE68A; }
+.duel-stamp > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 28px; }
+.duel-stamp p { margin: 2px 0 0; font-size: clamp(20px, min(2.1cqw, 5cqh), 36px); font-weight: 700; }
+.duel-stamp .duel-hits { color: #FACC15; }
+@keyframes duel-fade { from { opacity: 0; } }
+@keyframes duel-slam { from { transform: translateX(calc(var(--from) * 100%)); } }
+@keyframes duel-pop { from { opacity: 0; transform: scale(.3); } }
+@keyframes duel-stamp { from { opacity: 0; transform: scale(2); } }
+
+.atlas-duel-teaser li { display: flex; align-items: center; gap: 6px; font-size: clamp(16px, 1.45cqw, 22px); font-weight: 800; }
+.atlas-duel-teaser ul { list-style: none; display: grid; gap: 4px; margin: 0; padding: 0; }
+.atlas-duel-teaser .atlas-duel-voted { margin: 8px 0 0; color: #92400E; }
+
+.st-guess button > span { margin-left: auto; font-size: 17px; font-weight: 700; color: var(--muted); }
+.st-guess small.st-guess-prize { color: #92400E; font-size: 18px; font-weight: 800; }
+.st-guess-note.is-hit { padding: 20px 12px; background: #FACC15; color: #422006; font-size: 26px; animation: duel-pop .45s cubic-bezier(.2, 1.6, .4, 1) both; }
+.st-guess-note span { display: block; font-size: 19px; }
+.st-duel { margin: 14px 16px; padding: 16px; border-radius: 20px; background: #0B1324; color: #fff; text-align: center; word-break: keep-all; animation: duel-pop .4s cubic-bezier(.2, 1.4, .4, 1) both; }
+.st-reveal .st-duel h2 { margin: 0 0 10px; font-size: 30px; }
+.st-reveal .st-duel.is-win h2 { color: #FACC15; }
+.st-reveal .st-duel ul { list-style: none; display: grid; gap: 8px; margin: 0; padding: 0; }
+.st-reveal .st-duel li { display: grid; grid-template-columns: 32px 1fr auto; align-items: center; gap: 2px 10px; padding: 8px 12px; border-radius: 12px; background: var(--team-head); color: var(--team-ink); text-align: left; font-size: 18px; font-weight: 800; }
+.st-reveal .st-duel li img { width: 32px; height: 32px; grid-row: span 2; }
+.st-reveal .st-duel li b { grid-row: span 2; font-size: 30px; }
+.st-reveal .st-duel li small { grid-column: 2; font-size: 16px; font-weight: 700; }
+@container atlas-stage (max-aspect-ratio: 19/10) or (width < 920px) {
+  .atlas-duel-teaser { flex-wrap: wrap; }
+  .atlas-duel-teaser ul { display: flex; gap: 14px; }
+  .atlas-duel-teaser .atlas-duel-voted { margin: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .duel-arena, .duel-arena *, .st-duel, .st-guess-note.is-hit { animation: none !important; transition: none !important; }
+}

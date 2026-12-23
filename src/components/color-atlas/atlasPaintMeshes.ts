@@ -1,5 +1,5 @@
 // ============================================================================
-// 떠 있는 섬 3D 보드의 모형 (2026-12-22): 물감 덮개, 나무, 뭉게구름, 열기구, 새, 무지개.
+// 떠 있는 섬 3D 보드의 모형 (2026-12-22): 물감 덮개, 나무, 뭉게구름, 열기구.
 // 모양은 모두 좌표 난수로 만들어 매번 같다. 나무·구름은 한 덩어리로 합쳐 그리는 횟수를 줄인다.
 // ============================================================================
 import * as THREE from 'three';
@@ -18,12 +18,12 @@ function hexEdge(a: number, r: number) {
  * 원점은 칸 윗면이다. y 방향으로 키우면 물감이 아래로 흘러내리는 것처럼 보인다.
  */
 export function paintCapGeometry(r: number, seed: number): THREE.BufferGeometry {
-  const segs = 96;
+  const segs = 72;
   const lift = 0.036;
-  const drips = Array.from({ length: 8 }, (_, i) => ({
-    at: ((i + hash01(seed, i, 1) * 0.8) / 8) * Math.PI * 2,
-    width: 0.05 + hash01(seed, i, 2) * 0.055,
-    length: 0.1 + hash01(seed, i, 3) ** 1.6 * 0.3,
+  const drips = Array.from({ length: 4 }, (_, i) => ({
+    at: ((i + hash01(seed, i, 1) * 0.8) / 4) * Math.PI * 2,
+    width: 0.13 + hash01(seed, i, 2) * 0.05,
+    length: 0.08 + hash01(seed, i, 3) * 0.14,
   }));
   const dripAt = (a: number) => {
     let d = 0;
@@ -212,7 +212,7 @@ export function propGeometry(kind: TreeKind): THREE.BufferGeometry {
 
 /** 산봉우리: 아래는 풀, 가운데는 바위, 꼭대기는 눈. */
 export function peakGeometry(seed: number): THREE.BufferGeometry {
-  const g = new THREE.ConeGeometry(0.3, 0.42, 9, 5).toNonIndexed();
+  const g = new THREE.ConeGeometry(0.3, 0.42, 7, 3).toNonIndexed();
   const p = g.attributes.position;
   const col = new Float32Array(p.count * 3);
   const tones = [new THREE.Color('#79AE4F'), new THREE.Color('#A58C6A'), new THREE.Color('#8D8AA3'), new THREE.Color('#FFFFFF')];
@@ -221,11 +221,11 @@ export function peakGeometry(seed: number): THREE.BufferGeometry {
     const k = y / 0.42;
     const n = hash01(Math.round(p.getX(i) * 100), Math.round(p.getZ(i) * 100) + Math.round(y * 100), seed);
     if (k > 0.02 && k < 0.98) {
-      p.setX(i, p.getX(i) * (0.82 + n * 0.34));
-      p.setZ(i, p.getZ(i) * (0.82 + n * 0.34));
+      p.setX(i, p.getX(i) * (0.92 + n * 0.16));
+      p.setZ(i, p.getZ(i) * (0.92 + n * 0.16));
     }
     p.setY(i, y);
-    const band = Math.min(3, Math.floor(k * 3.6 + n * 0.7));
+    const band = Math.min(3, Math.floor(k * 3.9));
     const c = tones[band];
     col.set([c.r, c.g, c.b], i * 3);
   }
@@ -237,14 +237,14 @@ export function peakGeometry(seed: number): THREE.BufferGeometry {
 
 /** 부드러운 뭉게구름 한 덩어리. */
 export function cloudGeometry(seed: number): THREE.BufferGeometry {
-  const n = 12;
+  const n = 6;
   const parts: THREE.BufferGeometry[] = [];
   for (let i = 0; i < n; i++) {
     const mid = 1 - Math.abs(i / (n - 1) - 0.5) * 1.5;
     const r = 0.42 + hash01(seed, i + 2) * 0.62 + Math.max(0, mid) * 0.42;
-    const b = lump(r, 4, 0.025, seed + i * 3);
+    const b = lump(r, 3, 0.02, seed + i * 3);
     b.scale(1.12, 0.82, 1);
-    b.translate((i - (n - 1) / 2) * 0.5, mid * 0.42 + hash01(seed, i + 20) * 0.3, (hash01(seed, i + 30) - 0.5) * 2.3);
+    b.translate((i - (n - 1) / 2) * 0.62, mid * 0.42 + hash01(seed, i + 20) * 0.3, (hash01(seed, i + 30) - 0.5) * 0.9);
     parts.push(b);
   }
   return merge(parts);
@@ -253,7 +253,6 @@ export function cloudGeometry(seed: number): THREE.BufferGeometry {
 /** 구름 재질: 위는 햇빛 색, 아래는 그늘 색. 가장자리는 하늘에 스며든다. */
 export function cloudMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    toneMapped: false,
     uniforms: { uLight: { value: new THREE.Color('#fff') }, uShade: { value: new THREE.Color('#9cc') }, uFlash: { value: 0 } },
     vertexShader: /* glsl */ `
       varying vec3 vN;
@@ -285,6 +284,7 @@ export function cloudMaterial(): THREE.ShaderMaterial {
         col = mix(col, vec3(1.0, 0.985, 0.95), smoothstep(0.80, 0.98, lit) * 0.6);
         col += vec3(0.4, 0.42, 0.55) * uFlash;
         gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
     `,
@@ -322,55 +322,4 @@ export function balloonGeometry(colorA: string, colorB: string): THREE.BufferGeo
     return r;
   });
   return merge([env, basket, ...ropes]);
-}
-
-/** 날개 두 장짜리 새. userData.wing을 흔들면 날갯짓이 된다. */
-export function buildBird(mat: THREE.Material, geo: THREE.BufferGeometry): THREE.Group {
-  const g = new THREE.Group();
-  const l = new THREE.Mesh(geo, mat);
-  const r = new THREE.Mesh(geo, mat);
-  r.scale.x = -1;
-  g.add(l, r);
-  g.userData.flap = (k: number) => {
-    l.rotation.z = k;
-    r.rotation.z = -k;
-  };
-  return g;
-}
-
-export function birdWingGeometry(): THREE.BufferGeometry {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.13, 0, 0, -0.1, 0.36, 0.03, -0.05, 0.36, 0.03, -0.05, 0, 0, -0.1, 0.05, 0, -0.18], 3));
-  g.computeVertexNormals();
-  return g;
-}
-
-/** 폭포 물보라에 걸린 무지개. 붓으로 일곱 줄을 그은 모양. */
-export function buildRainbow(radius: number): { mesh: THREE.Mesh; dispose: () => void } {
-  const geo = new THREE.RingGeometry(radius * 0.84, radius, 72, 1, 0, Math.PI);
-  const mat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    toneMapped: false,
-    uniforms: { uR: { value: radius } },
-    vertexShader: 'varying vec2 vP; void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: /* glsl */ `
-      uniform float uR;
-      varying vec2 vP;
-      void main() {
-        float a = atan(vP.y, vP.x) / 3.14159265;
-        float k = (length(vP) / uR - 0.84) / 0.16 + sin(a * 60.0) * 0.012;
-        vec3 col = clamp(abs(mod((1.0 - k) * 4.6 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
-        col = mix(vec3(1.0), col, 0.72);
-        float edge = smoothstep(0.0, 0.14, k) * smoothstep(1.0, 0.86, k);
-        float ends = smoothstep(0.02, 0.3, a) * smoothstep(0.98, 0.7, a);
-        gl_FragColor = vec4(col * col, edge * ends * 0.5);
-        #include <colorspace_fragment>
-      }
-    `,
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.renderOrder = 2;
-  return { mesh, dispose: () => { geo.dispose(); mat.dispose(); } };
 }

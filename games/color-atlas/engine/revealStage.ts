@@ -1,7 +1,8 @@
 // ============================================================================
 // 리빌 무대: 판정은 한 번에 끝내고, 결과는 장면 차례대로 공개한다.
 // 전광판과 학생 폰은 이미 공개된 장면만 받는다. 그래서 어느 기기도 결과를 먼저 보여 줄 수 없다.
-//   open(숨 고르기) → team(팀마다 한 장면) → duel(물감 대결) → flip(포위) → score(점수)
+//   open(숨 고르기) → duel(번개 승부, 칸마다 한 장면) → team(팀마다 한 장면) → flip(포위) → score(점수)
+// 번개 승부는 번개 퀴즈 바로 다음에 보여 준다. 사이에 다른 장면이 끼면 무엇의 결과인지 잊는다.
 // ============================================================================
 import type { TeamId, TeamScore } from './atlasGame.js';
 
@@ -10,21 +11,39 @@ export interface RevealCapture {
   /** 그 칸을 칠한 학생 이름. 성공한 칸에만 적는다. */
   names: string[];
 }
+/** 대결한 팀 하나의 전투력 내역. 싸우기 전에 탈락한 팀은 out에 까닭을 적는다. */
+export interface DuelSide {
+  teamId: TeamId;
+  /** 팀이 이 칸에 건 물감의 합 (한 사람이 얼마를 걸었는지는 보내지 않는다) */
+  bet: number;
+  coop: number;
+  quiz: number;
+  power: number;
+  members: number;
+  /** 이 팀을 승자로 고른 학생 수 (투표를 받은 대결에만) */
+  votes?: number;
+  out?: 'SHIELD' | 'TRAP' | 'SHORT' | 'GATE';
+}
 export interface RevealDuel {
   key: string;
   teams: TeamId[];
+  sides?: DuelSide[];
+  /** 대결 전 주인. 전광판이 승부를 보여 주는 동안 칸을 이 색으로 둔다. */
+  from?: TeamId | null;
+  /** 가장 높은 전투력이 같았는지 */
+  tie?: boolean;
   /** 이긴 팀. 동점이라 그대로면 null. */
   winner: TeamId | null;
   /** 주인이 바뀌었는지 (지킨 대결이면 false) */
   changed: boolean;
   names: string[];
-  /** 이 대결의 승자를 고른 학생 수와 맞힌 학생 수 */
+  /** 이 대결의 승자를 고른 학생 수와 맞힌 학생 수 (투표를 받은 대표 대결에만 있다) */
   guessed?: number;
   hits?: number;
 }
 export type RevealStep =
   | { kind: 'open'; ms: number }
-  | { kind: 'team'; ms: number; teamId: TeamId; captures?: RevealCapture[]; duelAhead?: boolean }
+  | { kind: 'team'; ms: number; teamId: TeamId; captures?: RevealCapture[] }
   | { kind: 'duel'; ms: number; duels?: RevealDuel[] }
   | { kind: 'flip'; ms: number; flips?: Array<{ teamId: TeamId; anchor: string | null; keys: string[] }> }
   | { kind: 'score'; ms: number };
@@ -48,39 +67,54 @@ export interface RevealHold {
 
 const OPEN_MS = 2000;
 const TEAMS_MS = 15000;
+/** 대결 장면이 있으면 팀 장면을 조금 빨리 넘긴다. */
+const TEAMS_WITH_DUEL_MS = 12000;
 const TEAM_MAX_MS = 3600;
 /** 바뀐 칸이 없는 팀은 짧게 지나간다. */
 const QUIET_SHARE = 0.55;
-const DUEL_MS = 3200;
+/** 투표를 받은 대표 대결은 길게, 나머지는 짧게 보여 준다. */
+const DUEL_MAIN_MS = 6800;
+const DUEL_MS = 4800;
+const OTHER_DUELS_MS = 11000;
 const FLIP_MS = 2600;
 const SCORE_MIN_MS = 2500;
+
+/** 한 대결 장면의 박자(ms). 전광판·효과음·학생 폰이 함께 쓴다. */
+export const duelVerdictMs = (ms: number) => Math.round(ms * 0.5);
+/** 승부 화면을 걷고 섬 위의 칸을 칠하기 시작하는 때 */
+export const duelPaintMs = (ms: number) => Math.round(ms * 0.72);
 
 export function buildRevealSteps(input: {
   /** 팀 순서 (라운드마다 돌려 같은 팀이 늘 먼저 나오지 않게 한다) */
   teams: TeamId[];
   captures: Record<TeamId, RevealCapture[]>;
+  /** 보여 줄 순서대로. 대표 대결을 맨 뒤에 둔다. */
   duels: RevealDuel[];
+  mainDuelKey?: string;
   flips: Array<{ teamId: TeamId; anchor: string | null; keys: string[] }>;
+  /** 리빌 시간. 장면이 많으면 이보다 길어질 수 있다. */
   totalMs: number;
 }): RevealStep[] {
-  const { teams, captures, duels, flips, totalMs } = input;
+  const { teams, captures, duels, mainDuelKey, flips, totalMs } = input;
   const count = (id: TeamId) => captures[id]?.length ?? 0;
   const steps: RevealStep[] = [{ kind: 'open', ms: OPEN_MS }];
   if (teams.some(count) || duels.length || flips.length) {
+    const others = duels.filter((d) => d.key !== mainDuelKey).length;
+    for (const d of duels) {
+      steps.push({ kind: 'duel', ms: d.key === mainDuelKey ? DUEL_MAIN_MS : Math.round(Math.min(DUEL_MS, OTHER_DUELS_MS / others)), duels: [d] });
+    }
     // 적게 점령한 팀부터 부른다. 순위대로 부르면 순위를 가리는 라운드에서 순위가 드러난다.
     const order = teams.map((id, i) => ({ id, i })).sort((a, b) => count(a.id) - count(b.id) || a.i - b.i);
     const share = (id: TeamId) => (count(id) ? 1 : QUIET_SHARE);
-    const unit = Math.min(TEAM_MAX_MS, TEAMS_MS / order.reduce((sum, t) => sum + share(t.id), 0));
+    const unit = Math.min(TEAM_MAX_MS, (duels.length ? TEAMS_WITH_DUEL_MS : TEAMS_MS) / order.reduce((sum, t) => sum + share(t.id), 0));
     for (const { id } of order) {
       steps.push({
         kind: 'team',
         ms: Math.round(unit * share(id)),
         teamId: id,
         captures: captures[id] ?? [],
-        duelAhead: duels.some((d) => d.teams.includes(id)),
       });
     }
-    if (duels.length) steps.push({ kind: 'duel', ms: DUEL_MS, duels });
     if (flips.length) steps.push({ kind: 'flip', ms: FLIP_MS, flips });
   }
   const used = steps.reduce((sum, s) => sum + s.ms, 0);
@@ -98,7 +132,7 @@ export function revealStepAt(steps: RevealStep[], elapsed: number): number {
   return steps.length - 1;
 }
 
-/** 아직 오지 않은 장면은 차례만 남기고 내용을 지운다. 예고(대결이 남았는지)도 그 팀 차례에만 보인다. */
+/** 아직 오지 않은 장면은 차례만 남기고 내용을 지운다. */
 export function openSteps(steps: RevealStep[], at: number): RevealStep[] {
   return steps.map((s, i) => {
     if (i <= at) return s;

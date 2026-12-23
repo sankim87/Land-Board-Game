@@ -1,8 +1,10 @@
 import { FINALE_BEATS } from '../components/color-atlas/atlasFinaleBeats.js';
 import { FLIGHT_MS, FLIP_WAIT_MS, THROW_WAIT_MS } from '../components/color-atlas/atlasRevealTiming.js';
+import { duelPaintMs, duelVerdictMs } from '../../games/color-atlas/engine/revealStage.js';
 import { useEffect } from 'react';
 import { soundEngine, type MusicTrack, type SfxCue } from '../../platform/audio/soundEngine.js';
 import type { AtlasPhase, AtlasPrivateView, AtlasPublicView } from '../../games/color-atlas/engine/atlasGame.js';
+import { COUNTDOWN_FROM_SEC, countdownSeries } from './countdownCue.js';
 import { useMusic, useOnChange } from './useAudio.js';
 
 /** 컬러 아틀라스 단계 → 배경음악. 마지막 라운드·피버 라운드는 빠른 곡. */
@@ -53,24 +55,37 @@ const HOST_SFX: SfxCue[] = [
   'join', 'leave', 'capture', 'card-flip', 'crate', 'tick', 'tick-urgent', 'time-up',
 ];
 const STUDENT_SFX: SfxCue[] = [
-  'ui-tap', 'correct', 'wrong', 'mission', 'coins-pour', 'sos', 'drone', 'whoosh', 'result', 'lightning',
+  'ui-tap', 'correct', 'wrong', 'mission', 'coins-pour', 'sos', 'drone', 'whoosh', 'result', 'lightning', 'blocked',
 ];
 
-/** 남은 초 (멈춤이면 null). timerEndsAt을 기기 시계로 센다. */
+/** 소리를 미리 걸어 두는 여유(ms). 이만큼 화면이 멈춰도 10초 알림이 제때 난다. */
+const COUNTDOWN_LEAD_MS = 3000;
+
+/** 마감 10초 전부터 센다. 음악을 줄여 초 세는 소리가 앞에 나오게 한다. timerEndsAt을 기기 시계로 센다. */
 function useCountdownTicks(pub: AtlasPublicView | null): void {
   const endsAt = pub && !pub.paused ? pub.timerEndsAt : null;
+  const phase = pub?.phase;
   useEffect(() => {
-    if (!endsAt) return undefined;
-    let lastSec = Math.ceil((endsAt - Date.now()) / 1000);
-    const id = window.setInterval(() => {
-      const sec = Math.ceil((endsAt - Date.now()) / 1000);
-      if (sec === lastSec) return;
-      lastSec = sec;
-      if (sec <= 5 && sec >= 1) soundEngine.playTick(sec <= 3);
-      else if (sec === 0) soundEngine.play('time-up');
-    }, 200);
-    return () => window.clearInterval(id);
-  }, [endsAt]);
+    if (!endsAt || !phase) return undefined;
+    const leftMs = () => endsAt - Date.now();
+    let cancel = () => undefined as void;
+    let ducked = false;
+    const book = window.setTimeout(() => {
+      cancel = soundEngine.playSeries(countdownSeries(phase, leftMs()));
+    }, Math.max(0, leftMs() - COUNTDOWN_FROM_SEC * 1000 - COUNTDOWN_LEAD_MS));
+    const duck = phase === 'REVEAL' ? 0 : window.setTimeout(() => {
+      if (leftMs() <= 0) return;
+      ducked = true;
+      soundEngine.duck(leftMs() / 1000, 0.4);
+    }, Math.max(0, leftMs() - COUNTDOWN_FROM_SEC * 1000));
+    return () => {
+      window.clearTimeout(book);
+      window.clearTimeout(duck);
+      // 교사가 일찍 넘기거나 멈추면 남은 소리를 거두고 줄였던 음악을 되돌린다
+      cancel();
+      if (ducked) soundEngine.duck(0.12, 1);
+    };
+  }, [endsAt, phase]);
 }
 
 /** 컬러 아틀라스 교사(전광판) 화면 */
@@ -95,9 +110,11 @@ export function useAtlasHostAudio(pub: AtlasPublicView | null): void {
     // 물감이 칸에 터지는 순간과 포위 칸이 뒤집히는 순간에 소리를 맞춘다
     if (step.kind === 'team' && step.captures?.length) soundEngine.play('capture', { delay: (THROW_WAIT_MS.plain + FLIGHT_MS) / 1000 });
     else if (step.kind === 'duel') {
-      soundEngine.duck(2.4);
+      soundEngine.duck(duelPaintMs(step.ms) / 1000);
       soundEngine.play('lightning', { gain: 0.6 });
-      soundEngine.play('capture', { delay: (THROW_WAIT_MS.contested + FLIGHT_MS) / 1000 });
+      const duel = step.duels?.[0];
+      soundEngine.play(duel?.winner ? 'fanfare' : 'card-flip', { delay: duelVerdictMs(step.ms) / 1000 });
+      if (duel?.changed) soundEngine.play('capture', { delay: (duelPaintMs(step.ms) + THROW_WAIT_MS.contested + FLIGHT_MS) / 1000 });
     } else if (step.kind === 'flip') soundEngine.play('card-flip', { delay: FLIP_WAIT_MS / 1000 });
     else if (step.kind === 'score') soundEngine.play('coin');
   });
@@ -139,6 +156,25 @@ export function useAtlasStudentAudio(pub: AtlasPublicView | null, priv: AtlasPri
 
   useOnChange(priv ? priv.drone.usedThisRound : null, (next, prev) => {
     if (prev !== null && next !== null && next > prev) soundEngine.play('drone');
+  });
+
+  // 마감 10초 전 진동 (진동을 지원하는 폰만). 소리는 교실 스피커 하나로만 낸다.
+  const endsAt = pub && !pub.paused && (pub.phase === 'CHARGE' || pub.phase === 'DEPLOY') ? pub.timerEndsAt : null;
+  useEffect(() => {
+    const wait = endsAt ? endsAt - COUNTDOWN_FROM_SEC * 1000 - Date.now() : -1;
+    if (wait <= 0) return undefined;
+    const id = window.setTimeout(() => navigator.vibrate?.([120, 80, 120]), wait);
+    return () => window.clearTimeout(id);
+  }, [endsAt]);
+
+  // 우리 노선 판정: 점수 장면에서만 (엔진이 그 전에는 routes를 보내지 않는다)
+  const route = pub?.phase === 'REVEAL' && priv ? pub.lastReveal?.routes?.[priv.me.teamId] : undefined;
+  useOnChange(pub && priv ? (route ? pub.round : 0) : null, (next, prev) => {
+    if (prev === null || !next || !route) return;
+    if (route.after < route.before) {
+      soundEngine.play('blocked');
+      navigator.vibrate?.([200, 80, 60]);
+    } else if (route.after > 0) soundEngine.play('coins-pour', { gain: 0.7 });
   });
 
   useOnChange(pub ? `${pub.round}:${pub.phase}` : null, (_next, prev) => {

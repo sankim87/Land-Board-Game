@@ -4,8 +4,10 @@
 // 이슈 #8 U-2: 출격은 "타일 → 행동 → 물감 → 확정" 4단계를 하단 시트 한 곳에 둔다.
 // ============================================================================
 import { currentReveal, visibleReceipt } from './currentReveal.js';
+import { LastCall, RouteResult, RouteStrip, boardRoutes, routeChip } from './RoutePhone.js';
 import { useKeepAwake } from '../../hooks/useKeepAwake.js';
-import { GuessPicker, RevealEnvelope, guessResult, useEnvelope } from './RevealPhone.js';
+import { DuelCard, GuessNote, GuessPicker, RevealEnvelope, guessResult, useEnvelope } from './RevealPhone.js';
+import { useDuelStage } from './useDuelStage.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DRONE_MS, SECRET_LUCKY_PAINT, WRONG_COOLDOWN_MS, phaseSeconds, type CardKind } from '../../../games/color-atlas/engine/atlasGame.js';
 import type {
@@ -106,6 +108,7 @@ const PhaseHero: React.FC<{ pub: AtlasPublicView; priv: AtlasPrivateView }> = ({
       {pub.phase === 'CHARGE' && priv.support && (
         <p className="st-hero-support">지원 물감 +{priv.support.amount} <span>우리 팀이 {priv.support.missing}명 적어서 받았어요</span></p>
       )}
+      {pub.phase === 'CHARGE' && priv.guessBonus > 0 && <p className="st-hero-support">승자 투표 적중! 물감 +{priv.guessBonus}</p>}
       <div className="st-hero-bar" aria-hidden><i style={{ transform: `scaleX(${frac})` }} /></div>
       <ol className="st-hero-steps" aria-hidden>
         {[1, 2, 3, 4].map((n) => <li key={n} className={n === g.step ? 'is-now' : n < g.step ? 'is-done' : ''} />)}
@@ -263,6 +266,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   useAtlasStudentAudio(pub, priv);
   useKeepAwake(Boolean(pub) && pub!.phase !== 'RESULT');
   const envelope = useEnvelope(pub, priv);
+  const duelStage = useDuelStage(pub);
   const [toast, setToast] = useState<{ ok: boolean; msg: string; id: number } | null>(null);
   const [online, setOnline] = useState(true);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -525,7 +529,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const reveal = currentReveal(pub);
   // 봉투를 열기 전에는 다른 탭에서도 결과를 보여 주지 않는다
   const receipt = envelope.state === 'open' ? visibleReceipt(pub, priv.receipt) : null;
-  const guessNote = guessResult(pub, priv.guess);
+  const guessNote = guessResult(pub, priv.guess, duelStage.stage);
   const mapPicking = pub.phase === 'DEPLOY' && !accepted?.gateQuestion;
   const confirmed =
     accepted &&
@@ -544,11 +548,11 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
 
   const board = (interactive: boolean) => (
     <AtlasBoard
-      tiles={pub.tiles}
+      tiles={duelStage.tiles}
       lakeKeys={pub.lakes}
       teams={pub.teams.map((t) => ({ id: t.id, name: t.name, main: t.main, border: t.border }))}
       highlightKeys={interactive ? legalFor : []}
-      capturedKeys={reveal?.capturedKeys}
+      capturedKeys={duelStage.stage === 'paint' ? reveal?.capturedKeys : reveal?.capturedKeys.filter((k) => k !== duelStage.duel?.key)}
       flippedKeys={reveal?.flippedKeys}
       focusKey={!interactive && reveal ? focusTile : null}
       selectedKey={interactive ? selKey : reveal ? focusTile : null}
@@ -556,6 +560,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
       trapKeys={priv.teamTrapKeys}
       markers={markers}
       pings={pings}
+      routes={boardRoutes(pub, priv.me.teamId)}
       onTileClick={interactive ? (k) => setSelKey(k) : undefined}
       showLabels={coords}
       onToggleLabels={toggleCoords}
@@ -579,6 +584,9 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
       </div>
     </div>
   );
+
+  const needsGate = act === 'CAPTURE' && Boolean(selKey) && priv.gateKeys?.includes(selKey!) === true;
+  const routeNow = routeChip(pub, priv.me.teamId);
 
   const missionCard = priv.mission && (
     <section className={`st-mission ${priv.mission.done ? 'is-done' : ''}`} aria-label="비밀 미션">
@@ -685,9 +693,12 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
       {inGame && (tab !== 'now' || mapPicking) && (
         <div className="st-status">
           <span className="st-phase-chip">{pub.round}/{pub.maxRounds}R · {phaseLabel}{pub.feverRound ? ' · 피버' : ''}</span>
+          {routeNow && <span className={`st-route-chip is-${routeNow.tone}`}>{routeNow.text}</span>}
           <Timer pub={pub} />
         </div>
       )}
+      {inGame && tab === 'now' && pub.phase === 'CHARGE' && <RouteStrip pub={pub} teamId={priv.me.teamId} slim={Boolean(priv.question)} />}
+      {pub.phase === 'DEPLOY' && !priv.deployment && <LastCall pub={pub} />}
 
       <main className={`st-main is-tab-${tab}`}>
         {/* ---------------- 지금 탭 ---------------- */}
@@ -779,7 +790,17 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
             {pub.phase === 'DEPLOY' && (
               <div className="st-deploy">
                 {priv.deployment?.gateQuestion ? (
-                  <QuestionCard q={priv.deployment.gateQuestion} tag="관문 퀴즈 · 첫 점령 조건" onAnswer={(a) => send({ type: 'deploy:gate', answer: a })} />
+                  <section className="st-gate" aria-label="관문 퀴즈">
+                    <header>
+                      <LockIcon size={26} />
+                      <div>
+                        <b>{acceptedTile?.label} 관문 퀴즈</b>
+                        <p>{TERRAIN_META[acceptedTile?.terrain as keyof typeof TERRAIN_META]?.label ?? '이 칸'}은 처음 점령할 때 1문제를 맞혀야 해요.</p>
+                      </div>
+                    </header>
+                    <QuestionCard q={priv.deployment.gateQuestion} tag="물감 충전 문제가 아니에요 · 기회는 1번" onAnswer={(a) => send({ type: 'deploy:gate', answer: a })} />
+                    <button type="button" className="atlas-btn is-ghost" onClick={() => send({ type: 'deploy:clear' })}>출격 취소하고 다른 칸 고르기</button>
+                  </section>
                 ) : (
                   <>
                     <div className="st-board">{board(true)}</div>
@@ -817,6 +838,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                           </li>
                         )}
                       </ol>
+                      {needsGate && <p className="st-gate-note"><LockIcon size={16} /> 확정하면 관문 퀴즈 1문제가 나와요</p>}
                       {!preview && (
                         <p className="st-hint">{useCard === 'EXPRESS' ? '급행 점프로 두 칸 떨어진 땅에도 출격해요.' : ACTIONS.find((a) => a.id === act)?.help}</p>
                       )}
@@ -900,7 +922,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                           disabled={!!blocker || Boolean(confirmed)}
                           onClick={() => selKey && send({ type: 'deploy:set', tileKey: selKey, action: act, paint: cost, card: useCard })}
                         >
-                          {confirmed ? `✓ ${selTile?.label} 출격 등록됨` : blocker ?? (accepted ? '수정 확정' : '출격 확정')}
+                          {confirmed ? `✓ ${selTile?.label} 출격 등록됨` : blocker ?? (needsGate ? '관문 퀴즈 풀고 출격' : accepted ? '수정 확정' : '출격 확정')}
                         </button>
                         {priv.deployment && (
                           <button type="button" className="atlas-btn is-ghost" onClick={() => send({ type: 'deploy:clear' })}>출격 취소</button>
@@ -931,7 +953,9 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
             {pub.phase === 'REVEAL' && (
               <div className="st-reveal">
                 {!envelope.over && <RevealEnvelope pub={pub} teamId={priv.me.teamId} state={envelope.state} onOpen={envelope.open} />}
-                {guessNote && <p className="st-guess-note" role="status">{guessNote}</p>}
+                {envelope.over && <RouteResult pub={pub} teamId={priv.me.teamId} />}
+                {guessNote && <GuessNote note={guessNote} />}
+                {envelope.state === 'open' && <DuelCard pub={pub} teamId={priv.me.teamId} tileKey={priv.deployment?.tileKey} />}
                 {receiptCard}
                 {envelope.over && (
                   <>
@@ -1025,6 +1049,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                 </li>
               ))}
             </ul>
+            {inGame && <RouteStrip pub={pub} teamId={priv.me.teamId} />}
             <h2 className="st-h">팀 순위</h2>
             <ul className="st-ranks">
               {(pub.blindRanking ? pub.teams : pub.teams.slice().sort((a, b) => a.rank - b.rank)).map((t) => (

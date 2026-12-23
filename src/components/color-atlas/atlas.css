@@ -1390,3 +1390,68 @@
   .st-flash { display: none; }
   .atlas-cam-shot { transition: none; }
 }
+
+/* ---------------- 랜드마크 노선 (우리 팀 가산점) ---------------- */
+.atlas-route path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.atlas-route .is-edge { stroke: #0F172A; stroke-width: 17; }
+.atlas-route .is-line { stroke: #FDE047; stroke-width: 9; }
+.atlas-route > circle { fill: #FDE047; stroke: #0F172A; stroke-width: 5; }
+.atlas-route.is-broken .is-edge { stroke: #FFFFFF; stroke-width: 13; }
+.atlas-route.is-broken .is-line { stroke: #DC2626; stroke-width: 7; stroke-dasharray: 4 16; }
+.atlas-route.is-broken > circle { fill: #FFFFFF; stroke: #DC2626; }
+.atlas-route .atlas-route-cut circle { fill: #DC2626; stroke: #FFFFFF; stroke-width: 4; }
+.atlas-route .atlas-route-cut path { stroke: #FFFFFF; stroke-width: 6; }
+
+.st-chain { flex: none; display: inline-flex; align-items: center; }
+.st-chain i { position: relative; width: 16px; height: 16px; border-radius: 50%; border: 3px solid #94A3B8; background: #fff; }
+.st-chain i + i { margin-left: 12px; }
+.st-chain i + i::before { content: ''; position: absolute; right: calc(100% + 3px); top: 50%; width: 12px; height: 4px; margin-top: -2px; background: #CBD5E1; }
+.st-chain i.is-on { border-color: #0F172A; background: #FDE047; }
+.st-chain i.is-on + i.is-on::before { background: #0F172A; }
+
+.st-route { margin: 10px 12px 0; padding: 10px 14px; border-radius: 16px; background: #fff; border: 2px solid var(--line); }
+.st-route-row { display: flex; align-items: center; gap: 10px; }
+.st-route-row b { flex: 1; min-width: 0; font-size: 16px; }
+.st-route-row strong { flex: none; font-size: 17px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.st-route p { margin: 6px 0 0; font-size: 15px; line-height: 1.4; word-break: keep-all; }
+.st-route.is-on { border-color: #EAB308; background: #FEFCE8; }
+.st-route.is-on .st-route-row strong { font-size: 24px; color: #713F12; }
+.st-route.is-cut { border-color: #DC2626; background: #FEF2F2; }
+.st-route.is-cut:not(.is-on) .st-route-row strong { font-size: 24px; color: #B91C1C; }
+.st-route.is-slim { padding-block: 6px; }
+.st-route-chip { padding: 3px 10px; border-radius: 999px; font-size: 15px; font-weight: 800; background: #FEF08A; color: #713F12; }
+.st-route-chip.is-cut { background: #FEE2E2; color: #991B1B; }
+
+.st-route-result { margin: 16px; padding: 18px 16px; border-radius: 20px; text-align: center; border: 3px solid #EAB308; background: #FEFCE8; animation: atlas-pop .45s cubic-bezier(.2, 1.5, .4, 1) both; }
+.st-route-result h2 { margin: 10px 0 0; font-size: 24px; }
+.st-route-result p { margin: 6px 0 0; font-size: 17px; line-height: 1.45; word-break: keep-all; }
+.st-route-result .st-chain { transform: scale(1.5); margin: 8px 0; }
+.st-route-result .st-route-score b { font-size: 40px; line-height: 1.1; color: #713F12; }
+.st-route-result.is-cut { border-color: #DC2626; background: #FEF2F2; animation: st-route-shake .5s ease .15s both; }
+.st-route-result.is-cut h2 { color: #991B1B; }
+.st-route-result.is-cut .st-route-score b { color: #991B1B; }
+.st-route-result.is-cut s { margin-right: 8px; font-size: 26px; font-weight: 800; color: #64748B; text-decoration-color: #DC2626; text-decoration-thickness: 4px; }
+.st-route-next { font-weight: 800; }
+/* 마지막으로 이어져 있던 역이 떨어져 나간다 */
+.st-chain.is-cut i.is-on:not(:has(+ i.is-on)) { background: #FCA5A5; border-color: #B91C1C; animation: st-route-drop .7s cubic-bezier(.4, 0, .7, 1) .55s both; }
+.st-chain.is-cut i.is-on:not(:has(+ i.is-on))::before { background: #DC2626; }
+@keyframes st-route-drop { to { transform: translate(5px, 9px) rotate(24deg); } }
+@keyframes st-route-shake { 0%, 100% { transform: none; } 20%, 60% { transform: translateX(-7px); } 40%, 80% { transform: translateX(7px); } }
+
+.st-lastcall { margin: 0; padding: 7px 12px; background: #B91C1C; color: #fff; text-align: center; font-size: 17px; font-weight: 800; animation: atlas-pulse .8s ease-in-out infinite; }
+
+.st-gate { padding: 12px 0 20px; }
+.st-gate > header { display: flex; align-items: center; gap: 12px; margin: 0 16px; padding: 14px; border-radius: 16px; background: #4C1D95; color: #fff; }
+.st-gate > header b { font-size: 20px; }
+.st-gate > header p { margin: 2px 0 0; font-size: 15px; line-height: 1.4; word-break: keep-all; }
+.st-gate .st-question { border: 2px solid #7C3AED; }
+.st-gate > .atlas-btn { display: block; margin: 0 auto; }
+.st-gate-note { display: flex; align-items: center; gap: 6px; margin: 4px 0; font-size: 14px; font-weight: 700; color: #5B21B6; word-break: keep-all; }
+
+.atlas-act-routes { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 10px 0 0; padding: 0; font-size: clamp(18px, 1.7cqw, 28px); font-weight: 800; }
+.atlas-act-routes li { display: flex; align-items: center; gap: 8px; padding: 4px 14px 4px 6px; border-radius: 999px; background: #fff; color: #0F172A; border: 3px solid var(--team); }
+.atlas-act-routes img { width: 34px; height: 34px; }
+.atlas-act-routes li.is-cut { background: #7F1D1D; color: #fff; animation: st-route-shake .5s ease .3s both; }
+@media (prefers-reduced-motion: reduce) {
+  .st-route-result, .st-route-result.is-cut, .st-chain.is-cut i, .st-lastcall, .atlas-act-routes li.is-cut { animation: none !important; }
+}
