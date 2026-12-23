@@ -157,19 +157,32 @@ export function TurnPhone({
       wrong ? undefined : { barrier: edge, ready: false, ...(edge ? {} : { payer: null, paidByMe: false }) },
     );
   };
+  /** 확정 때는 정할 것만 크게 보인다: 고른 상대의 앞길, 아니면 이번 턴에 우리가 닿는 곳 */
+  const commitFit = () => {
+    if (spied) {
+      const at = b.trains.find((x) => x.id === spied.id)!.stationId;
+      return spied.destination ? stationsOn(b.map, at, bestPath(b.map, at, [spied.destination])).slice(0, 6) : [at];
+    }
+    if (drawing) return stops;
+    const wall = blocking && own.barrier ? b.map.edges[own.barrier] : null;
+    return [...stops.slice(0, Math.max(0, fuel) + 1), ...(wall ? [wall.from, wall.to] : [])];
+  };
+  const fit =
+    r.stage === 'commit'
+      ? commitFit()
+      : blocking || spied
+        ? Object.keys(b.map.stations)
+        : [t.stationId, ...(me.destination ? stops : []), ...team.goals];
   const map = (
     <div className="rl-sheet rl-track tn-map">
       <PhoneMap
         board={b}
         mine={t.id}
         me={me}
-        fit={
-          blocking || spied
-            ? Object.keys(b.map.stations)
-            : [t.stationId, ...(me.destination ? stops : []), ...team.goals]
-        }
+        fit={fit}
         cameraKey={b.round + r.stage + mode + (spy ?? '')}
         spyRoute={spied?.lastRoute}
+        focus={spied && b.trains.find((x) => x.id === spied.id)?.stationId}
         onStation={drawing ? toggleVia : undefined}
         onEdge={blocking ? (id) => setBarrier(own.barrier === id ? null : id) : undefined}
       />
@@ -186,6 +199,17 @@ export function TurnPhone({
     </div>
   );
 
+  const crew = (
+    <div className="tn-duty">
+      {own.duties.map((d, i) => (
+        <span key={i} className={(d.ready ? 'is-ready' : '') + (d.me ? ' is-me' : '')}>
+          <b>{dutyNames(d) || '작전'}</b> {d.name}
+          {d.me && '(나)'}
+          {d.ready && ' ✓'}
+        </span>
+      ))}
+    </div>
+  );
   const goalButtons = r.stage === 'meet' && (
     <div className="tn-goals">
       {team.goals.map((id) => {
@@ -277,6 +301,44 @@ export function TurnPhone({
       )}
     </>
   );
+  const rivals = (
+    <div className="tn-rivals">
+      {own.rivals.map((x) => (
+        <button
+          key={x.id}
+          className="tn-rival"
+          aria-pressed={spy === x.id}
+          disabled={r.stage !== 'commit' && !x.lastRoute.length}
+          onClick={() => setSpy(spy === x.id ? null : x.id)}
+        >
+          <Tag b={b} id={x.id} />
+          <span>
+            석탄 <b>{x.coal}칸</b>
+          </span>
+          <span>
+            {x.destination ? code(b, x.destination) + '까지 ' + x.distance + '칸' : '목적지 고르는 중'}
+          </span>
+          <small>{x.lastRoute.length ? (spy === x.id ? '닫기' : '지난 길') : ''}</small>
+        </button>
+      ))}
+    </div>
+  );
+  const pastBarriers = (
+    <p>
+      지난 바리케이드{' '}
+      {turn.lastBarriers.length
+        ? turn.lastBarriers.map((x) => (
+            <span key={x.edge} className="tn-past">
+              {x.teams.map((id) => (
+                <Tag key={id} b={b} id={id} />
+              ))}{' '}
+              {railName(b, x.edge)}
+              {x.hits.length ? ' ' + x.hits.length + '팀 막음' : ' 빗나감'}
+            </span>
+          ))
+        : '없었어요'}
+    </p>
+  );
   const duty = (
     <>
       {scouting && (
@@ -284,26 +346,7 @@ export function TurnPhone({
           <h2>
             정찰 <small>상대를 읽고 막을 선로를 골라요</small>
           </h2>
-          <div className="tn-rivals">
-            {own.rivals.map((x) => (
-              <button
-                key={x.id}
-                className="tn-rival"
-                aria-pressed={spy === x.id}
-                disabled={!x.lastRoute.length}
-                onClick={() => setSpy(spy === x.id ? null : x.id)}
-              >
-                <Tag b={b} id={x.id} />
-                <span>
-                  석탄 <b>{x.coal}칸</b>
-                </span>
-                <span>
-                  {x.destination ? code(b, x.destination) + '까지 ' + x.distance + '칸' : '목적지 고르는 중'}
-                </span>
-                <small>{x.lastRoute.length ? (spy === x.id ? '닫기' : '지난 길') : ''}</small>
-              </button>
-            ))}
-          </div>
+          {rivals}
         </section>
       )}
       {own.forecast && !!turn.forecasts?.length && (
@@ -338,20 +381,7 @@ export function TurnPhone({
               '이번 턴에는 없어요'
             )}
           </p>
-          <p>
-            지난 바리케이드{' '}
-            {turn.lastBarriers.length
-              ? turn.lastBarriers.map((x) => (
-                  <span key={x.edge} className="tn-past">
-                    {x.teams.map((id) => (
-                      <Tag key={id} b={b} id={id} />
-                    ))}{' '}
-                    {railName(b, x.edge)}
-                    {x.hits.length ? ' ' + x.hits.length + '팀 막음' : ' 빗나감'}
-                  </span>
-                ))
-              : '없었어요'}
-          </p>
+          {pastBarriers}
         </section>
       )}
     </>
@@ -360,8 +390,63 @@ export function TurnPhone({
   const picker = guessing && !b.paused && (
     <GuessPicker b={b} mine={me.id} picked={own.guess} onPick={(team) => act('turnGuess', { team }, { guess: team })} />
   );
-  const commit = r.stage === 'commit' && (
-    <section className="tn-card tn-commit" aria-label="석탄 나누기">
+  // 확정은 40초뿐이다. 말로 알릴 것은 지도 위에, 확정 단추는 화면 아래에 늘 보이고 긴 설명은 접어 둔다.
+  const safe = own.safe && (turn.forecasts ?? []).find((x) => x.edge === own.safe);
+  const brief = (
+    <>
+      {own.forecast && safe && (
+        <p className="tn-tell">
+          <b>예보</b> ⚠ {railName(b, safe.edge)} 쪽은 <b>안전해요</b>
+          {own.duties.length > 1 && '. 말로 알려 주세요'}
+        </p>
+      )}
+      {own.signal && (me.star || own.stars.length > 0) && (
+        <p className="tn-tell">
+          <b>신호</b>{' '}
+          {me.star ? '★길 확보! 다음 배송' : '★길 ' + own.stars.map((id) => railName(b, id)).join(' · ') + ' 지나면'} <b>+{STAR_POINTS}점</b>
+        </p>
+      )}
+      {scouting && (
+        <section aria-label="정찰 정보">
+          <p className="tn-tell">
+            <b>정찰</b> 상대를 누르면 그 열차 둘레가 커져요
+          </p>
+          {rivals}
+        </section>
+      )}
+    </>
+  );
+  const scoutName = own.duties.find((d) => d.scout)?.name;
+  const block = own.payer ? (
+    <div className="tn-line">
+      <span>
+        🚧 {own.barrier && railName(b, own.barrier)} · {own.payer} 님이 석탄 1칸을 넣었어요
+      </span>
+      {own.paidByMe && (
+        <button disabled={b.paused} onClick={() => act('turnPay', { on: false }, { payer: null, paidByMe: false, ready: false })}>
+          빼기
+        </button>
+      )}
+    </div>
+  ) : own.barrier ? (
+    <div className="tn-line">
+      <button
+        className="tn-pay"
+        disabled={b.paused || own.lumps < BARRIER_COST}
+        onClick={() => act('turnPay', {}, { payer: view.me.playerName, paidByMe: true, ready: false })}
+      >
+        {own.lumps ? '내 석탄 1칸으로 ' + railName(b, own.barrier) + ' 막기' : railName(b, own.barrier) + ' · 내 석탄이 없어요. 친구에게 부탁하세요'}
+      </button>
+      {scouting && <button onClick={() => setBarrier(null)}>지우기</button>}
+    </div>
+  ) : (
+    <p className="tn-tell">
+      🚧 {scouting ? '지도에서 선로를 누르면 막을 곳으로 골라요' : own.scout ? '길막기 고르기를 누르면 막을 선로를 골라요' : (scoutName ?? '정찰') + ' 님이 막을 선로를 골라요'}
+    </p>
+  );
+  const details = (
+    <details className="tn-card">
+      <summary>석탄 계산과 규칙 보기</summary>
       <div className="tn-coal" aria-hidden>
         {Array.from({ length: Math.min(14, own.coal) }, (_, i) => (
           <i key={i} className={own.payer && i === Math.min(14, own.coal) - 1 ? 'is-wall' : ''} />
@@ -369,49 +454,35 @@ export function TurnPhone({
       </div>
       <p>
         석탄 <b>{own.coal}칸</b> = 이동 <b>{fuel}칸</b> + 길막기 <b>{own.payer ? 1 : 0}칸</b>
-        <br />
-        {need > 0 && fuel >= need ? (
+      </p>
+      <p>
+        길막기에는 내가 캔 석탄 1칸을 써요. 내가 캔 석탄은 {own.lumps}칸이에요. 우리 바리케이드에 부딪힌 열차는 {BREAK_COST}칸을 우리에게
+        내요.
+      </p>
+      {risky > 0 && (
+        <p>
+          우리 길에 ⚠가 {risky}곳 있어요. 사고가 나면 한 곳에 {BREAK_COST}칸을 더 써요.
+        </p>
+      )}
+      {own.signal && pastBarriers}
+    </details>
+  );
+  const bottom = r.stage === 'commit' && (
+    <div className="tn-bottom">
+      <p>
+        {fuel <= 0 ? (
+          '석탄이 없어 이번 턴은 쉬어요'
+        ) : need > 0 && fuel >= need ? (
           <>
-            <b className="tn-good">{code(b, stops[need])} 도착!</b> {fuel - need}칸 남아요
+            <b className="tn-good">{code(b, stops[need])} 도착!</b> 석탄 {fuel - need}칸 남음
           </>
         ) : (
           <>
-            <b>{code(b, stops[Math.max(0, fuel)])}</b>까지 가요. 목적지까지 {need - fuel}칸 남아요
+            <b>{code(b, stops[fuel])}</b>까지 이동 · 도착까지 <b>{need - fuel}칸</b> 남음
           </>
         )}
-        {risky > 0 && (
-          <>
-            <br />⚠ {risky}곳을 지나요. 사고가 나면 한 곳에 {BREAK_COST}칸을 더 써요
-          </>
-        )}
+        {risky > 0 && <> · ⚠ {risky}곳</>}
       </p>
-      {own.payer ? (
-        <div className="tn-line">
-          <span>
-            🚧 {own.barrier && railName(b, own.barrier)} · {own.payer} 님이 석탄 1칸을 넣었어요
-          </span>
-          {own.paidByMe && (
-            <button disabled={b.paused} onClick={() => act('turnPay', { on: false }, { payer: null, paidByMe: false, ready: false })}>
-              빼기
-            </button>
-          )}
-        </div>
-      ) : (
-        <button
-          className="tn-pay"
-          disabled={b.paused || !own.barrier || own.lumps < BARRIER_COST}
-          onClick={() => act('turnPay', {}, { payer: view.me.playerName, paidByMe: true, ready: false })}
-        >
-          {own.barrier
-            ? own.lumps
-              ? '내 석탄 1칸으로 ' + railName(b, own.barrier) + ' 막기'
-              : '내 석탄이 없어요. 친구에게 부탁하세요'
-            : '막을 선로를 고르면 길막기를 할 수 있어요'}
-          <small>
-            내가 캔 석탄 {own.lumps}칸 · 부딪힌 열차가 {BREAK_COST}칸을 우리에게 내요
-          </small>
-        </button>
-      )}
       <button
         className="tn-ready"
         aria-pressed={own.ready}
@@ -423,7 +494,7 @@ export function TurnPhone({
           {readyCount}/{shared.members}명
         </small>
       </button>
-    </section>
+    </div>
   );
 
   const events = turn.log.filter(
@@ -548,31 +619,27 @@ export function TurnPhone({
           {(b.paused || r.stage === 'finish') && (
             <button onClick={() => setGuide(true)}>모션 규칙 다시 보기</button>
           )}
-          {planning && (
+          {r.stage === 'meet' && (
             <>
-              <div className="tn-duty">
-                {own.duties.map((d, i) => (
-                  <span key={i} className={(d.ready ? 'is-ready' : '') + (d.me ? ' is-me' : '')}>
-                    <b>{dutyNames(d) || '작전'}</b> {d.name}
-                    {d.me && '(나)'}
-                    {d.ready && ' ✓'}
-                  </span>
-                ))}
-              </div>
-              {picker}
+              {crew}
               {goalButtons}
               {budget}
               {modes}
               {map}
               {hint}
-              {r.stage === 'commit' ? (
-                <>
-                  {commit}
-                  {duty}
-                </>
-              ) : (
-                duty
-              )}
+              {duty}
+            </>
+          )}
+          {r.stage === 'commit' && (
+            <>
+              {picker}
+              {modes}
+              {brief}
+              {map}
+              {drawing && hint}
+              {block}
+              {crew}
+              {details}
             </>
           )}
           {mining}
@@ -585,6 +652,7 @@ export function TurnPhone({
             </>
           )}
         </div>
+        {bottom}
       </div>
     </main>
   );
