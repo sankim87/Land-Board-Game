@@ -2,34 +2,25 @@ import { PaintBurst } from './PaintBurst.js';
 // ============================================================================
 // 컬러 아틀라스 3D 보드: 하늘에 떠 있는 섬 디오라마 (San 선택 시안 B, 2026-12-09).
 // - 게임 타일(반경 R)은 높이가 다른 육각 기둥이다. 지형마다 높이가 다르다.
-// - 반경 R+1은 섬 안쪽 석호(물), 반경 R+2는 풀이 덮인 둑이다.
-// - 섬 아래는 흙·바위 단면이 보이고, 가운데로 갈수록 깊어져 뾰족하게 끝난다.
-// - 둑 3곳이 끊겨 폭포가 아래로 쏟아진다. 구름이 섬 주변을 천천히 지나간다.
+// - 섬 몸체(둑·절벽·물·폭포)는 atlasIslandBody.ts, 게임 칸의 땅과 소품은 atlasTileMeshes.ts가 만든다.
 // - 지형 모형·본부는 기존 나노바나나 PNG를 스프라이트로 세운다 (항상 카메라를 본다).
 // - 좌표 라벨은 HTML 칩을 화면 위에 덧그린다 (선명도·한글 폰트 유지).
-// - 화면 전체에 붓 터치 필터를 씌운다 (atlasPaintFx.ts). 느린 기기는 필터를 자동으로 낮춘다.
+// - 붓 터치 필터는 교사가 켤 때만 씌운다 (atlasPaintFx.ts). 느린 기기는 선명도를 자동으로 낮춘다.
 // - 점령은 본부에서 날아간 물감이 칸에 터지고, 그 자리에 물감이 퍼져 옆면으로 흘러내린다 (atlasSplash.ts).
 // 조작: 끌어서 돌리기, 오른쪽 끌기/두 손가락 이동, 휠 확대. 버튼: 확대·축소·30° 회전·맞춤·평면 보기.
 // ============================================================================
 import { BoardToolDrawer } from '../shell/BoardToolDrawer.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { AtlasBoardProps } from './AtlasBoard.js';
 import { atlasAsset, emblemAsset, hqAsset, terrainAsset } from './atlasAssets.js';
 import { computeBiomes, HEX_DIRS, riverPiece, type Biome } from './atlasBiomes.js';
 import { TargetIcon } from '../icons/GameIcons.js';
-import {
-  paintedBiomeTexture,
-  paintedGrassTexture,
-  paintedTerrainTexture,
-  rockTexture,
-  sandTexture,
-  soilTexture,
-  thickPaintTexture,
-  tileSideTexture,
-  type SurfaceTex,
-} from './atlasTextures.js';
+import { buildIsland, WATER_Y, SEABED_Y } from './atlasIslandBody.js';
+import { tileGeometry } from './atlasTileMeshes.js';
+import { thickPaintTexture, type SurfaceTex } from './atlasTextures.js';
 import {
   createFxGovernor,
   createPaintedSky,
@@ -41,21 +32,10 @@ import {
   savePaintFx,
   type MoodId,
 } from './atlasPaintFx.js';
-import {
-  balloonGeometry,
-  birdWingGeometry,
-  buildBird,
-  buildRainbow,
-  cloudGeometry,
-  cloudMaterial,
-  paintCapGeometry,
-  peakGeometry,
-  propGeometry,
-  type TreeKind,
-} from './atlasPaintMeshes.js';
+import { balloonGeometry, cloudGeometry, cloudMaterial, paintCapGeometry } from './atlasPaintMeshes.js';
 import { FLIGHT_MS, revealDelay } from './atlasRevealTiming.js';
 import { PaintSplash } from './atlasSplash.js';
-import { borderGeometry, QUIET_LAND, QUIET_RIM, quietGeometry, quietHex, quietSurface } from './atlasTerritory.js';
+import { borderGeometry, tintGeometry } from './atlasTerritory.js';
 import { territoryEdges } from '../../../games/color-atlas/shared/territory.js';
 
 export interface AtlasIsland3DProps extends AtlasBoardProps {
@@ -67,10 +47,7 @@ export interface AtlasIsland3DProps extends AtlasBoardProps {
 
 const SQ3 = Math.sqrt(3);
 const TILE_R = 0.97; // 게임 타일 반지름 (틈 0.03)
-const CELL_R = 1.0; // 섬 몸체 칸 반지름 (틈 없음)
-const WATER_Y = -0.06;
-const SOIL_BOTTOM = -0.9;
-const RIM_PULL = 0.6; // 둑을 섬 안쪽으로 당기는 거리
+const CELL_R = 1.0; // 국경 띠가 서는 칸 반지름 (틈 없음)
 
 const TERRAIN_HEIGHT: Record<string, number> = {
   MEADOW: 0.3,
@@ -83,16 +60,6 @@ const TERRAIN_HEIGHT: Record<string, number> = {
 const BASE_HEIGHT = 0.5;
 /** 초원 칸 풍경별 높이: 산지는 한 층 높게 솟는다 */
 const BIOME_HEIGHT: Record<Biome, number> = { PLAINS: 0.28, FOREST: 0.32, HIGHLAND: 0.5 };
-const BIOME_LIP: Record<Biome, string> = { PLAINS: '#6FAE4A', FOREST: '#4E8A3C', HIGHLAND: '#9C9A62' };
-
-const TERRAIN_TOP: Record<string, string> = {
-  MEADOW: '#9BD46A',
-  HARBOR: '#BDE6EE',
-  FOG_RUINS: '#D9D2EE',
-  LANDMARK: '#F0D9A8',
-  CRYSTAL: '#CFE1FF',
-  CAPITAL: '#F4E3A6',
-};
 
 /**
  * 3D 섬에서 팀이 칠한 칸 색 (2026-12-18, San: "3D에서 그린·선샤인이 잘 안 보인다").
@@ -132,256 +99,15 @@ function hash01(a: number, b: number, salt = 0) {
   return s - Math.floor(s);
 }
 
+/** 그릴 픽셀 수의 상한. 4K 전광판에서도 그리는 양이 늘 비슷하다 */
+const MAX_DRAW_PIXELS = 2_800_000;
+/** 화면 크기와 화질 단계에 맞는 선명도 배율. 단계 0은 가로·세로를 70%로 줄여 그린다. */
+function pixelRatioFor(w: number, h: number, level: number) {
+  return Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(MAX_DRAW_PIXELS / Math.max(1, w * h))) * (level === 0 ? 0.7 : 1);
+}
+
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
-// ---------------------------------------------------------------------------
-// 캔버스 텍스처 & 커스텀 GLSL 셰이더 (생동감 있는 석호 물결 · 곡면 폭포)
-// ---------------------------------------------------------------------------
-function canvasTexture(size: number, draw: (g: CanvasRenderingContext2D, s: number) => void) {
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const g = c.getContext('2d')!;
-  draw(g, size);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
-}
-
-/** 물보라·안개용 부드러운 원 텍스처. */
-function softDiscTexture() {
-  return canvasTexture(128, (g, s) => {
-    const grd = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-    grd.addColorStop(0, 'rgba(255,255,255,0.92)');
-    grd.addColorStop(0.55, 'rgba(232,248,255,0.48)');
-    grd.addColorStop(1, 'rgba(224,242,254,0)');
-    g.fillStyle = grd;
-    g.fillRect(0, 0, s, s);
-  });
-}
-
-/**
- * 석호 커스텀 GLSL 셰이더:
- * - 중심 섬 해안가·바깥 둑 해안가는 맑은 청록(Shallow Turquoise), 중간 수로는 깊은 세룰리안 블루
- * - 다중 방향 정점 파도 + 수중 코스틱스(빛망울) + 해안선 흰 물거품(Foam) + 태양 스페큘러 반짝임
- */
-function createLagoonShaderMaterial(innerR: number, outerR: number): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    uniforms: {
-      uTime: { value: 0 },
-      uInnerR: { value: innerR },
-      uOuterR: { value: outerR },
-      uSunDir: { value: new THREE.Vector3(-9, 16, 8).normalize() },
-    },
-    vertexShader: /* glsl */ `
-      uniform float uTime;
-      varying vec3 vWorldPos;
-      varying float vWave;
-      void main() {
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        float wave =
-          sin(wp.x * 1.15 + wp.z * 0.65 + uTime * 1.7) * 0.024 +
-          cos(wp.x * 0.75 - wp.z * 1.25 - uTime * 1.3) * 0.020;
-        wp.y += wave;
-        vWorldPos = wp.xyz;
-        vWave = wave;
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform float uTime;
-      uniform float uInnerR;
-      uniform float uOuterR;
-      uniform vec3 uSunDir;
-      varying vec3 vWorldPos;
-      varying float vWave;
-
-      void main() {
-        vec2 xz = vWorldPos.xz;
-        float ang = atan(xz.y, xz.x);
-        float hexMod = cos(mod(ang + 0.523598, 1.047197) - 0.523598);
-        float r = length(xz) * hexMod;
-
-        float span = max(0.8, uOuterR - uInnerR);
-        float tNorm = clamp((r - uInnerR) / span, 0.0, 1.0);
-        float depthFactor = sin(tNorm * 3.14159265);
-
-        vec3 shallowCol = vec3(0.30, 0.89, 0.91);
-        vec3 midCol     = vec3(0.10, 0.68, 0.89);
-        vec3 deepCol    = vec3(0.04, 0.44, 0.74);
-        vec3 col = mix(shallowCol, midCol, smoothstep(0.0, 0.52, depthFactor));
-        col = mix(col, deepCol, smoothstep(0.46, 1.0, depthFactor));
-
-        // 고속 아날리틱 수중 코스틱스 빛망울
-        float c1 = sin(xz.x * 1.9 + uTime * 1.15) * cos(xz.y * 1.8 - uTime * 0.95);
-        float c2 = sin((xz.x - xz.y) * 1.45 - uTime * 1.05) * cos((xz.x + xz.y) * 1.35 + uTime * 0.85);
-        float caust = smoothstep(0.45, 0.96, abs(c1 + c2) * 0.55);
-        col += vec3(0.28, 0.58, 0.66) * caust * (0.28 + 0.30 * (1.0 - depthFactor));
-
-        // 파도 높낮이 음영
-        col += vec3(0.07, 0.15, 0.20) * (vWave * 14.0);
-
-        // 해안선 흰 물거품 (안쪽 섬 + 바깥 둑)
-        float foamWave = 0.5 + 0.5 * sin(xz.x * 2.8 + xz.y * 2.4 + uTime * 2.1);
-        float innerEdge = 1.0 - smoothstep(0.0, 0.52, abs(r - uInnerR));
-        float outerEdge = 1.0 - smoothstep(0.0, 0.48, abs(uOuterR - r));
-        float pulse = 0.5 + 0.5 * sin(uTime * 2.4 - r * 3.6 + foamWave * 2.2);
-        float shoreFoam = max(innerEdge, outerEdge) * smoothstep(0.26, 0.74, foamWave * 0.62 + pulse * 0.48);
-
-        // 수면 잔물결 반짝임 & 스페큘러
-        vec3 viewDir = normalize(cameraPosition - vWorldPos);
-        vec3 nrm = normalize(vec3(
-          cos(xz.x * 1.35 + uTime * 1.7) * 0.16,
-          1.0,
-          sin(xz.y * 1.35 - uTime * 1.4) * 0.16
-        ));
-        vec3 halfDir = normalize(uSunDir + viewDir);
-        float spec = pow(max(dot(nrm, halfDir), 0.0), 42.0);
-        float fresnel = pow(1.0 - max(dot(nrm, viewDir), 0.0), 3.0);
-        col += vec3(0.96, 0.99, 1.0) * spec * 0.68;
-        col = mix(col, vec3(0.76, 0.94, 1.0), fresnel * 0.24);
-        col = mix(col, vec3(0.97, 0.995, 1.0), clamp(shoreFoam * 0.9, 0.0, 0.94));
-
-        float alpha = mix(0.82, 0.94, depthFactor);
-        alpha = max(alpha, shoreFoam * 0.96);
-        // 위 색은 화면 색(sRGB) 기준으로 골랐다. 선형으로 바꿔 두면 필터를 켜도 꺼도 같은 색이 나온다
-        gl_FragColor = vec4(pow(max(col, vec3(0.0)), vec3(2.2)), alpha);
-        #include <colorspace_fragment>
-      }
-    `,
-  });
-}
-
-/**
- * 곡면 폭포 커스텀 GLSL 셰이더 (고속 삼각함수 포말 줄기):
- */
-function createWaterfallShaderMaterial(): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    uniforms: {
-      uTime: { value: 0 },
-    },
-    vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform float uTime;
-      varying vec2 vUv;
-
-      void main() {
-        float s1 = 0.5 + 0.5 * sin(vUv.x * 26.0 + sin(vUv.y * 9.0 + uTime * 4.5) * 1.2);
-        float s2 = 0.5 + 0.5 * cos(vUv.x * 14.0 - vUv.y * 12.0 - uTime * 6.5);
-        float streaks = smoothstep(0.28, 0.85, s1 * 0.62 + s2 * 0.48);
-
-        float edgeMask = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
-        float bottomFade = smoothstep(0.0, 0.26, vUv.y);
-        float topCrest = smoothstep(0.75, 0.99, vUv.y);
-
-        vec3 waterCol = mix(vec3(0.20, 0.78, 0.96), vec3(0.74, 0.96, 1.0), streaks);
-        waterCol = mix(waterCol, vec3(0.98, 0.995, 1.0), topCrest * 0.85 + smoothstep(0.68, 0.96, s2) * 0.5);
-
-        float alpha = edgeMask * bottomFade * (0.70 + 0.28 * streaks + topCrest * 0.18);
-        gl_FragColor = vec4(pow(waterCol, vec3(2.2)), clamp(alpha, 0.0, 0.96));
-        #include <colorspace_fragment>
-      }
-    `,
-  });
-}
-
-/** 세분화된 육각 석호 수면 지오메트리 (정점 파동 + 정확한 해안선). */
-function buildSubdividedLagoonGeometry(hull: THREE.Vector2[], rings = 14, segs = 72): THREE.BufferGeometry {
-  // 각도별 볼록 껍질 반지름 보간
-  const hullRadiusAt = (angle: number) => {
-    const dx = Math.cos(angle);
-    const dz = Math.sin(angle);
-    let best = 0;
-    for (let i = 0; i < hull.length; i++) {
-      const a = hull[i];
-      const b = hull[(i + 1) % hull.length];
-      // 광선 (0,0) + t*(dx,dz) 와 선분 a→b 교차
-      const ex = b.x - a.x;
-      const ez = b.y - a.y;
-      const denom = dx * ez - dz * ex;
-      if (Math.abs(denom) < 1e-6) continue;
-      const t = (a.x * ez - a.y * ex) / denom;
-      const u = (a.x * dz - a.y * dx) / denom;
-      if (t > 0 && u >= -1e-4 && u <= 1.0001) {
-        best = Math.max(best, t);
-      }
-    }
-    return best || 6;
-  };
-
-  const positions: number[] = [0, 0, 0];
-  const uvs: number[] = [0.5, 0.5];
-  const indices: number[] = [];
-
-  for (let ri = 1; ri <= rings; ri++) {
-    const frac = ri / rings;
-    for (let si = 0; si < segs; si++) {
-      const a = (si / segs) * Math.PI * 2;
-      const r = hullRadiusAt(a) * frac;
-      const x = Math.cos(a) * r;
-      const z = Math.sin(a) * r;
-      positions.push(x, 0, z);
-      uvs.push(x / 8 + 0.5, z / 8 + 0.5);
-    }
-  }
-
-  // 중심 팬
-  for (let si = 0; si < segs; si++) {
-    const next = (si + 1) % segs;
-    indices.push(0, 1 + next, 1 + si);
-  }
-  // 동심 링 쿼드
-  for (let ri = 1; ri < rings; ri++) {
-    const ringStart = 1 + (ri - 1) * segs;
-    const nextStart = 1 + ri * segs;
-    for (let si = 0; si < segs; si++) {
-      const next = (si + 1) % segs;
-      const a = ringStart + si;
-      const b = ringStart + next;
-      const c = nextStart + si;
-      const d = nextStart + next;
-      indices.push(a, b, d);
-      indices.push(a, d, c);
-    }
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
-}
-
-/** 둑에서 중력 곡선으로 휘어져 쏟아지는 3D 폭포 시트. */
-function buildCurvedWaterfallGeometry(width: number, height: number): THREE.BufferGeometry {
-  const geo = new THREE.PlaneGeometry(width, height, 10, 20);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const y = pos.getY(i); // +height/2 (top) → -height/2 (bottom)
-    const t = (height / 2 - y) / height; // 0 at lip → 1 at bottom
-    // 위쪽에서 둑 가장자리를 감싸듯 앞(+z)으로 부드럽게 휘어지며 떨어짐
-    const forward = Math.sin(Math.min(1, t * 2.2) * (Math.PI / 2)) * 0.52 + t * t * 0.22;
-    const x = pos.getX(i);
-    // 폭포 가운데가 살짝 볼록한 입체 단면
-    const arch = Math.cos((x / (width * 0.5)) * (Math.PI / 2)) * 0.14;
-    pos.setZ(i, forward + arch);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
 
 /** 육각 테두리 고리 (선택·합법 칸·기준점 표시). */
 function hexRingGeometry(rOuter: number, rInner: number) {
@@ -408,448 +134,11 @@ function hexRingGeometry(rOuter: number, rInner: number) {
 }
 
 // ---------------------------------------------------------------------------
-// 섬 몸체 (게임 상태와 무관하게 한 번만 만든다)
-// ---------------------------------------------------------------------------
-interface MistPuff {
-  sprite: THREE.Sprite;
-  baseX: number;
-  baseY: number;
-  baseZ: number;
-  phase: number;
-  baseScale: number;
-}
-
-interface FloatingShard {
-  mesh: THREE.Object3D;
-  baseY: number;
-  amp: number;
-  speed: number;
-  phase: number;
-  spinY: number;
-}
-
-interface IslandBuild {
-  group: THREE.Group;
-  lagoonMat: THREE.ShaderMaterial;
-  fallMat: THREE.ShaderMaterial;
-  mistPuffs: MistPuff[];
-  floatingShards: FloatingShard[];
-  dispose: () => void;
-  radiusWorld: number;
-}
-
-function buildIsland(R: number, lakeKeys: Set<string> = new Set()): IslandBuild {
-  const group = new THREE.Group();
-  const disposables: Array<{ dispose: () => void }> = [];
-  const track = <T extends { dispose: () => void }>(o: T) => {
-    disposables.push(o);
-    return o;
-  };
-
-  const RIM = R + 2;
-  type Cell = { q: number; r: number; d: number; x: number; z: number };
-  const cells: Cell[] = [];
-  for (let q = -RIM; q <= RIM; q++) {
-    for (let r = Math.max(-RIM, -q - RIM); r <= Math.min(RIM, -q + RIM); r++) {
-      const d = hexDist(q, r);
-      let { x, z } = axialToWorld(q, r);
-      if (d === RIM) {
-        // 둑을 안쪽으로 당겨 석호를 좁힌다 (이웃 둑끼리 겹쳐 틈이 없다)
-        const len = Math.hypot(x, z);
-        const k = (len - RIM_PULL) / len;
-        x *= k;
-        z *= k;
-      }
-      cells.push({ q, r, d, x, z });
-    }
-  }
-
-  // 폭포 자리: 바깥 둑 중 세 방향 (앞쪽 왼·오른쪽, 뒤쪽 오른쪽)
-  const fallDirs = [
-    { q: -RIM + 1, r: RIM },
-    { q: RIM, r: -1 },
-    { q: 1, r: -RIM },
-  ];
-  const isFall = (c: Cell) => fallDirs.some((f) => f.q === c.q && f.r === c.r);
-
-  const hexGeo = track(new THREE.CylinderGeometry(CELL_R, CELL_R, 1, 6, 1));
-  const taperGeo = track(new THREE.CylinderGeometry(CELL_R, CELL_R * 0.78, 1, 6, 1));
-  // 질감: 풀·흙 지층·바위 결·모래 (atlasTextures.ts, 캔버스로 그림)
-  const texMat = (t: SurfaceTex, opts: THREE.MeshStandardMaterialParameters = {}) => {
-    track(t.map);
-    track(t.bump);
-    return track(new THREE.MeshStandardMaterial({ map: t.map, bumpMap: t.bump, bumpScale: 2.2, roughness: 0.92, ...opts }));
-  };
-  const rimGrass = (size?: number) => quietSurface(paintedGrassTexture(size), QUIET_RIM);
-  const rimProp = (kind: TreeKind) => quietGeometry(propGeometry(kind), QUIET_RIM);
-  const grassTop = texMat(rimGrass(), { roughness: 0.85 });
-  const grassSide = texMat(rimGrass(128), { color: '#CFE6C0', roughness: 0.9 });
-  const soilSide = texMat(soilTexture(false));
-  const soilDarkSide = texMat(soilTexture(true));
-  const rockSide = texMat(rockTexture(false), { flatShading: true });
-  const rockDarkSide = texMat(rockTexture(true), { flatShading: true });
-  const sandTop = texMat(sandTexture(), { roughness: 0.95 });
-  // 육각 기둥 재질 순서: [옆면, 윗면, 아랫면]
-  const grassMat = [grassSide, grassTop, grassTop];
-  const grassLipMat = [texMat(rimGrass(128), { color: '#9CC98A' }), grassTop, grassTop];
-  const soilMat = [soilSide, grassTop, soilSide];
-  const soilDarkMat = [soilDarkSide, soilDarkSide, soilDarkSide];
-  const rockMat = rockSide;
-  const rockDarkMat = rockDarkSide;
-  const sandMat = [sandTop, sandTop, sandTop];
-
-  const m4 = new THREE.Matrix4();
-  const addInstanced = (geo: THREE.BufferGeometry, mat: THREE.Material | THREE.Material[], list: Array<{ x: number; z: number; top: number; bottom: number; sx?: number }>, shadow = true) => {
-    if (!list.length) return;
-    const mesh = new THREE.InstancedMesh(geo, mat, list.length);
-    list.forEach((it, i) => {
-      const h = Math.max(0.01, it.top - it.bottom);
-      const s = it.sx ?? 1;
-      m4.compose(new THREE.Vector3(it.x, (it.top + it.bottom) / 2, it.z), new THREE.Quaternion(), new THREE.Vector3(s, h, s));
-      mesh.setMatrixAt(i, m4);
-    });
-    mesh.castShadow = shadow;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-  };
-
-  const grass: Array<{ x: number; z: number; top: number; bottom: number; sx?: number }> = [];
-  const lip: typeof grass = [];
-  const soil: typeof grass = [];
-  const soilDark: typeof grass = [];
-  const rock: typeof grass = [];
-  const rockDark: typeof grass = [];
-  const sand: typeof grass = [];
-
-  for (const c of cells) {
-    const n = hash01(c.q, c.r);
-    // 섬 바닥 깊이: 가운데 깊고 바깥 얕게 + 들쭉날쭉
-    const depth = -2.4 - (RIM - c.d) * 0.78 - n * 0.9;
-    if (c.d <= R && lakeKeys.has(`${c.q},${c.r}`)) {
-      // 섬 안쪽 호수 (판마다 랜덤): 석호처럼 모래 바닥 위로 물이 보인다
-      sand.push({ x: c.x, z: c.z, top: -0.32, bottom: -0.42 });
-      soil.push({ x: c.x, z: c.z, top: -0.42, bottom: SOIL_BOTTOM });
-    } else if (c.d <= R) {
-      // 게임 타일 아래 받침 흙
-      soil.push({ x: c.x, z: c.z, top: -0.2, bottom: SOIL_BOTTOM });
-    } else if (c.d === R + 1 || isFall(c)) {
-      // 석호 바닥 (모래) + 흙
-      sand.push({ x: c.x, z: c.z, top: -0.32, bottom: -0.42 });
-      soil.push({ x: c.x, z: c.z, top: -0.42, bottom: SOIL_BOTTOM });
-    } else {
-      // 둑: 풀 + 아래 흙 (높이 조금씩 다르게)
-      const top = 0.12 + n * 0.14;
-      grass.push({ x: c.x, z: c.z, top, bottom: top - 0.16 });
-      lip.push({ x: c.x, z: c.z, top: top - 0.16, bottom: top - 0.26, sx: 1.0 });
-      soil.push({ x: c.x, z: c.z, top: top - 0.26, bottom: SOIL_BOTTOM - 0.1 * n });
-    }
-    // 흙 아래 진한 흙 띠 → 바위 (바깥에서 단면이 층으로 보인다)
-    soilDark.push({ x: c.x, z: c.z, top: SOIL_BOTTOM - 0.1 * n, bottom: SOIL_BOTTOM - 0.38 });
-    const rockSplit = (SOIL_BOTTOM - 0.38 + depth) / 2;
-    rock.push({ x: c.x, z: c.z, top: SOIL_BOTTOM - 0.38, bottom: rockSplit });
-    rockDark.push({ x: c.x, z: c.z, top: rockSplit, bottom: depth });
-  }
-  addInstanced(hexGeo, grassMat, grass);
-  addInstanced(hexGeo, grassLipMat, lip);
-  addInstanced(hexGeo, soilMat, soil);
-  addInstanced(hexGeo, soilDarkMat, soilDark);
-  addInstanced(taperGeo, rockMat, rock);
-  addInstanced(taperGeo, rockDarkMat, rockDark);
-  addInstanced(hexGeo, sandMat, sand, false);
-
-  // 섬 맨 아래 바위 끝 (뾰족한 덩어리 몇 개)
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 7) * Math.PI * 2 + 0.4;
-    const rr = i === 0 ? 0 : 1.6 + hash01(i, 3) * 1.6;
-    const h = 1.6 + hash01(i, 4) * 1.6;
-    const cone = new THREE.Mesh(track(new THREE.ConeGeometry(1.3 + hash01(i, 5) * 0.6, h, 6)), rockDarkMat);
-    cone.rotation.x = Math.PI;
-    const bottomY = -2.4 - (RIM - (i === 0 ? 0 : 1.2)) * 0.78 - 0.5;
-    cone.position.set(Math.cos(a) * rr, bottomY - h / 2 + 0.3, Math.sin(a) * rr);
-    group.add(cone);
-  }
-
-  // 섬 아래 떠다니는 작은 바위 파편들 (부유감 강조)
-  const floatingShards: FloatingShard[] = [];
-  const shardGeo = track(new THREE.DodecahedronGeometry(0.42, 0));
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + 0.55;
-    const rr = 3.2 + hash01(i, 19) * 3.8;
-    const baseY = -4.3 - hash01(i, 21) * 2.1;
-    const shard = new THREE.Mesh(shardGeo, i % 2 === 0 ? rockMat : rockDarkMat);
-    shard.scale.set(0.75 + hash01(i, 22) * 0.7, 0.9 + hash01(i, 23) * 0.8, 0.7 + hash01(i, 24) * 0.6);
-    shard.position.set(Math.cos(a) * rr, baseY, Math.sin(a) * rr);
-    shard.rotation.set(hash01(i, 25) * 2, hash01(i, 26) * 3, hash01(i, 27) * 2);
-    group.add(shard);
-    floatingShards.push({
-      mesh: shard,
-      baseY,
-      amp: 0.14 + hash01(i, 28) * 0.12,
-      speed: 0.9 + hash01(i, 29) * 0.6,
-      phase: i * 1.15,
-      spinY: (i % 2 === 0 ? 1 : -1) * (0.14 + hash01(i, 30) * 0.12),
-    });
-  }
-
-  // 석호 물: 세분화된 육각 수면 + 커스텀 GLSL 파도·수심 그라데이션·코스틱스·해안선 포말
-  const pts: THREE.Vector2[] = [];
-  for (const c of cells) {
-    if (c.d > R + 1) continue;
-    for (let i = 0; i < 6; i++) {
-      const a = (Math.PI / 3) * i;
-      pts.push(new THREE.Vector2(c.x + CELL_R * Math.sin(a), c.z + CELL_R * Math.cos(a)));
-    }
-  }
-  const hull = convexHull(pts);
-  const waterGeo = track(buildSubdividedLagoonGeometry(hull, 8, 42));
-  const innerShoreR = (R + 0.48) * SQ3 * 0.866;
-  const outerShoreR = (R + 1.56) * SQ3 * 0.866;
-  const lagoonMat = track(createLagoonShaderMaterial(innerShoreR, outerShoreR));
-  const water = new THREE.Mesh(waterGeo, lagoonMat);
-  water.position.y = WATER_Y;
-  water.renderOrder = 1;
-  group.add(water);
-
-  // 곡면 3D 폭포 + 상단 포말 띠 + 양쪽 젖은 절벽 바위 + 피어오르는 물보라 안개
-  const fallMat = track(createWaterfallShaderMaterial());
-  const mistTex = track(softDiscTexture());
-  const mistPuffs: MistPuff[] = [];
-  const foamSphereGeo = track(new THREE.IcosahedronGeometry(0.24, 1));
-  const foamMat = track(new THREE.MeshStandardMaterial({ color: '#F0FBFF', roughness: 0.55, metalness: 0.05, transparent: true, opacity: 0.92 }));
-  const wetRockMat = track(new THREE.MeshStandardMaterial({ color: '#586675', roughness: 0.42, metalness: 0.08, flatShading: true }));
-  const cliffBoulderGeo = track(new THREE.DodecahedronGeometry(0.42, 0));
-
-  for (const f of fallDirs) {
-    const fc = cells.find((c) => c.q === f.q && c.r === f.r)!;
-    const { x, z } = fc;
-    const len = Math.hypot(x, z);
-    const nx = x / len;
-    const nz = z / len;
-    const tx = -nz;
-    const tz = nx;
-
-    // 끊긴 둑 칸 위 수면 연결 (같은 GLSL 셰이더 사용 → 이음매 없음)
-    const pool = new THREE.Mesh(track(new THREE.CylinderGeometry(CELL_R * 1.04, CELL_R * 1.04, 0.02, 12)), lagoonMat);
-    pool.position.set(x, WATER_Y, z);
-    pool.renderOrder = 1;
-    group.add(pool);
-
-    // 폭포 입구 양쪽 젖은 절벽 바위
-    for (const sideSign of [-1, 1]) {
-      const boulder = new THREE.Mesh(cliffBoulderGeo, wetRockMat);
-      boulder.scale.set(0.95, 1.15, 0.85);
-      boulder.position.set(
-        x + nx * (CELL_R * 0.65) + tx * sideSign * 0.72,
-        WATER_Y + 0.08,
-        z + nz * (CELL_R * 0.65) + tz * sideSign * 0.72,
-      );
-      boulder.rotation.set(0.3 * sideSign, sideSign * 1.1, 0.2);
-      boulder.castShadow = true;
-      group.add(boulder);
-    }
-
-    // 폭포 상단 물넘이 거품 띠
-    for (let j = -2; j <= 2; j++) {
-      const puff = new THREE.Mesh(foamSphereGeo, foamMat);
-      const s = 0.72 + (2 - Math.abs(j)) * 0.16;
-      puff.scale.set(s * 1.2, s * 0.65, s);
-      puff.position.set(
-        x + nx * (CELL_R * 0.84) + tx * j * 0.27,
-        WATER_Y - 0.02,
-        z + nz * (CELL_R * 0.84) + tz * j * 0.27,
-      );
-      group.add(puff);
-    }
-
-    // 중력 곡선으로 휘어져 쏟아지는 메인 폭포 + 얇은 앞쪽 물보라 커튼
-    const h = 4.6 + hash01(f.q, f.r) * 1.3;
-    const fallGeo = track(buildCurvedWaterfallGeometry(1.44, h));
-    const fall = new THREE.Mesh(fallGeo, fallMat);
-    fall.position.set(x + nx * (CELL_R * 0.68), WATER_Y - h / 2 + 0.06, z + nz * (CELL_R * 0.68));
-    fall.lookAt(fall.position.x + nx, fall.position.y, fall.position.z + nz);
-    fall.renderOrder = 2;
-    group.add(fall);
-
-    // 하단 피어오르는 다층 물보라 안개 (루프에서 호흡·상승)
-    const splashX = x + nx * (CELL_R * 1.38);
-    const splashZ = z + nz * (CELL_R * 1.38);
-    for (let k = 0; k < 5; k++) {
-      const mist = new THREE.Sprite(
-        track(new THREE.SpriteMaterial({ map: mistTex, transparent: true, opacity: 0.62, depthWrite: false })),
-      );
-      const bx = splashX + tx * ((k - 2) * 0.34) + nx * (hash01(f.q + k, f.r, 17) * 0.25);
-      const by = WATER_Y - h + 0.35 + (k % 3) * 0.22;
-      const bz = splashZ + tz * ((k - 2) * 0.34) + nz * (hash01(f.q, f.r + k, 18) * 0.25);
-      const baseScale = 1.25 + (k % 3) * 0.32;
-      mist.position.set(bx, by, bz);
-      mist.scale.setScalar(baseScale);
-      mist.renderOrder = 3;
-      group.add(mist);
-      mistPuffs.push({ sprite: mist, baseX: bx, baseY: by, baseZ: bz, phase: k * 1.25 + f.q, baseScale });
-    }
-  }
-
-  // 둑 장식: 나무 숲·꽃밭·버섯·이끼 바위. 종류마다 모양 하나를 만들어 여러 자리에 한 번에 그린다.
-  const propMat = track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 }));
-  const spots = new Map<TreeKind, THREE.Matrix4[]>();
-  const place = (kind: TreeKind, x: number, y: number, z: number, scale: number, turn: number) => {
-    if (!spots.has(kind)) spots.set(kind, []);
-    spots.get(kind)!.push(
-      new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn), new THREE.Vector3().setScalar(scale)),
-    );
-  };
-  const RIM_TREES: TreeKind[] = ['pine', 'round', 'blossom', 'pine', 'round', 'autumn'];
-  for (const c of cells) {
-    if (c.d !== RIM || isFall(c)) continue;
-    const n = hash01(c.q, c.r, 2);
-    const top = 0.12 + hash01(c.q, c.r) * 0.14;
-    const at = (salt: number, spread: number) => [c.x + (hash01(c.q, c.r, salt) - 0.5) * spread, c.z + (hash01(c.q, c.r, salt + 1) - 0.5) * spread] as const;
-    if (n < 0.62) {
-      // 나무 2~4그루가 모인 숲
-      const count = 2 + Math.floor(n * 5);
-      for (let i = 0; i < count; i++) {
-        const [x, z] = at(100 + i * 2, 1.15);
-        place(RIM_TREES[Math.floor(hash01(c.q, c.r, 120 + i) * RIM_TREES.length)], x, top, z, 1.25 + hash01(c.q, c.r, 130 + i) * 0.85, i * 2.1);
-      }
-    } else if (n < 0.8) {
-      const [x, z] = at(140, 0.6);
-      place('boulder', x, top, z, 1.3 + n, n * 9);
-    } else {
-      const [x, z] = at(150, 0.6);
-      place('mushroom', x, top, z, 1.7, n * 9);
-    }
-    for (let i = 0; i < 2; i++) {
-      const [x, z] = at(160 + i * 2, 1.25);
-      place(hash01(c.q, c.r, 170 + i) > 0.35 ? 'flowers' : 'bush', x, top, z, 1.25 + hash01(c.q, c.r, 172 + i) * 0.5, i * 3 + n);
-    }
-  }
-
-  // 부유 위성 미니 섬 3개 (본섬 바깥 하늘에 천천히 떠다님 → 입체적 하늘섬 스케일감 완성)
-  const radiusWorld = (RIM + 0.3) * SQ3;
-  const satCrystalMat = track(
-    new THREE.MeshStandardMaterial({ color: '#7DD3FC', emissive: '#0284C7', emissiveIntensity: 0.35, roughness: 0.2, metalness: 0.15 }),
-  );
-  const satConfigs = [
-    { ang: 0.58, dist: radiusWorld + 2.7, y: 0.4, scale: 1.05, kind: 'tree' as const },
-    { ang: 2.68, dist: radiusWorld + 3.1, y: -1.1, scale: 0.9, kind: 'crystal' as const },
-    { ang: 4.55, dist: radiusWorld + 2.5, y: 0.85, scale: 0.82, kind: 'tree' as const },
-  ];
-  satConfigs.forEach((scfg, idx) => {
-    const sat = new THREE.Group();
-    const s = scfg.scale;
-    // 풀 상판 + 흙 띠 + 뾰족 바위 하단
-    const cap = new THREE.Mesh(track(new THREE.CylinderGeometry(1.15 * s, 1.05 * s, 0.24 * s, 6)), grassMat);
-    cap.position.y = 0.12 * s;
-    cap.castShadow = true;
-    cap.receiveShadow = true;
-    sat.add(cap);
-    const dirt = new THREE.Mesh(track(new THREE.CylinderGeometry(1.04 * s, 0.78 * s, 0.42 * s, 6)), soilDarkMat);
-    dirt.position.y = -0.21 * s;
-    sat.add(dirt);
-    const tail = new THREE.Mesh(track(new THREE.ConeGeometry(0.76 * s, 1.65 * s, 6)), rockDarkMat);
-    tail.rotation.x = Math.PI;
-    tail.position.y = -1.24 * s;
-    sat.add(tail);
-
-    const dress: Array<[TreeKind, number, number, number]> =
-      scfg.kind === 'tree'
-        ? [[idx ? 'autumn' : 'blossom', -0.24, 0.1, 2.5], ['pine', 0.34, -0.3, 2], ['round', 0.42, 0.28, 1.5], ['flowers', 0, 0.62, 1.9], ['bush', -0.6, -0.36, 1.7]]
-        : [['flowers', 0.1, 0.66, 1.9], ['bush', -0.62, 0.24, 1.7], ['mushroom', 0.6, 0.3, 1.8]];
-    dress.forEach(([kind, dx, dz, ds], di) => {
-      const prop = new THREE.Mesh(track(rimProp(kind)), propMat);
-      prop.position.set(dx * s, 0.24 * s, dz * s);
-      prop.scale.setScalar(ds * s);
-      prop.rotation.y = di * 1.7;
-      prop.castShadow = true;
-      sat.add(prop);
-    });
-    if (scfg.kind === 'crystal') {
-      for (let ci = 0; ci < 3; ci++) {
-        const spire = new THREE.Mesh(track(new THREE.OctahedronGeometry(0.24 * s, 0)), satCrystalMat);
-        spire.scale.set(0.7, 2.2 - ci * 0.45, 0.7);
-        spire.position.set((ci - 1) * 0.24 * s, 0.24 * s + (0.36 - ci * 0.08) * s, (ci === 1 ? -0.15 : 0.16) * s);
-        spire.rotation.z = (ci - 1) * 0.24;
-        sat.add(spire);
-      }
-    }
-
-    sat.position.set(Math.cos(scfg.ang) * scfg.dist, scfg.y, Math.sin(scfg.ang) * scfg.dist);
-    group.add(sat);
-    floatingShards.push({
-      mesh: sat,
-      baseY: scfg.y,
-      amp: 0.26,
-      speed: 0.75 + idx * 0.18,
-      phase: idx * 2.1,
-      spinY: 0.04 * (idx % 2 === 0 ? 1 : -1),
-    });
-  });
-
-  for (const [kind, list] of spots) {
-    const mesh = new THREE.InstancedMesh(track(rimProp(kind)), propMat, list.length);
-    list.forEach((m, i) => mesh.setMatrixAt(i, m));
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-  }
-
-  // 앞쪽 폭포 물보라에 걸린 무지개
-  const mainFall = cells.find((c) => c.q === fallDirs[0].q && c.r === fallDirs[0].r)!;
-  const bow = track(buildRainbow(2.7));
-  const bowLen = Math.hypot(mainFall.x, mainFall.z);
-  bow.mesh.position.set(mainFall.x + (mainFall.x / bowLen) * 1.7, -3, mainFall.z + (mainFall.z / bowLen) * 1.7);
-  bow.mesh.lookAt(bow.mesh.position.x + mainFall.x, -3, bow.mesh.position.z + mainFall.z);
-  group.add(bow.mesh);
-
-  return {
-    group,
-    lagoonMat,
-    fallMat,
-    mistPuffs,
-    floatingShards,
-    radiusWorld,
-    dispose: () => {
-      // 나무 모형(buildTree3D)처럼 호출마다 새로 만든 재질까지 모두 해제한다
-      const mats = new Set<THREE.Material>();
-      group.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (mesh.isMesh || (o as THREE.Sprite).isSprite) {
-          if (mesh.isMesh) mesh.geometry?.dispose?.();
-          (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach((m) => m && mats.add(m));
-        }
-      });
-      mats.forEach((m) => m.dispose());
-      disposables.forEach((d) => d.dispose());
-    },
-  };
-}
-
-function convexHull(points: THREE.Vector2[]) {
-  const p = points.slice().sort((a, b) => a.x - b.x || a.y - b.y);
-  const cross = (o: THREE.Vector2, a: THREE.Vector2, b: THREE.Vector2) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-  const lower: THREE.Vector2[] = [];
-  for (const pt of p) {
-    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], pt) <= 0) lower.pop();
-    lower.push(pt);
-  }
-  const upper: THREE.Vector2[] = [];
-  for (let i = p.length - 1; i >= 0; i--) {
-    const pt = p[i];
-    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], pt) <= 0) upper.pop();
-    upper.push(pt);
-  }
-  upper.pop();
-  lower.pop();
-  return lower.concat(upper);
-}
-
-// ---------------------------------------------------------------------------
 // 컴포넌트
 // ---------------------------------------------------------------------------
 interface TileRuntime {
   key: string;
   group: THREE.Group;
-  body: THREE.Mesh;
   selGroup: THREE.Group;
   top: number;
   baseY: number;
@@ -923,10 +212,9 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
   idle.current.delay = orbitDelayMs;
   idle.current.enabled = orbit && !freezeCamera && !onTileClick && !selectedKey && !capturedKeys.length && !flippedKeys.length && !ink.length;
   const [zoomPct, setZoomPct] = useState(100);
-  /** 지금 화면에 적용된 붓 필터 단계. 렌더 루프가 자동으로 낮추면 함께 바뀐다 */
-  const [fxLevel, setFxLevel] = useState(() => (readPaintFx() === 'off' ? 0 : 2));
-  const [fxAuto, setFxAuto] = useState(() => readPaintFx() === 'auto');
-  const paintButton = paintFxButton(fxLevel, fxAuto);
+  /** 지금 화면에 적용된 화질 단계. 렌더 루프가 자동으로 낮추면 함께 바뀐다 */
+  const [fxLevel, setFxLevel] = useState(() => (readPaintFx() === 'on' ? 2 : 1));
+  const paintButton = paintFxButton(fxLevel);
   const selectedKeyRef = useRef<string | null | undefined>(selectedKey);
   selectedKeyRef.current = selectedKey;
 
@@ -946,7 +234,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     home?: View;
     splash?: PaintSplash;
     env?: THREE.Texture;
-    /** 붓 필터 단계 (atlasPaintFx.ts). 2 붓 터치, 1 종이 질감, 0 필터 없음 */
+    /** 화질 단계 (atlasPaintFx.ts). 2 붓 터치, 1 기본, 0 선명도 낮춤 */
     fxLevel: number;
     fxAuto: boolean;
     /** 채색 등장이 시작된 시각. 0이면 이미 다 칠해져 있다 */
@@ -957,6 +245,10 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     textures: Map<string, THREE.Texture>;
     surfaces: Map<string, SurfaceTex>;
     matCache: Map<string, THREE.Material>;
+    /** 칸이 바뀌어도 다시 쓰는 모양. 장면을 닫을 때 한꺼번에 비운다 */
+    geoCache: Map<string, THREE.BufferGeometry>;
+    /** 지금 단계(fxLevel)에 맞춰 화면 선명도를 바꾼다 */
+    applyQuality?: () => void;
     loader: THREE.TextureLoader;
     shadowDirty: boolean;
     dirty: boolean;
@@ -964,7 +256,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     labelEls: Map<string, HTMLElement>;
     pingEls: Map<string, HTMLElement>;
     pulseMats: THREE.MeshBasicMaterial[];
-    animatedDecor: Array<{ obj: THREE.Object3D; kind: 'halo' | 'boat' | 'dome' | 'chest'; baseY: number; phase: number }>;
+    animatedDecor: Array<{ obj: THREE.Object3D; kind: 'dome' | 'chest'; baseY: number; phase: number }>;
     wake?: () => void;
     /** 칸 하나의 국경 띠를 지금 보이는 주인에 맞춰 다시 세운다 */
     dressBorder?: (tr: TileRuntime) => void;
@@ -978,6 +270,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     textures: new Map(),
     surfaces: new Map(),
     matCache: new Map(),
+    geoCache: new Map(),
     loader: new THREE.TextureLoader(),
     shadowDirty: true,
     dirty: true,
@@ -986,7 +279,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     pingEls: new Map(),
     pulseMats: [],
     animatedDecor: [],
-    fxLevel: readPaintFx() === 'off' ? 0 : 2,
+    fxLevel: readPaintFx() === 'on' ? 2 : 1,
     fxAuto: readPaintFx() === 'auto',
     revealFrom: 0,
     mood: 'CHARGE',
@@ -1020,7 +313,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     }
     const width = host.clientWidth || 800;
     const height = host.clientHeight || 600;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(pixelRatioFor(width, height, R.fxLevel));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -1035,7 +328,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(32, width / height, 0.5, 200);
 
-    // 조명: 하늘빛 반구광 + 왼쪽 위 따뜻한 햇빛 + 은은한 역광 림라이트
+    // 조명: 하늘빛 반구광 + 왼쪽 위 따뜻한 햇빛 + 반대쪽의 옅은 보조광
     const hemi = new THREE.HemisphereLight(0xf0f9ff, 0x8a6f8e, 1.32);
     scene.add(hemi);
     const sun = new THREE.DirectionalLight(0xfff4de, 2.2);
@@ -1056,11 +349,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     const fill = new THREE.DirectionalLight(0xbbe6ff, 0.65);
     fill.position.set(11, 7, -8);
     scene.add(fill);
-    const rimLight = new THREE.DirectionalLight(0xffeed4, 0.45);
-    rimLight.position.set(4, -5, -12);
-    scene.add(rimLight);
-
-    const island = buildIsland(radius, new Set(lakeKey ? lakeKey.split('|') : []));
+    const island = buildIsland(radius);
     scene.add(island.group);
 
     // 하늘과 분위기 색 (단계가 바뀌면 서서히 섞인다)
@@ -1070,6 +359,14 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     sky.update(0, mood, 0);
     const painter = createPainter(renderer);
     painter.resize(width, height);
+    R.applyQuality = () => {
+      const w = host.clientWidth || 800;
+      const h = host.clientHeight || 600;
+      renderer.setPixelRatio(pixelRatioFor(w, h, R.fxLevel));
+      renderer.setSize(w, h);
+      painter.resize(w, h);
+      R.dirty = true;
+    };
 
     // 젖은 물감·수정에 비치는 하늘. 처음 한 번만 굽는다.
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -1085,14 +382,14 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     const cloudGeos = [1, 2, 3].map((n) => cloudGeometry(n));
     const cloudMat = cloudMaterial();
     const clouds: Array<{ g: THREE.Object3D; a: number; r: number; y: number; speed: number }> = [];
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 6; i++) {
       const g = new THREE.Mesh(cloudGeos[i % 3], cloudMat);
-      g.scale.setScalar(0.85 + hash01(i, 8) * 0.75);
+      g.scale.setScalar(0.75 + hash01(i, 8) * 0.45);
       const c = {
         g,
-        a: (i / 9) * Math.PI * 2 + hash01(i, 2) * 0.5,
+        a: (i / 6) * Math.PI * 2 + hash01(i, 2) * 0.5,
         r: island.radiusWorld + 4.2 + hash01(i, 3) * 6.5,
-        y: -5.6 + hash01(i, 4) * 5.6,
+        y: -6.4 + hash01(i, 4) * 3.4,
         speed: 0.011 + hash01(i, 5) * 0.011,
       };
       g.position.set(Math.cos(c.a) * c.r, c.y, Math.sin(c.a) * c.r);
@@ -1101,7 +398,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       clouds.push(c);
     }
 
-    // 열기구 두 대와 새 떼
+    // 열기구 두 대
     const toyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
     const balloonGeos = [balloonGeometry('#F43F5E', '#FFF3DC'), balloonGeometry('#7C5CFF', '#FFD24A')];
     const balloons = balloonGeos.map((geo, i) => {
@@ -1110,14 +407,6 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       scene.add(g);
       return { g, a: 3.9 + i * 1.75, r: island.radiusWorld + 2.6 + i * 1.6, y: 1.6 + i * 0.5 };
     });
-    const wingGeo = birdWingGeometry();
-    const birdMat = new THREE.MeshStandardMaterial({ color: '#FFFFFF', side: THREE.DoubleSide, roughness: 0.9 });
-    const birds = Array.from({ length: 7 }, (_, i) => {
-      const g = buildBird(birdMat, wingGeo);
-      scene.add(g);
-      return { g, lag: i * 0.075, side: (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.5 };
-    });
-
     // 물감 방울. 떨어진 자리에 타일이 있으면 그 칸 높이에 얼룩을 남긴다.
     const splash = new PaintSplash((x, z) => {
       const r = z / 1.5;
@@ -1154,7 +443,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
       // 게임 타일 + 석호까지 화면을 채우고, 바깥 둑·섬 아래는 살짝 잘려도 된다.
       const rw = (radius + 1.7) * SQ3;
-      const needV = (rw * 0.95) / Math.tan(vfov / 2);
+      const needV = (rw * 0.83) / Math.tan(vfov / 2);
       const needH = (rw * 1.05) / Math.tan(hfov / 2);
       R.fitDistance = Math.max(needV, needH) * (compact ? 0.92 : 1);
       controls.minDistance = R.fitDistance * 0.35;
@@ -1202,8 +491,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       const w = host.clientWidth;
       const h = host.clientHeight;
       if (!w || !h) return;
-      renderer.setSize(w, h);
-      painter.resize(w, h);
+      R.applyQuality?.();
       const prev = R.fitDistance;
       fit();
       // 창 크기가 바뀌면 같은 비율의 거리를 유지
@@ -1272,7 +560,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       if (slowFrames) {
         slowFrames = false;
         R.fxLevel -= 1;
-        R.dirty = true;
+        R.applyQuality?.();
         setFxLevel(R.fxLevel); // 버튼 표시도 실제 단계를 따라간다
       }
       lastT = now;
@@ -1375,19 +663,10 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         island.lagoonMat.uniforms.uTime.value = t;
         island.fallMat.uniforms.uTime.value = t;
         for (const m of island.mistPuffs) {
-          const cyc = (t * 0.55 + m.phase) % 1;
-          m.sprite.position.set(
-            m.baseX + Math.sin(t * 1.1 + m.phase) * 0.14,
-            m.baseY + cyc * 0.85,
-            m.baseZ + Math.cos(t * 0.9 + m.phase) * 0.14,
-          );
-          m.sprite.scale.setScalar(m.baseScale * (0.78 + cyc * 0.65));
-          (m.sprite.material as THREE.SpriteMaterial).opacity = Math.sin(cyc * Math.PI) * 0.62;
+          m.sprite.position.y = m.baseY + Math.sin(t * 0.8 + m.phase) * 0.12;
+          m.sprite.scale.setScalar(m.baseScale * (1 + Math.sin(t * 1.1 + m.phase) * 0.06));
         }
-        for (const sh of island.floatingShards) {
-          sh.mesh.position.y = sh.baseY + Math.sin(t * sh.speed + sh.phase) * sh.amp;
-          sh.mesh.rotation.y += sh.spinY * 0.04;
-        }
+        for (const isle of island.isles) isle.mesh.position.y = isle.baseY + Math.sin(t * 0.7 + isle.phase) * 0.2;
         for (const c of clouds) {
           c.a += c.speed * (highPriority ? dt : 0.042);
           c.g.position.set(Math.cos(c.a) * c.r, c.y + Math.sin(t * 0.35 + c.a) * 0.18, Math.sin(c.a) * c.r);
@@ -1398,24 +677,10 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
           b.g.position.set(Math.cos(a) * b.r, b.y + Math.sin(t * 0.5 + b.a) * 0.35, Math.sin(a) * b.r);
           b.g.rotation.set(Math.sin(t * 0.6 + b.a) * 0.05, t * 0.06, Math.cos(t * 0.5) * 0.05);
         }
-        for (const b of birds) {
-          const a = t * 0.11 - b.lag;
-          const rr = island.radiusWorld * 1.02 + b.side + Math.sin(t * 0.21) * 0.9;
-          b.g.position.set(Math.cos(a) * rr, 3.1 + Math.sin(t * 0.7 + b.lag * 9) * 0.22, Math.sin(a) * rr);
-          b.g.rotation.y = -a;
-          (b.g.userData.flap as (k: number) => void)(Math.sin(t * 7 + b.lag * 30) * 0.5);
-        }
         for (const d of R.animatedDecor) {
-          if (d.kind === 'halo') {
-            d.obj.rotation.z = t * 0.65;
-            d.obj.position.y = d.baseY + Math.sin(t * 1.8) * 0.03;
-          } else if (d.kind === 'boat') {
-            d.obj.position.y = d.baseY + Math.sin(t * 2.1 + d.phase) * 0.03;
-            d.obj.rotation.z = Math.sin(t * 1.7 + d.phase) * 0.08;
-            d.obj.rotation.x = Math.cos(t * 1.3 + d.phase) * 0.05;
-          } else if (d.kind === 'chest') {
+          if (d.kind === 'chest') {
             d.obj.position.y = d.baseY + Math.abs(Math.sin(t * 2.2 + d.phase)) * 0.06;
-          } else if (d.kind === 'dome') {
+          } else {
             const mat = (d.obj as THREE.Mesh).material as THREE.MeshStandardMaterial;
             mat.opacity = 0.13 + Math.sin(t * 3.0 + d.phase) * 0.05;
           }
@@ -1534,11 +799,14 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       renderer.domElement.removeEventListener('pointerup', onUp);
       controls.dispose();
       island.dispose();
-      for (const d of [sky, painter, splash, envTarget, cloudMat, toyMat, wingGeo, birdMat, ...cloudGeos, ...balloonGeos]) d.dispose();
+      for (const d of [sky, painter, splash, envTarget, cloudMat, toyMat, ...cloudGeos, ...balloonGeos]) d.dispose();
       R.splash = undefined;
       R.env = undefined;
       R.camTween = undefined;
-      disposeGroup(tileLayer, false, R.matCache);
+      disposeGroup(tileLayer, R.matCache);
+      R.geoCache.forEach((g) => g.dispose());
+      R.geoCache.clear();
+      R.applyQuality = undefined;
       R.tiles.clear();
       R.pickables = [];
       R.animatedDecor = [];
@@ -1636,7 +904,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     const R = rt.current;
     const layer = R.tileLayer;
     if (!layer) return;
-    disposeGroup(layer, false, R.matCache);
+    disposeGroup(layer, R.matCache);
     R.tiles.clear();
     R.pickables = [];
     R.pulseMats = [];
@@ -1669,6 +937,15 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         R.matCache.set(id, m);
       }
       return m;
+    };
+
+    const getGeo = (id: string, make: () => THREE.BufferGeometry) => {
+      let g = R.geoCache.get(id);
+      if (!g) {
+        g = make();
+        R.geoCache.set(id, g);
+      }
+      return g;
     };
 
     let groundTex = R.textures.get('ground-blob');
@@ -1708,96 +985,38 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       markersByTile.get(mk.tileKey)!.push(mk);
     }
 
-    const prismGeo = new THREE.CylinderGeometry(TILE_R, TILE_R, 1, 6, 1);
-    // 테두리는 뚜껑 없는 띠다. 뚜껑이 있으면 윗면 그림을 덮어 칸이 한 가지 색으로만 보인다.
-    const bevelRimGeo = new THREE.CylinderGeometry(TILE_R * 0.94, TILE_R * 0.985, 0.042, 6, 1, true);
+    // 모양은 처음 한 번만 만들고, 보드가 바뀔 때는 다시 쓴다 (리빌 순간에 화면이 멈칫하지 않게)
+    const pickGeo = getGeo('pick', () => new THREE.CylinderGeometry(TILE_R, TILE_R, 1, 6, 1));
     // 물감 덮개 3종: 흘러내린 모양이 서로 다르다
-    const capGeos = [1, 2, 3].map((n) => paintCapGeometry(TILE_R, n));
-    const ringSel = hexRingGeometry(TILE_R * 1.02, TILE_R * 0.8);
-    const ringSelInner = hexRingGeometry(TILE_R * 0.98, TILE_R * 0.86);
-    const ringLegal = hexRingGeometry(TILE_R * 0.92, TILE_R * 0.78);
-    const ringAnchor = hexRingGeometry(TILE_R * 1.04, TILE_R * 0.86);
-    const marblePlinthGeo = new THREE.CylinderGeometry(TILE_R * 0.68, TILE_R * 0.74, 0.08, 6);
-    const goldTrimGeo = new THREE.CylinderGeometry(TILE_R * 0.52, TILE_R * 0.58, 0.06, 6);
-    const crystalSpireGeo = new THREE.OctahedronGeometry(0.16, 0);
-    const pierGeo = new THREE.BoxGeometry(0.46, 0.06, 0.22);
-    const boatHullGeo = new THREE.BoxGeometry(0.32, 0.09, 0.15);
-    const boatMastGeo = new THREE.CylinderGeometry(0.015, 0.015, 0.34, 6);
-    const boatSailGeo = new THREE.ConeGeometry(0.14, 0.28, 3);
-    const pillarGeo = new THREE.CylinderGeometry(0.08, 0.095, 0.44, 6);
-    const domeGeo = new THREE.SphereGeometry(TILE_R * 0.84, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52);
-    const trapRingGeo = hexRingGeometry(TILE_R * 0.86, TILE_R * 0.56);
-    const haloGeo = new THREE.TorusGeometry(TILE_R * 0.72, 0.032, 8, 36);
+    const capGeos = [1, 2, 3].map((n) => getGeo(`cap-${n}`, () => paintCapGeometry(TILE_R, n)));
+    const ringSel = getGeo('ring-sel', () => hexRingGeometry(TILE_R * 1.02, TILE_R * 0.8));
+    const ringSelInner = getGeo('ring-sel-in', () => hexRingGeometry(TILE_R * 0.98, TILE_R * 0.86));
+    const ringLegal = getGeo('ring-legal', () => hexRingGeometry(TILE_R * 0.92, TILE_R * 0.78));
+    const ringAnchor = getGeo('ring-anchor', () => hexRingGeometry(TILE_R * 1.04, TILE_R * 0.86));
+    const domeGeo = getGeo('dome', () => new THREE.SphereGeometry(TILE_R * 0.84, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52));
+    const trapRingGeo = getGeo('ring-trap', () => hexRingGeometry(TILE_R * 0.86, TILE_R * 0.56));
     // 접지 그림자: 세워 둔 그림(스프라이트) 밑에 눕히는 흐린 타원. 그림이 칸 위에 앉아 보이게 한다.
-    const groundGeo = new THREE.PlaneGeometry(1, 1);
-    groundGeo.rotateX(-Math.PI / 2);
-    layer.userData.geos = [
-      groundGeo,
-      prismGeo,
-      bevelRimGeo,
-      ...capGeos,
-      ringSel,
-      ringSelInner,
-      ringLegal,
-      ringAnchor,
-      marblePlinthGeo,
-      goldTrimGeo,
-      crystalSpireGeo,
-      pierGeo,
-      boatHullGeo,
-      boatMastGeo,
-      boatSailGeo,
-      pillarGeo,
-      domeGeo,
-      trapRingGeo,
-      haloGeo,
-    ];
+    const groundGeo = getGeo('ground', () => new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2));
 
     // 공유 재질 (R.matCache로 보드 갱신마다 재생성하지 않는다)
-    const goldTrimMat = getMat('decor-gold-trim', () => new THREE.MeshStandardMaterial({ color: '#F59E0B', emissive: '#D97706', emissiveIntensity: 0.22, roughness: 0.3, metalness: 0.65 }));
-    const haloMat = getMat('decor-halo', () => new THREE.MeshStandardMaterial({ color: '#FDE047', emissive: '#F59E0B', emissiveIntensity: 0.55, roughness: 0.2, metalness: 0.7, transparent: true, opacity: 0.85 }));
-    const crystalMat = getMat('decor-crystal', () => new THREE.MeshStandardMaterial({ color: '#7DD3FC', emissive: '#0EA5E9', emissiveIntensity: 0.42, roughness: 0.08, metalness: 0.1, envMap: R.env ?? null, envMapIntensity: 0.9, transparent: true, opacity: 0.92, flatShading: true }));
-    const woodMat = getMat('decor-wood', () => new THREE.MeshStandardMaterial({ color: '#8B5A2B', roughness: 0.88 }));
-    const sailMat = getMat('decor-sail', () => new THREE.MeshStandardMaterial({ color: '#FFFDF7', roughness: 0.75 }));
-    const stoneMat = getMat('decor-stone', () => new THREE.MeshStandardMaterial({ color: '#E8D5B0', roughness: 0.72 }));
-    const mossMat = getMat('decor-moss', () => new THREE.MeshStandardMaterial({ color: '#7E8799', roughness: 0.86, flatShading: true }));
     // 풍경 소품 (작은 숲·언덕·풀꽃·강)
     const biomes = computeBiomes(tiles, lakeKey ? lakeKey.split('|') : []);
-    const vividProps = {
-      pine: propGeometry('pine'),
-      round: propGeometry('round'),
-      blossom: propGeometry('blossom'),
-      autumn: propGeometry('autumn'),
-      bush: propGeometry('bush'),
-      flowers: propGeometry('flowers'),
-      mushroom: propGeometry('mushroom'),
-      boulder: propGeometry('boulder'),
-    } satisfies Record<TreeKind, THREE.BufferGeometry>;
-    const vividPeaks = [peakGeometry(1), peakGeometry(2)];
-    // 빈 땅의 소품은 땅처럼 연하게, 팀 칸의 소품은 제 색 그대로 둔다
-    const quietProps = Object.fromEntries(Object.entries(vividProps).map(([kind, geo]) => [kind, quietGeometry(geo.clone(), QUIET_LAND)])) as Record<TreeKind, THREE.BufferGeometry>;
-    const quietPeaks = vividPeaks.map((geo) => quietGeometry(geo.clone(), QUIET_LAND));
     // 강 조각: 1024px 그림 안 육각형 외접 반지름 500px → 칸 반지름에 맞춘 판 크기
-    const riverPlaneGeo = new THREE.PlaneGeometry((1024 / 500) * TILE_R, (1024 / 500) * TILE_R);
-    riverPlaneGeo.rotateX(-Math.PI / 2);
-    const fallStripGeo = new THREE.PlaneGeometry(0.29, 1);
-    layer.userData.geos.push(...Object.values(vividProps), ...vividPeaks, ...Object.values(quietProps), ...quietPeaks, riverPlaneGeo, fallStripGeo);
-    const propMat = getMat('decor-prop', () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 }));
-    const peakMat = getMat('decor-peak', () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, flatShading: true }));
+    const riverPlaneGeo = getGeo('river', () => new THREE.PlaneGeometry((1024 / 500) * TILE_R, (1024 / 500) * TILE_R).rotateX(-Math.PI / 2));
+    const fallStripGeo = getGeo('river-fall', () => new THREE.PlaneGeometry(0.29, 1));
+    const landMat = getMat('land', () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }));
     /** 칠한 물감: 젖은 듯 윤이 나고, 붓 자국 두께가 빛을 받는다. */
     const capMat = (o: { id: string; main: string; border: string }) => {
       const look = team3d(o);
       return getMat(`cap-${o.id}-${look.top}`, () => {
         const surf = genSurf(`team-${o.id}-${look.top}`, () => thickPaintTexture(look.top, look.rim, PATTERN_BY_TEAM[o.id]));
-        return new THREE.MeshPhysicalMaterial({
+        return new THREE.MeshStandardMaterial({
           map: surf.map,
           // 햇빛과 하늘 반사가 겹쳐 팀 색이 하얗게 뜨지 않도록 조금 눌러 둔다
           color: '#EEEEEE',
           bumpMap: surf.bump,
-          bumpScale: 2.6,
-          roughness: 0.55,
-          clearcoat: 0.4,
-          clearcoatRoughness: 0.3,
+          bumpScale: 1.4,
+          roughness: 0.5,
           envMap: R.env ?? null,
           envMapIntensity: 0.12,
           emissive: look.top,
@@ -1827,48 +1046,24 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       const owner = t.owner ? teamById.get(t.owner) : undefined;
       const bio = biomes.get(t.key);
       const height = t.base ? BASE_HEIGHT : bio ? BIOME_HEIGHT[bio.biome] : TERRAIN_HEIGHT[t.terrain] ?? 0.3;
-      const bottom = -0.25;
       const g = new THREE.Group();
       const isSelected = activeSel === t.key;
       g.position.set(x, isSelected ? 0.12 : 0, z);
 
-      // 땅은 연한 밑그림으로 두고, 팀이 칠한 색은 그 위에 물감 덮개로 얹는다
-      const topKey = bio ? `biome-${bio.biome}` : `terrain-${t.terrain}`;
-      const top = genSurf(topKey, () => quietSurface(bio ? paintedBiomeTexture(bio.biome) : paintedTerrainTexture(t.terrain, TERRAIN_TOP[t.terrain] ?? '#A7DB7A'), QUIET_LAND));
-      const lipColor = quietHex(bio ? BIOME_LIP[bio.biome] : t.terrain === 'MEADOW' ? '#6FAE4A' : t.terrain === 'CRYSTAL' ? '#9DB8E8' : '#B49A74', QUIET_LAND);
-      const sideKey = `side-${lipColor}`;
-      const side = genSurf(sideKey, () => tileSideTexture(lipColor, false));
-
-      const sideMat = getMat(`mat-${sideKey}`, () => new THREE.MeshStandardMaterial({ map: side.map, bumpMap: side.bump, bumpScale: 2, roughness: 0.88 }));
-      const topMat = getMat(`mat-top-${topKey}`, () =>
-        new THREE.MeshStandardMaterial({
-          map: top.map,
-          bumpMap: top.bump,
-          bumpScale: 2.6,
-          roughness: t.terrain === 'CRYSTAL' ? 0.3 : 0.76,
-          metalness: t.terrain === 'CAPITAL' ? 0.18 : 0.02,
-        }),
-      );
-      const body = new THREE.Mesh(prismGeo, [sideMat, topMat, sideMat]);
-      // 칸마다 60도씩 다르게 돌려 같은 그림이 되풀이되어 보이지 않게 한다
-      body.rotation.y = Math.floor(hash01(t.q, t.r, 81) * 6) * (Math.PI / 3);
-      body.scale.y = height - bottom;
-      body.position.y = (height + bottom) / 2;
-      body.castShadow = true;
-      body.receiveShadow = true;
-      body.userData.tileKey = t.key;
-      g.add(body);
-      R.pickables.push(body);
-
-      // 입체 보드피스 느낌을 살리는 상단 베벨 칼라 (테두리 림)
-      const collarColor = t.terrain === 'CAPITAL' ? '#D97706' : quietHex(t.terrain === 'CRYSTAL' ? '#60A5FA' : bio?.biome === 'HIGHLAND' ? '#A89A6A' : bio?.biome === 'FOREST' ? '#4F7F3A' : '#7C9B5A', QUIET_LAND);
-      const collarMat = getMat(`mat-collar-${collarColor}`, () =>
-        new THREE.MeshStandardMaterial({ color: collarColor, roughness: 0.55, metalness: t.terrain === 'CAPITAL' ? 0.35 : 0.08 }),
-      );
-      const collar = new THREE.Mesh(bevelRimGeo, collarMat);
-      collar.position.y = height - 0.015;
-      collar.receiveShadow = true;
-      g.add(collar);
+      // 땅은 연한 색으로 두고, 팀이 칠한 색은 그 위에 물감 덮개로 얹는다. 땅과 소품은 한 덩어리다.
+      const look = { q: t.q, r: t.r, kind: bio?.biome ?? t.terrain, height, owned: Boolean(owner), bare: Boolean(bio?.river.length || t.treasure || t.base), jitter: bio?.jitter ?? 0 };
+      const land = new THREE.Mesh(getGeo(`land-${t.key}-${look.kind}-${height}-${look.owned}-${look.bare}`, () => tileGeometry(look, TILE_R, SEABED_Y)), landMat);
+      land.castShadow = true;
+      land.receiveShadow = true;
+      g.add(land);
+      // 눌렀는지 판정할 때만 쓰는 보이지 않는 기둥 (나무를 눌러 옆 칸이 골라지지 않게)
+      const pick = new THREE.Mesh(pickGeo, landMat);
+      pick.visible = false;
+      pick.scale.y = height - SEABED_Y;
+      pick.position.y = (height + SEABED_Y) / 2;
+      pick.userData.tileKey = t.key;
+      g.add(pick);
+      R.pickables.push(pick);
 
       // 물감 덮개. 주인이 막 바뀐 칸은 예전 물감을 밑에 남겨 두고 새 물감이 그 위로 퍼진다.
       const before = prevOwner.current.get(t.key);
@@ -1898,125 +1093,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       const ringY = owner ? height + 0.16 : ground;
 
       // 지형별 입체 3D 미니어처 디테일 (공유 지오메트리·재질 재사용)
-      if (t.terrain === 'CAPITAL') {
-        const plinthColor = owner ? owner.border : '#1E293B';
-        const plinthMat = getMat(`mat-plinth-${plinthColor}`, () =>
-          new THREE.MeshStandardMaterial({ color: plinthColor, roughness: 0.42, metalness: 0.25 }),
-        );
-        const marblePlinth = new THREE.Mesh(marblePlinthGeo, plinthMat);
-        marblePlinth.position.y = height + 0.04;
-        marblePlinth.castShadow = true;
-        marblePlinth.receiveShadow = true;
-        g.add(marblePlinth);
-
-        const goldTrim = new THREE.Mesh(goldTrimGeo, goldTrimMat);
-        goldTrim.position.y = height + 0.11;
-        g.add(goldTrim);
-
-        // 회전하는 황금 왕관 후광 링
-        const halo = new THREE.Mesh(haloGeo, haloMat);
-        halo.rotation.x = Math.PI / 2;
-        halo.position.y = height + 0.24;
-        g.add(halo);
-        R.animatedDecor.push({ obj: halo, kind: 'halo', baseY: height + 0.24, phase: 0 });
-      } else if (t.terrain === 'CRYSTAL') {
-        const angles = [0.6, 2.5, 4.3];
-        angles.forEach((ang, idx) => {
-          const spire = new THREE.Mesh(crystalSpireGeo, crystalMat);
-          const sc = 0.75 + (idx === 0 ? 0.35 : idx * 0.1);
-          spire.scale.set(sc * 0.75, sc * 2.1, sc * 0.75);
-          spire.position.set(Math.cos(ang) * 0.56, height + 0.16 * sc, Math.sin(ang) * 0.56);
-          spire.rotation.set(Math.sin(ang) * 0.22, ang, -Math.cos(ang) * 0.22);
-          spire.castShadow = true;
-          g.add(spire);
-        });
-      } else if (t.terrain === 'HARBOR') {
-        const pier = new THREE.Mesh(pierGeo, woodMat);
-        pier.position.set(0.42, height + 0.03, 0.36);
-        pier.rotation.y = -0.5;
-        g.add(pier);
-
-        const boat = new THREE.Group();
-        boat.add(new THREE.Mesh(boatHullGeo, woodMat));
-        const mast = new THREE.Mesh(boatMastGeo, woodMat);
-        mast.position.y = 0.18;
-        boat.add(mast);
-        const sail = new THREE.Mesh(boatSailGeo, sailMat);
-        sail.position.set(0.04, 0.2, 0);
-        sail.rotation.y = Math.PI / 4;
-        boat.add(sail);
-        const boatY = height + 0.08;
-        boat.position.set(-0.46, boatY, 0.42);
-        boat.rotation.y = hash01(t.q, t.r, 41) * Math.PI * 2;
-        g.add(boat);
-        R.animatedDecor.push({ obj: boat, kind: 'boat', baseY: boatY, phase: t.q * 1.3 + t.r });
-      } else if (t.terrain === 'LANDMARK') {
-        for (const sideSign of [-1, 1]) {
-          const p = new THREE.Mesh(pillarGeo, stoneMat);
-          p.position.set(sideSign * 0.54, height + 0.22, -0.34);
-          p.castShadow = true;
-          g.add(p);
-        }
-      } else if (t.terrain === 'FOG_RUINS') {
-        for (let mi = 0; mi < 2; mi++) {
-          const ob = new THREE.Mesh(pillarGeo, mossMat);
-          ob.scale.set(1.05, 0.8 + mi * 0.35, 1.05);
-          ob.position.set(mi === 0 ? -0.52 : 0.52, height + 0.16, mi === 0 ? -0.26 : 0.24);
-          ob.rotation.z = mi === 0 ? 0.12 : -0.15;
-          ob.castShadow = true;
-          g.add(ob);
-        }
-      } else if (bio) {
-        // 풍경 소품: 작게, 칸 가장자리 쪽에 모아 가운데(표식·배지 자리)를 비운다.
-        // 팀이 칠한 칸에도 숲·언덕은 남긴다 (땅 모양은 그대로, 색만 바뀐다).
-        const side = bio.jitter * Math.PI * 2;
-        if (bio.river.length) {
-          // 강 칸은 물길이 잘 보이게 소품을 두지 않는다
-        } else {
-          const put = (kind: TreeKind, ang: number, dist: number, scale: number, turn: number) => {
-            const m = new THREE.Mesh((owner ? vividProps : quietProps)[kind], propMat);
-            m.scale.setScalar(scale);
-            m.position.set(Math.cos(ang) * dist, height, Math.sin(ang) * dist);
-            m.rotation.y = turn;
-            m.castShadow = true;
-            g.add(m);
-          };
-          if (bio.biome === 'FOREST') {
-            // 팀 칸에는 나무를 2그루만 두어 칠한 색이 넓게 보이게 한다
-            const n = owner ? 2 : 6;
-            for (let k = 0; k < n; k++) {
-              const ang = side + (k - (n - 1) / 2) * 0.62;
-              const dist = 0.46 + hash01(t.q + k, t.r, 61) * 0.24;
-              const pick = hash01(t.q + k, t.r - k, 64);
-              put(pick < 0.52 ? 'pine' : pick < 0.86 ? 'round' : pick < 0.94 ? 'autumn' : 'blossom', ang, dist, 1.05 + hash01(t.q, t.r + k, 62) * 0.6, k * 1.9);
-            }
-            if (!owner) put('mushroom', side + 3.1, 0.5, 0.95, bio.jitter * 6);
-          } else if (bio.biome === 'HIGHLAND') {
-            const n = owner ? 1 : 2;
-            for (let k = 0; k < n; k++) {
-              const ang = side + k * 0.95;
-              const dist = 0.38 + k * 0.16;
-              const peak = new THREE.Mesh((owner ? vividPeaks : quietPeaks)[(k + Math.floor(bio.jitter * 10)) % 2], peakMat);
-              const hs = k === 0 ? 1.3 : 0.85;
-              peak.scale.set(hs, hs * (0.95 + bio.jitter * 0.4), hs);
-              peak.position.set(Math.cos(ang) * dist, height, Math.sin(ang) * dist);
-              peak.rotation.y = bio.jitter * 6 + k;
-              peak.castShadow = true;
-              peak.receiveShadow = true;
-              g.add(peak);
-            }
-            if (!owner) {
-              put('boulder', side + 2.6, 0.56, 0.8, bio.jitter * 5);
-              put('pine', side + 3.7, 0.6, 0.95, 1);
-            }
-          } else if (!owner) {
-            // 평지: 꽃밭과 덤불. 칸에 따라 꽃나무 한 그루를 세운다
-            put('flowers', side, 0.5, 1.35, side);
-            put('flowers', side + 2.3, 0.56, 1.1, side + 2);
-            if (bio.jitter < 0.42) put(bio.jitter < 0.18 ? 'blossom' : 'round', side + 4.1, 0.5, 1.45, bio.jitter * 9);
-            else put('bush', side + 4.1, 0.55, 1.15, bio.jitter * 9);
-          }
-        }
+      if (bio) {
         // 강: 칸 위에 물길 띠, 낮은 칸·물로 넘어가는 변에는 작은 폭포
         if (bio.river.length) {
           // 미리 만든 강 조각 그림을 칸 윗면에 눕혀 60도 단위로 돌린다 (2D와 같은 그림)
@@ -2067,8 +1144,8 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         const dome = new THREE.Mesh(
           domeGeo,
           new THREE.MeshStandardMaterial({
-            color: '#38BDF8',
-            emissive: '#0EA5E9',
+            color: '#EAF8FF',
+            emissive: '#BDE9FF',
             emissiveIntensity: 0.4,
             roughness: 0.15,
             metalness: 0.1,
@@ -2087,9 +1164,9 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         const chest = new THREE.Group();
         // 나노바나나 보물 상자 그림 (2026-12-10 교체: 예전 상자 도형은 어설프다는 의견)
         const chestUrl = atlasAsset('item-treasure');
-        const chestMat = getMat(`sp-${chestUrl}`, () => new THREE.SpriteMaterial({ map: tex(chestUrl), transparent: true, alphaTest: 0.08, depthTest: false, depthWrite: false, toneMapped: false }));
+        const chestMat = getMat(`sp-${chestUrl}`, () => new THREE.SpriteMaterial({ map: tex(chestUrl), transparent: true, alphaTest: 0.08 }));
         const chestSp = new THREE.Sprite(chestMat);
-        chestSp.scale.set(1.05, 1.05, 1);
+        chestSp.scale.set(0.95, 0.95, 1);
         chestSp.center.set(0.5, 0.16);
         chestSp.renderOrder = 15;
         chest.add(chestSp);
@@ -2119,7 +1196,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         }
         const qMat = getMat('sp-treasure-q2', () => new THREE.SpriteMaterial({ map: R.textures.get('treasure-q')!, transparent: true, depthTest: false }));
         const q = new THREE.Sprite(qMat);
-        q.scale.set(0.2, 0.2, 1);
+        q.scale.set(0.3, 0.3, 1);
         q.position.set(0.34, 0.82, 0);
         q.renderOrder = 16;
         chest.add(q);
@@ -2169,10 +1246,10 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         const size = t.base || t.terrain === 'CAPITAL' ? 1.95 : owner ? 1.35 : 1.7;
         sp.scale.set(size, size, 1);
         sp.center.set(0.5, 0.16);
-        sp.position.set(0, ground + (t.terrain === 'CAPITAL' ? 0.1 : 0), -0.12);
+        sp.position.set(0, ground, -0.12);
         sp.renderOrder = 3;
         g.add(sp);
-        if (t.terrain !== 'CAPITAL') groundShadow(g, 0, ground, -0.1, size * 0.54, size * 0.3);
+        groundShadow(g, 0, ground, -0.1, size * 0.54, size * 0.3);
       }
       const small = (url: string, dx: number, dz: number, s = 0.62) => {
         const spMat = getMat(`sp-sm-${url}`, () => new THREE.SpriteMaterial({ map: tex(url), transparent: true, alphaTest: 0.08, depthTest: false }));
@@ -2192,7 +1269,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       });
 
       layer.add(g);
-      const tr: TileRuntime = { key: t.key, group: g, body, selGroup, top: ground, baseY: g.position.y, label: t.label, anim: null, cap, oldCap, pourAt, q: t.q, r: t.r, owner: t.owner, shown: pourAt === undefined ? t.owner : before ?? null, height, borders: [] };
+      const tr: TileRuntime = { key: t.key, group: g, selGroup, top: ground, baseY: g.position.y, label: t.label, anim: null, cap, oldCap, pourAt, q: t.q, r: t.r, owner: t.owner, shown: pourAt === undefined ? t.owner : before ?? null, height, borders: [] };
       // 이번 리빌에서 주인이 바뀐 칸만 애니메이션 (같은 리빌을 다시 그려도 반복하지 않는다)
       if (changed && flipped.has(t.key)) {
         tr.anim = 'flipped';
@@ -2206,18 +1283,8 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
 
     // 국경 띠: 바깥은 팀의 진한 색, 안쪽은 흰색. 같은 팀 칸 사이 틈은 팀 색으로 메워 영토가 한 덩어리로 보이게 한다.
     // 메운 자리는 조금 진해서 칸 수를 셀 수 있다. 이웃 배치가 같은 칸은 모양을 함께 쓴다.
-    const bandGeos = new Map<string, THREE.BufferGeometry>();
-    const band = (kind: string, sides: number[], from: number, to: number, high: number) => {
-      const id = `${kind}-${sides.join('')}`;
-      let geo = bandGeos.get(id);
-      if (!geo) {
-        geo = borderGeometry(sides, CELL_R, from, to, -0.1, high);
-        bandGeos.set(id, geo);
-        layer.userData.geos.push(geo);
-      }
-      return geo;
-    };
-    const borderInMat = getMat('border-in', () => new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.5, emissive: '#FFFFFF', emissiveIntensity: 0.25, side: THREE.DoubleSide }));
+    const borderMat = getMat('border', () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, side: THREE.DoubleSide }));
+    const white = new THREE.Color(1.12, 1.12, 1.12);
     R.dressBorder = (tr) => {
       tr.group.remove(...tr.borders);
       tr.borders = [];
@@ -2225,21 +1292,24 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       if (!team) return;
       const look = team3d(team);
       const { border, join } = territoryEdges(tr.q, tr.r, team.id, (key) => R.tiles.get(key)?.shown);
-      const add = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
-        const m = new THREE.Mesh(geo, mat);
-        m.position.y = tr.height;
-        m.castShadow = true;
-        m.receiveShadow = true;
-        tr.group.add(m);
-        tr.borders.push(m);
-      };
-      if (join.length) {
-        add(band('join', join, 0, 0.05, 0.03), getMat(`border-join-${team.id}`, () => new THREE.MeshStandardMaterial({ color: new THREE.Color(look.top).multiplyScalar(0.62), roughness: 0.6, emissive: look.top, emissiveIntensity: 0.1, side: THREE.DoubleSide })));
-      }
-      if (border.length) {
-        add(band('out', border, 0, 0.075, 0.15), getMat(`border-out-${team.id}`, () => new THREE.MeshStandardMaterial({ color: look.rim, roughness: 0.6, side: THREE.DoubleSide })));
-        add(band('in', border, 0.075, 0.185, 0.12), borderInMat);
-      }
+      if (!border.length && !join.length) return;
+      const geo = getGeo(`border-${look.top}-${join.join('')}-${border.join('')}`, () => {
+        const parts: THREE.BufferGeometry[] = [];
+        if (join.length) parts.push(tintGeometry(borderGeometry(join, CELL_R, 0, 0.05, -0.1, 0.03), new THREE.Color(look.top).multiplyScalar(0.7)));
+        if (border.length) {
+          parts.push(tintGeometry(borderGeometry(border, CELL_R, 0, 0.075, -0.1, 0.15), new THREE.Color(look.rim)));
+          parts.push(tintGeometry(borderGeometry(border, CELL_R, 0.075, 0.175, -0.1, 0.12), white));
+        }
+        const merged = mergeGeometries(parts)!;
+        parts.forEach((part) => part.dispose());
+        return merged;
+      });
+      const m = new THREE.Mesh(geo, borderMat);
+      m.position.y = tr.height;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      tr.group.add(m);
+      tr.borders.push(m);
     };
     for (const tr of R.tiles.values()) R.dressBorder(tr);
     prevOwner.current = new Map(tiles.map((t) => [t.key, t.owner]));
@@ -2360,13 +1430,12 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
 
   const togglePaint = () => {
     const R = rt.current;
-    // 화면에 적용된 단계가 기준이다. 자동으로 꺼진 뒤에 누르면 다시 켜진다.
-    const next = R.fxLevel === 0;
-    savePaintFx(next ? 'on' : 'off');
-    R.fxLevel = next ? 2 : 0;
+    const next = R.fxLevel < 2;
+    savePaintFx(next ? 'on' : 'auto');
+    R.fxLevel = next ? 2 : 1;
+    R.fxAuto = !next;
     setFxLevel(R.fxLevel);
-    setFxAuto(false);
-    R.fxAuto = false;
+    R.applyQuality?.();
     R.dirty = true;
   };
 
@@ -2506,26 +1575,14 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
   );
 };
 
-function disposeGroup(
-  g: THREE.Group,
-  disposeTextures = false,
-  sharedMats?: Map<string, THREE.Material>,
-) {
-  const geos = (g.userData.geos as THREE.BufferGeometry[] | undefined) ?? [];
-  const sharedSet = sharedMats ? new Set(sharedMats.values()) : null;
+/** 칸 묶음을 비운다. 모양은 geoCache, 함께 쓰는 재질은 matCache가 들고 있으므로 여기서는 그 밖의 재질만 버린다. */
+function disposeGroup(g: THREE.Group, sharedMats: Map<string, THREE.Material>) {
+  const shared = new Set(sharedMats.values());
   g.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (mesh.isMesh || (o as THREE.Sprite).isSprite) {
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      mats.forEach((m) => {
-        if (!m || sharedSet?.has(m)) return;
-        if (disposeTextures) (m as THREE.MeshStandardMaterial).map?.dispose();
-        m.dispose();
-      });
-      if (mesh.isMesh && !geos.includes(mesh.geometry)) mesh.geometry.dispose();
-    }
+    if (!mesh.isMesh && !(o as THREE.Sprite).isSprite) return;
+    (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach((m) => m && !shared.has(m) && m.dispose());
   });
-  geos.forEach((geo) => geo.dispose());
   g.clear();
 }
 
