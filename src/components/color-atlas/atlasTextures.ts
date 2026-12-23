@@ -264,10 +264,11 @@ export function terrainTopTexture(terrain: string, baseHex: string): SurfaceTex 
   return finish(color.c, bump.c);
 }
 
-/** 색각 보조 무늬: 색을 구별하기 어려워도 팀을 알아볼 수 있게 한다. */
-function drawTeamPattern(g: CanvasRenderingContext2D, size: number, pattern: string | undefined) {
-  g.fillStyle = 'rgba(255,255,255,0.34)';
-  g.strokeStyle = 'rgba(255,255,255,0.38)';
+/** 색각 보조 무늬: 색을 구별하기 어려워도 팀을 알아볼 수 있게 한다. 흰색은 팀 색을 옅게 해서, 같은 팀의 진한 색(ink)으로 그린다. */
+function drawTeamPattern(g: CanvasRenderingContext2D, size: number, pattern: string | undefined, ink: string) {
+  const rgb = hexToRgb(ink).join(',');
+  g.fillStyle = `rgba(${rgb},0.3)`;
+  g.strokeStyle = `rgba(${rgb},0.34)`;
   if (pattern === 'diag') {
     g.lineWidth = 12;
     for (let i = -size; i < size * 2; i += 34) {
@@ -323,7 +324,7 @@ export function teamTopTexture(main: string, border: string, pattern: string | u
     return [...c, clamp255(120 + stroke * 90 - rimK * 60)];
   });
   const g = color.g;
-  drawTeamPattern(g, size, pattern);
+  drawTeamPattern(g, size, pattern, border);
   // 물감 튄 자국 몇 개
   for (let i = 0; i < 7; i++) {
     const x = cx + (hash01(i, 1, base[0]) - 0.5) * size * 0.9;
@@ -491,7 +492,7 @@ export function thickPaintTexture(main: string, border: string, pattern: string 
   const cv = s.map.image as HTMLCanvasElement;
   const g = cv.getContext('2d')!;
   dabStrokes(s, [main, tone(1.16), tone(0.86), tone(1.06)], { count: 70, length: 58, width: 24, seed: 306, alpha: 0.42 });
-  drawTeamPattern(g, cv.width, pattern);
+  drawTeamPattern(g, cv.width, pattern, border);
   const cx = cv.width / 2;
   const grd = g.createRadialGradient(cx, cx, cx * 0.7, cx, cx, cx);
   grd.addColorStop(0, `rgba(${hexToRgb(border).join(',')},0)`);
