@@ -369,6 +369,21 @@
 .rl.is-commit .tn-rival > :first-child {
   grid-row: 1 / 3;
 }
+.tn-bounty {
+  grid-column: 2 / -1;
+  font-style: normal;
+  font-weight: 800;
+  font-size: 13px;
+  color: #a34a00;
+}
+.rl.is-commit .tn-rival.is-ahead > :first-child {
+  grid-row: 1;
+  justify-self: start;
+}
+.rl.is-commit .tn-bounty {
+  grid-area: 2 / 1;
+  font-size: 12px;
+}
 .rl .tn-rival:disabled {
   opacity: 1;
 }

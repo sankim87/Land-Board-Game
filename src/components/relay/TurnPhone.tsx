@@ -6,6 +6,7 @@ import type { StudentPrivateView } from '@junction/shared/types.js';
 import type { TurnPrivate } from '@junction/shared/relayTurns.js';
 import {
   BARRIER_COST,
+  BLOCK_POINTS,
   BREAK_COST,
   COAL,
   HAZARDS,
@@ -293,12 +294,14 @@ export function TurnPhone({
       )}
     </>
   );
+  /** 막기 점수를 받을 수 있는 앞선 상대 */
+  const ahead = (id: string) => b.trains.find((o) => o.id === id)!.score > t.score;
   const rivals = (
     <div className="tn-rivals">
       {own.rivals.map((x) => (
         <button
           key={x.id}
-          className="tn-rival"
+          className={'tn-rival' + (ahead(x.id) ? ' is-ahead' : '')}
           aria-pressed={spy === x.id}
           disabled={r.stage !== 'commit' && !x.lastRoute.length}
           onClick={() => setSpy(spy === x.id ? null : x.id)}
@@ -311,6 +314,7 @@ export function TurnPhone({
             {x.destination ? code(b, x.destination) + '까지 ' + x.distance + '칸' : '목적지 고르는 중'}
           </span>
           <small>{x.lastRoute.length ? (spy === x.id ? '닫기' : '지난 길') : ''}</small>
+          {ahead(x.id) && <em className="tn-bounty">막기 +{BLOCK_POINTS}점</em>}
         </button>
       ))}
     </div>
@@ -449,7 +453,7 @@ export function TurnPhone({
       </p>
       <p>
         길막기에는 내가 캔 석탄 1칸을 써요. 내가 캔 석탄은 {own.lumps}칸이에요. 우리 바리케이드에 부딪힌 열차는 {BREAK_COST}칸을 우리에게
-        내요.
+        내요. 우리보다 점수가 높은 열차가 뚫으면 {BLOCK_POINTS}점도 받아요.
       </p>
       {risky > 0 && (
         <p>
