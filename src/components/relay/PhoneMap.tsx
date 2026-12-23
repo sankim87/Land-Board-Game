@@ -310,7 +310,7 @@ export function PhoneMap({
       {gone && (
         <button
           className="pm-goal"
-          style={{ left: edgeAt(gone.x, cam.x, w, 17), top: edgeAt(gone.y, cam.y, h, 12) }}
+          style={{ left: edgeAt(gone.x, cam.x, w, 19), top: edgeAt(gone.y, cam.y, h, 12) }}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={() => {
             setFree(true);
@@ -324,7 +324,7 @@ export function PhoneMap({
             height={16}
             style={{ transform: `rotate(${Math.atan2(gone.y - cam.y, gone.x - cam.x)}rad)` }}
           >
-            <path d="M2 1L15 8L2 15Z" fill="currentColor" />
+            <path d="M1 5.5H7V1L15 8L7 15V10.5H1Z" fill="currentColor" />
           </svg>
           목적지 {map.stations[me.destination!].code}
         </button>
