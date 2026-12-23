@@ -27,7 +27,12 @@ export function useMeteorStage(pub: AtlasPublicView | null, tiles: PublicTile[])
     if (!pub) return undefined;
     const first = !seen.current;
     seen.current = true;
-    if (!key) return undefined;
+    if (!key) {
+      // "다시 하기"로 새 게임을 열면 같은 라운드 번호가 또 나온다
+      setLandedKey(null);
+      setSkipKey(null);
+      return undefined;
+    }
     if (first) {
       setSkipKey(key);
       return undefined;

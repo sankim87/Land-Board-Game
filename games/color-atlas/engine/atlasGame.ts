@@ -881,7 +881,8 @@ export function setMaxRounds(s: AtlasState, n: number, now: number): ActionResul
     // 피버(마지막 라운드)·블라인드 구간이 바뀔 수 있으니 점수를 다시 계산한다.
     recomputeScores(s);
     pushLog(s, now, `선생님이 라운드를 ${before} → ${next}로 ${next > before ? '늘렸어요' : '줄였어요'}.`);
-    if (s.meteor?.round === s.maxRounds) {
+    // 리빌이 시작됐으면 이미 떨어진 뒤라서 거둘 수 없다
+    if (s.meteor?.round === s.maxRounds && s.phase !== 'REVEAL') {
       s.meteor = null;
       pushLog(s, now, '남은 라운드가 없어 운석이 비껴갔어요.');
     }

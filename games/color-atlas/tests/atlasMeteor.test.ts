@@ -183,6 +183,17 @@ describe('운석 경보', () => {
     expect(meteorStep(g).i).toBe(-1);
   });
 
+  it('리빌 중에 라운드를 줄이면 이미 떨어진 운석을 비껴갔다고 하지 않는다', () => {
+    const { g, rng } = alarm();
+    g.roundSolved = g.meteor!.goal;
+    toReveal(g, rng);
+    setMaxRounds(g, 3, T);
+    expect(g.log.some((l) => l.text.includes('비껴갔어요'))).toBe(false);
+    setMaxRounds(g, 5, T);
+    advancePhase(g, T, rng);
+    expect(projectPublic(g, T).meteor!.star).toBe(g.meteor!.star);
+  });
+
   it('옛 저장본도 이어서 진행한다', () => {
     const { g, rng } = game();
     round(g, rng);
