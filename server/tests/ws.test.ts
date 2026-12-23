@@ -200,6 +200,8 @@ describe('WebSocket 3-Role Switching & State Projection Integration', () => {
         'teacher:advancePhase',
         'student:relayAnswer',
         'student:turnReady',
+        'student:turnGuess',
+        'student:turnWhistle',
         'student:turnPay',
         'student:turnDestination',
         'student:turnRoute',

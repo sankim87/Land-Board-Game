@@ -1,13 +1,14 @@
 // 관람 자막: 지금 장면 모둠의 상황판, 사건 자막, 이번 턴 결과표.
 import { useLayoutEffect, useReducer, useRef } from 'react';
 import { BREAK_COST, HAZARDS, type HazardKind, type TurnAct } from '@junction/shared/relayTurns.js';
-import { actStatus } from '../board/actScene.js';
+import { actStatus, raceStatus } from '../board/actScene.js';
 import { competitionRank } from './RelayStage.js';
 import './turn-show.css';
 import { code, Tag, type Board } from './RelayParts.js';
 
-/** 장면이 시작된 뒤 지난 초. 상황판이 바뀌는 순간에만 다시 그린다. */
-function useActTime(b: Board, act: TurnAct) {
+/** 장면이 시작된 뒤 지난 초. 상황판이 바뀌는 순간에만 다시 그린다. acts는 함께 시작하는 장면들이다. */
+function useActTime(b: Board, acts: TurnAct[]) {
+  const [act] = acts;
   const { clock } = b.relay!.turn;
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const got = useRef({ clock: -1, at: 0, paused: false });
@@ -20,7 +21,7 @@ function useActTime(b: Board, act: TurnAct) {
   }, [clock, paused, act.team, act.start]);
   useLayoutEffect(() => {
     if (paused) return;
-    const key = () => JSON.stringify(actStatus(act, read()));
+    const key = () => JSON.stringify(acts.map((x) => actStatus(x, read())));
     let last = key();
     const timer = setInterval(() => {
       const next = key();
@@ -28,7 +29,7 @@ function useActTime(b: Board, act: TurnAct) {
       last = next;
     }, 80);
     return () => clearInterval(timer);
-  }, [act, clock, paused]);
+  }, [act.team, act.start, clock, paused]);
   return read();
 }
 const Tags = ({ b, ids }: { b: Board; ids: string[] }) => (
@@ -53,9 +54,111 @@ const Cause = ({ b, by }: { b: Board; by: { owners: string[]; hazard?: HazardKin
 const pips = (n: number, className: string) =>
   Array.from({ length: Math.max(0, n) }, (_, i) => <i key={className + i} className={className} />);
 
+/** 모둠원 이름. 기적을 울린 학생은 노랗게 켜진다. */
+const Crew = ({ names, blown }: { names: string[]; blown: string[] }) => (
+  <span>
+    {names.map((name, i) => (
+      <span key={i} className={blown.includes(name) ? 'is-blown' : ''}>
+        {i > 0 && ' · '}
+        {name}
+      </span>
+    ))}
+  </span>
+);
+
+/** 첫 턴: 모든 열차가 함께 달리는 동안의 상황판과 자막 */
+export function RacePanel({ b, race }: { b: Board; race: TurnAct[] }) {
+  const turn = b.relay!.turn;
+  const t = useActTime(b, race);
+  const { crash, over, far, best } = raceStatus(race, t);
+  const arrived = race.flatMap((act) => act.steps.flatMap((x) => (x.kind === 'deliver' && x.at <= t && t < x.at + 2.5 ? [{ act, x }] : [])));
+  const caption = () => {
+    if (over)
+      return {
+        tone: 'is-first',
+        key: 'over',
+        body: !best.length ? (
+          '석탄이 없어 모두 쉬어요'
+        ) : (
+          <>
+            가장 멀리 간 열차 <Tags b={b} ids={best.map((a) => a.team)} />
+            <small>
+              {best.length === 1
+                ? best[0].distance + '칸 중 ' + far + '칸 전진! ' + (best[0].distance > far ? '다음 턴에 ' + (best[0].distance - far) + '칸 남았어요' : '목적지에 도착했어요')
+                : far + '칸씩 전진했어요'}
+            </small>
+          </>
+        ),
+      };
+    if (crash.length) {
+      const { step } = crash[0];
+      return {
+        tone: 'is-break',
+        key: step.edge,
+        body: (
+          <>
+            <Tags b={b} ids={crash.map((c) => c.act.team)} /> {step.hazard ? '⚠' : '🚧'} <Cause b={b} by={step} />!{' '}
+            <b>{crash.every((c) => c.step.kind === 'stop') ? '멈춤' : '석탄 −' + BREAK_COST + '칸'}</b>
+            {step.owners.length > 0 && crash.some((c) => c.step.kind === 'break') && (
+              <small>
+                낸 석탄은 <Tags b={b} ids={step.owners} />가 받아요
+              </small>
+            )}
+          </>
+        ),
+      };
+    }
+    if (arrived.length)
+      return {
+        tone: 'is-deliver',
+        key: 'in' + arrived[0].act.team,
+        body: arrived.map(({ act, x }) => (
+          <span key={act.team}>
+            <Tag b={b} id={act.team} /> {code(b, x.station)} {x.first ? '첫 도착!' : '도착!'} <b>+{x.points}점</b>{' '}
+          </span>
+        )),
+      };
+    return t < 2 ? { tone: 'is-short', key: 'go', body: '첫 턴! 모두 함께 출발해요' } : null;
+  };
+  const line = caption();
+  return (
+    <>
+      <section className="tn-race" aria-label="열차별 이동">
+        {race.map((act) => {
+          const s = actStatus(act, t);
+          const left = act.distance - s.done;
+          const lead = over && best.includes(act);
+          const blown = turn.whistles.filter((w) => w.team === act.team).map((w) => w.name);
+          const crew = b.relay!.teams.find((x) => x.id === act.team)!;
+          return (
+            <div key={act.team} className={lead ? 'is-best' : ''} style={{ ['--team' as string]: b.trains.find((x) => x.id === act.team)!.color }}>
+              <p>
+                <Tag b={b} id={act.team} />
+                {/* 자리가 좁으므로 기적을 울린 학생이 있으면 그 이름만 쓴다. */}
+                {blown.length ? <span className="is-blown">빵! {blown.join(' · ')}</span> : <Crew names={crew.miners} blown={[]} />}
+                <b>{left > 0 ? left + '칸 남음' : '도착!'}</b>
+              </p>
+              <div className="tn-way" role="img" aria-label={act.distance + '칸 중 ' + s.done + '칸 이동'}>
+                {pips(s.done, 'is-done')}
+                {pips(left, '')}
+                <em>⚑</em>
+              </div>
+            </div>
+          );
+        })}
+      </section>
+      {line && (
+        <div className={'tn-line-up ' + line.tone} role="status" key={line.key}>
+          <p>{line.body}</p>
+        </div>
+      )}
+    </>
+  );
+}
+
 export function ActPanel({ b, act }: { b: Board; act: TurnAct }) {
   const turn = b.relay!.turn;
-  const s = actStatus(act, useActTime(b, act));
+  const s = actStatus(act, useActTime(b, [act]));
   const train = b.trains.find((t) => t.id === act.team)!;
   const crew = b.relay!.teams.find((t) => t.id === act.team)!;
   const goal = act.goal ? code(b, act.goal) : '';
@@ -87,7 +190,9 @@ export function ActPanel({ b, act }: { b: Board; act: TurnAct }) {
                 <Cause b={b} by={stop} /> 때문에 막혔어요
               </>
             ) : act.steps.length ? (
-              '석탄을 다 썼어요'
+              <>
+                {act.distance}칸 중 <b>{s.done}칸 전진!</b>
+              </>
             ) : (
               '석탄이 없어 쉬어요'
             )}
@@ -144,7 +249,7 @@ export function ActPanel({ b, act }: { b: Board; act: TurnAct }) {
           return (
             <li key={id} className={now ? 'is-now' : past ? 'is-past' : ''} aria-current={now ? 'step' : undefined}>
               <Tag b={b} id={id} />
-              {past && <span>{got?.kind === 'deliver' ? '+' + got.points : '이동 중'}</span>}
+              {past && <span>{got?.kind === 'deliver' ? '+' + got.points : turn.teams.find((x) => x.id === id)!.route.length - turn.teams.find((x) => x.id === id)!.done + '칸 남음'}</span>}
             </li>
           );
         })}
@@ -152,7 +257,7 @@ export function ActPanel({ b, act }: { b: Board; act: TurnAct }) {
       <section className="tn-act" key={act.team} style={{ ['--team' as string]: train.color, ['--ink' as string]: train.textOnColor }}>
         <h3>
           <strong>{train.numberLabel}호</strong>
-          <span>{crew.miners.join(' · ')}</span>
+          <Crew names={crew.miners} blown={turn.whistles.filter((w) => w.team === act.team).map((w) => w.name)} />
         </h3>
         <p>
           {left > 0 ? (
@@ -202,6 +307,16 @@ export function TurnResults({ b }: { b: Board }) {
   return (
     <div className={'tn-results' + (rows.length > 5 ? ' is-many' : '')} role="status">
       <strong>{b.round === b.totalRounds ? '마지막 운행 끝!' : b.round + '턴 결과'}</strong>
+      {!!turn.verdict?.best.length && (
+        <p className="tn-verdict">
+          가장 멀리 간 열차 <Tags b={b} ids={turn.verdict.best} /> {turn.verdict.far}칸
+          {turn.verdict.picks > 0 && (
+            <>
+              {' · '}예측 적중 {turn.verdict.picks}명 중 <b>{turn.verdict.hits}명</b>
+            </>
+          )}
+        </p>
+      )}
       <table>
         <thead>
           <tr>
