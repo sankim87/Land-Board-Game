@@ -118,6 +118,12 @@ export interface SupportGrant {
   teams: Array<{ teamId: TeamId; missing: number; total: number; shares: Record<string, number> }>;
 }
 
+/**
+ * 번짐: 점령 출격에 물감 20을 더 쓰면, 고른 칸과 맞닿은 빈 땅 1칸에도 함께 출격한다 (한 사람이 라운드에 1번).
+ * 자유롭게 나누면 물감을 모으는 작전이 사라져서(모의 대전), 빈 땅 1칸으로 제한하고 값을 정해 두었다.
+ */
+export const SPREAD_COST = 20;
+
 export type CardKind = 'EXPRESS' | 'BOMB';
 export type MissionId = 'LAND2' | 'COOP2' | 'QUIZ6' | 'TACTIC1' | 'BOUNTY1' | 'FINISHER1';
 
@@ -190,6 +196,8 @@ export interface RoundReceipt {
   paintLeft: number;
   carryNext: number;
   card: CardKind | null;
+  /** 번짐 칸의 결과 */
+  spread?: { tileLabel: string; ok: boolean } | null;
 }
 
 export interface AtlasTile {
@@ -225,6 +233,8 @@ export interface PlayerDeployment {
   updatedAt: number;
   /** 언더독 역전 카드 사용 (점령 출격에만). */
   card?: CardKind | null;
+  /** 번짐으로 함께 칠할 빈 땅 (점령 출격에만). paint와 별도로 SPREAD_COST를 쓴다. */
+  spread?: string | null;
 }
 
 export interface AtlasPlayer {
@@ -472,7 +482,7 @@ export interface AtlasPrivateView {
   question: AskedQuestion | null;
   lastResult: AtlasPlayer['lastResult'];
   deployment: (PlayerDeployment & { gateQuestion: AskedQuestion | null }) | null;
-  teammates: Array<{ id: string; name: string; deployment: { tileKey: string; action: DeployAction; paint: number } | null }>;
+  teammates: Array<{ id: string; name: string; deployment: { tileKey: string; action: DeployAction; paint: number; spread?: string | null } | null }>;
   teamTrapKeys: string[];
   legal: { CAPTURE: string[]; SHIELD: string[]; INK_TRAP: string[] };
   lightningQuestion: AskedQuestion | null;
@@ -485,6 +495,8 @@ export interface AtlasPrivateView {
   minInvest: Record<string, number>;
   /** 급행 점프 카드로 갈 수 있는 칸 (2칸 거리 포함) */
   expressTargets: string[];
+  /** 출격할 칸마다 번짐으로 함께 칠할 수 있는 빈 땅. 비밀 출격 때만 채운다. */
+  spreadTargets: Record<string, string[]>;
   /** 출격을 확정하면 관문 퀴즈가 나오는 칸 (이번 라운드에 이미 푼 칸은 빠진다) */
   gateKeys: string[];
   teamCards: number;
@@ -518,7 +530,7 @@ export interface AtlasPrivateView {
 export type AtlasAction =
   | { type: 'quiz:pick'; difficulty: DifficultyLevel }
   | { type: 'quiz:answer'; questionId: string; answer: string }
-  | { type: 'deploy:set'; tileKey: string; action: DeployAction; paint: number; card?: CardKind | null }
+  | { type: 'deploy:set'; tileKey: string; action: DeployAction; paint: number; card?: CardKind | null; spread?: string | null }
   | { type: 'deploy:gate'; answer: string }
   | { type: 'deploy:clear' }
   | { type: 'lightning:answer'; answer: string }
@@ -751,13 +763,13 @@ function checkMissions(s: AtlasState, now: number): number {
 }
 
 /** 물감 폭탄이 함께 칠하는 이웃 2칸: 우리 땅·본부·첫 관문 칸을 빼고 점수가 높은 순, 같으면 좌표 순. */
-export function bombSplashKeys(s: AtlasState, tileKey: string, teamId: TeamId): string[] {
+export function bombSplashKeys(s: AtlasState, tileKey: string, teamId: TeamId, except?: string | null): string[] {
   const t = s.tiles[tileKey];
   if (!t) return [];
   return getNeighbors(t.q, t.r)
     .map((n: { key: string }) => s.tiles[n.key])
     .filter((x: AtlasTile | undefined): x is AtlasTile => {
-      if (!x || x.isBase || x.ownerTeamId === teamId) return false;
+      if (!x || x.isBase || x.ownerTeamId === teamId || x.key === except) return false;
       if ((x.terrain === 'CAPITAL' || x.terrain === 'CRYSTAL') && !x.firstCaptured) return false;
       return true;
     })
@@ -997,6 +1009,21 @@ function hasGate(t: AtlasTile) {
   return (t.terrain === 'CAPITAL' || t.terrain === 'CRYSTAL') && !t.firstCaptured;
 }
 
+/** 번짐으로 함께 칠할 수 있는 칸: 고른 칸과 맞닿고 우리 땅과도 맞닿은 빈 땅. 관문이 남은 칸은 빠진다. */
+export function spreadTargets(s: AtlasState, tileKey: string, teamId: TeamId, legal: string[] = legalTargets(s, teamId).CAPTURE): string[] {
+  const t = s.tiles[tileKey];
+  if (!t) return [];
+  return getNeighbors(t.q, t.r)
+    .map((n: { key: string }) => s.tiles[n.key])
+    .filter((x: AtlasTile | undefined): x is AtlasTile => Boolean(x && !x.ownerTeamId && !x.isBase && !hasGate(x) && legal.includes(x.key)))
+    .map((x: AtlasTile) => x.key);
+}
+
+/** 점령 출격으로 노리는 모든 칸 (고른 칸 + 번짐 칸) */
+function captureKeys(d: PlayerDeployment): string[] {
+  return d.spread ? [d.tileKey, d.spread] : [d.tileKey];
+}
+
 export function applyAction(
   s: AtlasState,
   playerId: string,
@@ -1090,6 +1117,11 @@ export function applyAction(
         // 팀원 합산으로 최소량을 채울 수 있으므로 개인 최소는 1로 두고, 판정에서 팀 합계를 검사한다.
         if (cost < 1) return { ok: false, error: `물감을 1 이상 걸어 주세요. (팀 합계 최소 ${min})` };
       }
+      const spread = action.action === 'CAPTURE' && action.spread ? action.spread : null;
+      if (spread) {
+        if (!spreadTargets(s, tile.key, p.teamId).includes(spread)) return { ok: false, error: '번짐은 고른 칸과 우리 땅에 모두 맞닿은 빈 땅에만 쓸 수 있어요.' };
+        if (cost + SPREAD_COST > p.paint) return { ok: false, error: `번짐에 물감 ${SPREAD_COST}이 더 필요해요. (보유 ${p.paint})` };
+      }
       const needsGate = action.action === 'CAPTURE' && hasGate(tile);
       let gateQuestionId: string | null = null;
       let gateCorrect: boolean | null = null;
@@ -1107,11 +1139,11 @@ export function applyAction(
           p.gateResults[tile.key] = { questionId: gateQuestionId, correct: null };
         }
       }
-      p.deployment = { tileKey: tile.key, action: action.action, paint: cost, gateQuestionId, gateCorrect, updatedAt: now, card };
+      p.deployment = { tileKey: tile.key, action: action.action, paint: cost, gateQuestionId, gateCorrect, updatedAt: now, card, spread };
       s.seq += 1;
       return {
         ok: true,
-        notice: needsGate && gateCorrect === null ? '관문 퀴즈를 풀어야 출격이 확정돼요.' : `${tile.label} 출격 등록${card ? (card === 'EXPRESS' ? ' · 급행 점프' : ' · 물감 폭탄') : ''}`,
+        notice: needsGate && gateCorrect === null ? '관문 퀴즈를 풀어야 출격이 확정돼요.' : `${tile.label} 출격 등록${card ? (card === 'EXPRESS' ? ' · 급행 점프' : ' · 물감 폭탄') : ''}${spread ? ` · ${s.tiles[spread].label} 번짐` : ''}`,
       };
     }
     case 'deploy:gate': {
@@ -1225,7 +1257,7 @@ export function applyAction(
       if (!s.teams.some((t) => t.id === action.teamId) || action.teamId === p.teamId) return { ok: false, error: '엿볼 팀을 다시 골라 주세요.' };
       // 등록된 출격을 칸별로 센다. 행동 종류(점령·방어·함정)는 알려 주지 않는다.
       const counts = new Map<string, number>();
-      for (const m of playersOf(s, action.teamId)) if (m.deployment) counts.set(m.deployment.tileKey, (counts.get(m.deployment.tileKey) ?? 0) + 1);
+      for (const m of playersOf(s, action.teamId)) if (m.deployment) for (const k of captureKeys(m.deployment)) counts.set(k, (counts.get(k) ?? 0) + 1);
       p.paint -= SCOUT_COST;
       p.scout = {
         round: s.round,
@@ -1236,7 +1268,7 @@ export function applyAction(
           .map(([tileKey, count]) => ({ tileKey, label: s.tiles[tileKey]?.label ?? tileKey, count })),
       };
       // 출격 초안에 건 물감이 남은 물감보다 많으면 맞춘다
-      if (p.deployment?.action === 'CAPTURE' && p.deployment.paint > p.paint) p.deployment.paint = p.paint;
+      clampDraft(p);
       s.seq += 1;
       return { ok: true, notice: p.scout.tiles.length ? `망원경으로 ${teamName(s, action.teamId)}의 출격 칸을 봤어요.` : `${teamName(s, action.teamId)}은 아직 아무 칸도 등록하지 않았어요.` };
     }
@@ -1254,7 +1286,7 @@ export function applyAction(
       p.paint -= GIFT_AMOUNT;
       to.paint += GIFT_AMOUNT;
       p.giftRound = s.round;
-      if (p.deployment?.action === 'CAPTURE' && p.deployment.paint > p.paint) p.deployment.paint = p.paint;
+      clampDraft(p);
       pushLog(s, now, `${teamName(s, p.teamId)} 물감 후원! ${p.name} → ${to.name} +${GIFT_AMOUNT}`);
       s.seq += 1;
       return { ok: true, notice: `${to.name} 님에게 물감 ${GIFT_AMOUNT}을 보냈어요.` };
@@ -1272,10 +1304,17 @@ export function applyAction(
   }
 }
 
+/** 상점에서 물감을 쓴 뒤, 등록한 점령 출격의 물감을 남은 물감에 맞춘다. 번짐 값은 남겨 둔다. */
+function clampDraft(p: AtlasPlayer) {
+  const d = p.deployment;
+  if (d?.action === 'CAPTURE') d.paint = Math.min(d.paint, p.paint - (d.spread ? SPREAD_COST : 0));
+}
+
 /** 방어·함정 출격은 값이 정해져 있다. 상점에서 물감을 쓴 뒤에도 그 값은 남아야 한다. */
 function fixedDeployCost(p: AtlasPlayer) {
   const a = p.deployment?.action;
-  return a === 'SHIELD' ? SHIELD_COST : a === 'INK_TRAP' ? INK_TRAP_COST : 0;
+  // 번짐을 등록했으면 그 값과 고른 칸에 걸 물감 1을 남긴다
+  return a === 'SHIELD' ? SHIELD_COST : a === 'INK_TRAP' ? INK_TRAP_COST : p.deployment?.spread ? SPREAD_COST + 1 : 0;
 }
 
 /** 후원받을 팀원: 나를 뺀 팀원 중 물감이 가장 적은 사람 (같으면 이름순). */
@@ -1365,21 +1404,26 @@ function captureDeployments(s: AtlasState) {
   return Object.values(s.players).filter((p) => p.deployment?.action === 'CAPTURE');
 }
 
-/** 2팀 이상이 같은 타일에 출격했거나, 남의 땅을 공격하면서 주인 팀도 수비 출격한 타일 */
+/**
+ * 2팀 이상이 같은 타일에 출격했거나, 남의 땅을 공격하면서 주인 팀도 수비 출격한 타일.
+ * 번짐끼리만 부딪힌 칸은 뺀다. 번개 퀴즈를 풀 학생이 없기 때문이다 (판정은 똑같이 한다).
+ */
 function contestedTileKeys(s: AtlasState): Set<string> {
   const byTile = new Map<string, Set<TeamId>>();
   for (const p of captureDeployments(s)) {
-    const k = p.deployment!.tileKey;
-    if (!byTile.has(k)) byTile.set(k, new Set());
-    byTile.get(k)!.add(p.teamId);
+    for (const k of captureKeys(p.deployment!)) {
+      if (!byTile.has(k)) byTile.set(k, new Set());
+      byTile.get(k)!.add(p.teamId);
+    }
   }
-  return new Set([...byTile.entries()].filter(([, teams]) => teams.size >= 2).map(([k]) => k));
+  const direct = new Set(captureDeployments(s).map((p) => p.deployment!.tileKey));
+  return new Set([...byTile.entries()].filter(([k, teams]) => teams.size >= 2 && direct.has(k)).map(([k]) => k));
 }
 
 /** 여러 칸에서 부딪히면 팀이 많은 칸, 그다음 점수가 큰 칸을 대표 대결로 보여 준다. */
 function mainDuel(s: AtlasState, keys: Set<string>): LightningDuel | null {
   const points = (k: string) => (TERRAIN_META as any)[s.tiles[k].terrain]?.points ?? 0;
-  const fighters = (id: TeamId, key: string) => captureDeployments(s).filter((p) => p.teamId === id && p.deployment!.tileKey === key).length;
+  const fighters = (id: TeamId, key: string) => captureDeployments(s).filter((p) => p.teamId === id && captureKeys(p.deployment!).includes(key)).length;
   const list = [...keys].map((key) => ({
     key,
     label: s.tiles[key].label,
@@ -1692,11 +1736,17 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
       lightningQuizCorrect: p.lightningCorrect === true,
     };
     deployments.push({ ...base, tileKey: d.tileKey, gateQuizCorrect: d.gateCorrect === true });
+    // 번짐 칸은 정해진 물감으로 싸운다. 번개 정답은 직접 고른 칸에만 붙는다.
+    const spread = d.spread && p.paint >= SPREAD_COST ? d.spread : null;
+    if (spread) {
+      p.paint -= SPREAD_COST;
+      deployments.push({ ...base, tileKey: spread, investedPaint: SPREAD_COST, lightningQuizCorrect: false, gateQuizCorrect: false });
+    }
     if (cardOk && d.card) {
       s.teamCards[p.teamId] -= 1;
       usedCards.push({ teamId: p.teamId, kind: d.card, player: p });
       if (d.card === 'BOMB') {
-        const extra = bombSplashKeys(s, d.tileKey, p.teamId);
+        const extra = bombSplashKeys(s, d.tileKey, p.teamId, spread);
         splashOf.set(p.id, extra);
         for (const k of extra) deployments.push({ ...base, tileKey: k, lightningQuizCorrect: false, gateQuizCorrect: false });
       }
@@ -1705,6 +1755,8 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
   for (const c of usedCards) {
     lines.push(`${teamName(s, c.teamId)} 역전 카드: ${c.kind === 'EXPRESS' ? '급행 점프' : '물감 폭탄'}`);
   }
+  // 비밀 미션과 어워드는 직접 고른 칸만 센다. 번짐까지 세면 "2번" 미션이 한 라운드에 끝난다.
+  const isSpread = (id: string, key: string) => s.players[id].deployment?.spread === key;
   // 협동 출격 기록 (같은 칸·같은 팀 2명 이상)
   const byTileTeam = new Map<string, string[]>();
   for (const d of deployments) {
@@ -1713,8 +1765,8 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
     const arr = byTileTeam.get(k)!;
     if (!arr.includes(d.playerId)) arr.push(d.playerId);
   }
-  for (const ids of byTileTeam.values()) {
-    if (ids.length >= 2) for (const id of ids) s.players[id].stats.coop += 1;
+  for (const [k, ids] of byTileTeam) {
+    if (ids.length >= 2) for (const id of ids) if (!isSpread(id, k.split('|')[0])) s.players[id].stats.coop += 1;
   }
   const contributors = (tileKey: string, teamId: TeamId) => byTileTeam.get(`${tileKey}|${teamId}`) ?? [];
   // 무효가 된 급행 점프를 빼면 한 팀만 남는 칸은 대결이 아니다
@@ -1774,10 +1826,10 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
           for (const id of contributors(e.tileKey, e.winnerTeamId)) {
             const st = s.players[id].stats;
             st.captures += 1;
-            if (tile.terrain === 'MEADOW' || tile.terrain === 'LANDMARK') st.landCaptures += 1;
+            if ((tile.terrain === 'MEADOW' || tile.terrain === 'LANDMARK') && !isSpread(id, e.tileKey)) st.landCaptures += 1;
             if (prevOwner && prevOwner !== e.winnerTeamId) st.reversals += 1;
             if (bountyTeam && prevOwner === bountyTeam) st.bountyTakes += 1;
-            if (e.type === 'CONFLICT_RESOLVED' && s.players[id].lightningCorrect) st.lightningWins += 1;
+            if (e.type === 'CONFLICT_RESOLVED' && s.players[id].lightningCorrect && !isSpread(id, e.tileKey)) st.lightningWins += 1;
           }
         }
         if (e.type === 'CONFLICT_RESOLVED') {
@@ -1815,7 +1867,7 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
           for (const pid of v.playerIds ?? []) {
             const victim = s.players[pid];
             const d = victim?.deployment;
-            if (victim && d) victim.paint = Math.max(0, victim.paint - Math.ceil(d.paint * 0.5));
+            if (victim && d) victim.paint = Math.max(0, victim.paint - Math.ceil((isSpread(pid, e.tileKey) ? SPREAD_COST : d.paint) * 0.5));
           }
         }
         lines.push(`${e.tileLabel} 먹물 함정! ${e.victims.map((v: any) => teamName(s, v.teamId)).join('·')} 출격 실패`);
@@ -1972,7 +2024,10 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
     }
     const box = won ? treasures.find((x) => x.tileKey === d.tileKey && x.teamId === p.teamId) : undefined;
     if (box) detail += ` 보물 상자를 열었어요: ${box.title}.`;
-    p.receipt = { ...base, action: 'CAPTURE', tileLabel: label, ok: Boolean(won) && !voidExpress.has(p.id), headline, detail: detail.trim() };
+    const spreadTile = d.spread && !voidExpress.has(p.id) ? tiles.get(d.spread) : undefined;
+    const spread = spreadTile ? { tileLabel: spreadTile.label, ok: spreadTile.ownerTeamId === p.teamId } : null;
+    if (spread) detail += spread.ok ? ` ${spread.tileLabel}까지 번져 함께 칠했어요.` : ` ${spread.tileLabel} 번짐은 막혔어요.`;
+    p.receipt = { ...base, spread, action: 'CAPTURE', tileLabel: label, ok: Boolean(won) && !voidExpress.has(p.id), headline, detail: detail.trim() };
   }
 
   const newlyDone = checkMissions(s, now);
@@ -2003,7 +2058,11 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
   const last = steps.length - 1;
   const stepOf = (kind: RevealStep['kind']) => steps.findIndex((x) => x.kind === kind);
   const openAt = (p: AtlasPlayer) => {
-    const key = p.deployment?.tileKey;
+    const d = p.deployment;
+    // 영수증에 두 칸의 결과가 함께 적히므로 늦게 공개되는 칸에 맞춘다
+    return d ? Math.max(...captureKeys(d).map((k) => sceneOf(p, k))) : sceneOf(p);
+  };
+  const sceneOf = (p: AtlasPlayer, key?: string) => {
     if (key && flippedKeys.includes(key)) return stepOf('flip');
     if (key && duels.some((d) => d.key === key)) return steps.findIndex((x) => x.kind === 'duel' && x.duels?.[0]?.key === key);
     const mine = steps.findIndex((x) => x.kind === 'team' && x.teamId === p.teamId);
@@ -2137,7 +2196,9 @@ function runBots(s: AtlasState, now: number, rng: () => number) {
         const pool = legal.CAPTURE.slice().sort((a, b) => scoreOf(b) - scoreOf(a) + (rng() - 0.5) * 20);
         const target = joinable.length && rng() < 0.6 ? joinable[0] : pool[0];
         const useCard = (s.teamCards[p.teamId] ?? 0) > 0 && !cardReservedBy(s, p.teamId, p.id) && rng() < 0.5 ? ('BOMB' as const) : null;
-        applyAction(s, p.id, { type: 'deploy:set', tileKey: target, action: 'CAPTURE', paint: p.paint, card: useCard }, now, rng);
+        const side = p.paint >= minInvestFor(s.tiles[target].terrain) + SPREAD_COST && rng() < 0.5 ? spreadTargets(s, target, p.teamId, legal.CAPTURE).filter((k) => !mates.includes(k)) : [];
+        const spread = side.sort((a, b) => scoreOf(b) - scoreOf(a))[0] ?? null;
+        applyAction(s, p.id, { type: 'deploy:set', tileKey: target, action: 'CAPTURE', paint: p.paint - (spread ? SPREAD_COST : 0), card: useCard, spread }, now, rng);
       }
     } else if (s.phase === 'LIGHTNING') {
       if (p.lightningQuestionId && p.lightningCorrect === null) {
@@ -2314,7 +2375,7 @@ export function projectPrivate(s: AtlasState, playerId: string): AtlasPrivateVie
     deployment: p.deployment ? { ...p.deployment, gateQuestion: gq && p.deployment.gateCorrect === null ? ask(gq, choiceSeed(p, gq.id)) : null } : null,
     teammates: playersOf(s, p.teamId)
       .filter((m) => m.id !== p.id)
-      .map((m) => ({ id: m.id, name: m.name, deployment: m.deployment ? { tileKey: m.deployment.tileKey, action: m.deployment.action, paint: m.deployment.paint } : null })),
+      .map((m) => ({ id: m.id, name: m.name, deployment: m.deployment ? { tileKey: m.deployment.tileKey, action: m.deployment.action, paint: m.deployment.paint, spread: m.deployment.spread ?? null } : null })),
     teamTrapKeys: Object.values(s.tiles).filter((t) => t.inkTrap?.teamId === p.teamId).map((t) => t.key),
     legal,
     lightningQuestion: lq && p.lightningCorrect === null ? ask(lq, choiceSeed(p, lq.id)) : null,
@@ -2324,6 +2385,10 @@ export function projectPrivate(s: AtlasState, playerId: string): AtlasPrivateVie
     guessBonus: s.phase === 'CHARGE' ? p.guessBonus ?? 0 : 0,
     minInvest,
     expressTargets: express,
+    spreadTargets:
+      s.phase === 'DEPLOY'
+        ? Object.fromEntries([...new Set([...legal.CAPTURE, ...express])].map((k) => [k, spreadTargets(s, k, p.teamId, legal.CAPTURE)] as const).filter(([, v]) => v.length))
+        : {},
     gateKeys: [...new Set([...legal.CAPTURE, ...express])].filter((k) => hasGate(s.tiles[k]) && typeof p.gateResults?.[k]?.correct !== 'boolean'),
     teamCards: (wait ? s.revealHold!.cards : s.teamCards)[p.teamId] ?? 0,
     support: grant ? { missing: grant.missing, amount: grant.shares[p.id] } : null,

@@ -19,6 +19,7 @@ import {
   SUPPORT_PAINT_PER_MISSING,
   TREASURE_PAINT,
   UNDERDOG_FROM_ROUND,
+  SPREAD_COST,
 } from '../../../games/color-atlas/engine/atlasGame.js';
 import {
   COOP_BONUS,
@@ -57,6 +58,12 @@ export const ATLAS_FAQ: FaqItem[] = [
     q: '같은 칸에 우리 팀원이 같이 출격하면 어떤 보너스가 있나요?',
     short: `물감을 합치고, 전투력 +${COOP_BONUS}을 더 받아요.`,
     detail: `우리 팀 2명 이상이 같은 칸에 가면 물감이 모두 더해져요. 여기에 합류 보너스 +${COOP_BONUS}이 붙어요. 번개 퀴즈는 우리 팀 1명만 맞혀도 +${LIGHTNING_QUIZ_BONUS}을 받아요.`,
+  },
+  {
+    cat: 'clash',
+    q: '한 번에 두 칸을 칠할 수 있나요?',
+    short: `네. 물감 ${SPREAD_COST}을 더 쓰는 "번짐"으로 옆 빈 땅 1칸을 함께 칠해요.`,
+    detail: `번짐 칸은 고른 칸과 우리 땅에 모두 맞닿은 빈 땅이어야 해요. 한 사람이 라운드에 1번 쓸 수 있어요. 번짐 칸에서 다른 팀과 부딪히면 전투력 ${SPREAD_COST}으로 싸워요. 팀원이 같은 칸에 있으면 물감과 협동 보너스를 합쳐요. 내가 맞힌 번개 퀴즈 보너스는 번짐 칸에 붙지 않아요. 아직 아무도 점령하지 않은 황금 수도와 크리스탈 산맥에는 번질 수 없어요.`,
   },
   {
     cat: 'clash',
