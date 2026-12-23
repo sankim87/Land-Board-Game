@@ -831,7 +831,7 @@ export const ATLAS_SCENES: TheaterScene[] = [
     lines: [
       `1단계 퀴즈 충전 ${PHASE_SECONDS.CHARGE}초. 문제를 풀어 물감을 모아요.`,
       `2단계 비밀 출격 ${PHASE_SECONDS.DEPLOY}초. 휴대폰에서 땅·행동·물감을 골라요.`,
-      `3단계 번개 퀴즈 ${PHASE_SECONDS.LIGHTNING}초. 두 팀 이상이 같은 땅에 출격했을 때만 열려요.`,
+      `3단계 번개 퀴즈 ${PHASE_SECONDS.LIGHTNING}초. 두 팀 이상이 같은 땅에 출격하면 열려요. 다른 학생은 이길 팀에 투표해요.`,
       `4단계 리빌 ${PHASE_SECONDS.REVEAL}초. 모든 출격을 한꺼번에 판정해요.`,
       `쓰고 남은 물감은 다음 라운드로 ${PAINT_CARRYOVER_CAP}까지만 넘어가요.`,
     ],

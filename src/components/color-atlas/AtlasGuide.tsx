@@ -11,6 +11,8 @@ import {
   BOUNTY_CAPITAL,
   BOUNTY_TILE,
   DRONE_MS,
+  GUESS_MVP,
+  GUESS_PAINT,
   DRONE_REWARD,
   MISSIONS,
   MISSION_ORDER,
@@ -55,6 +57,12 @@ export const ATLAS_FAQ: FaqItem[] = [
     q: '같은 칸에 우리 팀원이 같이 출격하면 어떤 보너스가 있나요?',
     short: `물감을 합치고, 전투력 +${COOP_BONUS}을 더 받아요.`,
     detail: `우리 팀 2명 이상이 같은 칸에 가면 물감이 모두 더해져요. 여기에 합류 보너스 +${COOP_BONUS}이 붙어요. 번개 퀴즈는 우리 팀 1명만 맞혀도 +${LIGHTNING_QUIZ_BONUS}을 받아요.`,
+  },
+  {
+    cat: 'clash',
+    q: '번개 승부에서 이길 팀을 맞히면 뭐가 좋나요?',
+    short: `다음 라운드를 시작할 때 물감 +${GUESS_PAINT}을 받아요.`,
+    detail: `번개 퀴즈를 풀지 않는 학생이 이길 팀에 투표해요. 팀마다 몇 명이 출격했는지 보고 골라요. 맞히면 물감 +${GUESS_PAINT}과 개인 MVP 점수 +${GUESS_MVP}를 받아요. 마지막 라운드에는 MVP 점수만 받아요. 투표는 승부와 팀 점수를 바꾸지 않아요.`,
   },
   {
     cat: 'clash',

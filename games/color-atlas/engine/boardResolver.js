@@ -378,6 +378,8 @@ export function resolvePhase3Round({
       const lightning = eligible.length > 1 && e.lightningQuizCorrect ? LIGHTNING_QUIZ_BONUS : 0;
       return {
         ...e,
+        coop,
+        lightning,
         power: e.investedPaint + coop + lightning,
       };
     });
@@ -428,7 +430,7 @@ export function resolvePhase3Round({
       tileLabel: tile.label,
       winnerTeamId,
       tieReason,
-      contenders: scored.map((s) => ({ teamId: s.teamId, power: s.power })),
+      contenders: scored.map((s) => ({ teamId: s.teamId, power: s.power, paint: s.investedPaint, coop: s.coop, lightning: s.lightning })),
     });
   }
 
