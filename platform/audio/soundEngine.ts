@@ -413,6 +413,35 @@ class SoundEngine {
     src.start(ctx.currentTime + (opts.delay ?? 0));
   }
 
+  /**
+   * 여러 소리를 오디오 시계에 미리 걸어 둔다. 화면이 무거워 자바스크립트가 밀려도 박자가 흔들리지 않는다.
+   * 돌려주는 함수를 부르면 아직 나지 않은 소리만 취소한다.
+   */
+  playSeries(items: Array<{ cue: SfxCue; delay: number; gain?: number }>): () => void {
+    const ctx = this.settings.muted || !this.unlocked ? null : this.ensureContext();
+    if (!ctx || !this.sfxBus) return () => undefined;
+    const waiting: Array<{ src: AudioBufferSourceNode; at: number }> = [];
+    for (const { cue, delay, gain = 1 } of items) {
+      const buf = this.buffers.get(cue);
+      if (!buf) {
+        void this.loadCue(cue);
+        continue;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const g = ctx.createGain();
+      g.gain.value = (CUE_GAIN[cue] ?? 1) * gain;
+      src.connect(g);
+      g.connect(this.sfxBus);
+      const at = ctx.currentTime + Math.max(0, delay);
+      src.start(at);
+      waiting.push({ src, at });
+    }
+    return () => {
+      for (const { src, at } of waiting) if (at > ctx.currentTime) src.stop();
+    };
+  }
+
   /** 큰 연출 소리가 날 때 음악을 잠깐 줄인다 */
   duck(seconds = 1.4, depth = 0.35): void {
     if (!this.ctx || !this.duckGain) return;
