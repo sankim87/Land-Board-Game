@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getMixedSampleQuestions } from '../../../platform/csv/samples.js';
 import {
-  addBots, addPlayer, addSeconds, advancePhase, applyAction, createAtlasGame, projectPrivate, projectPublic,
+  GUESS_PAINT, addBots, addPlayer, addSeconds, advancePhase, applyAction, createAtlasGame, projectPrivate, projectPublic,
   startGame, tick, togglePause, type AtlasState,
 } from '../engine/atlasGame.js';
 import { buildRevealSteps, revealStepAt } from '../engine/revealStage.js';
@@ -38,11 +38,12 @@ describe('리빌 무대', () => {
     for (const n of [2, 3, 4, 5]) {
       const teams = ['a', 'b', 'c', 'd', 'e'].slice(0, n);
       const steps = buildRevealSteps({
-        teams, captures: { a: [cap('1'), cap('2')], b: [cap('3')] },
+        teams, captures: { a: [cap('1'), cap('2')], b: [cap('3')] }, mainDuelKey: '9',
         duels: [{ key: '9', teams: ['a', 'b'], winner: 'a', changed: true, names: [] }],
         flips: [{ teamId: 'a', anchor: '1', keys: ['8'] }], totalMs: 25000,
       });
-      expect(steps.reduce((s, x) => s + x.ms, 0)).toBeLessThanOrEqual(25400);
+      expect(steps.reduce((s, x) => s + x.ms, 0)).toBeLessThanOrEqual(26000);
+      expect(steps[1].kind).toBe('duel');
       expect(steps.at(-1)!.ms).toBeGreaterThanOrEqual(2500);
       expect(steps.filter((s) => s.kind === 'team').map((s) => s.kind === 'team' && s.teamId)).toEqual([...teams.slice(2), 'b', 'a']);
       expect(revealStepAt(steps, 0)).toBe(0);
@@ -64,7 +65,7 @@ describe('리빌 무대', () => {
     const steps = g.lastReveal!.steps!;
     const final = Object.values(g.tiles).map((t) => t.ownerTeamId);
     let last = -1;
-    for (let ms = 0; ms <= 24000; ms += 500) {
+    for (let ms = 0; ms <= 24500; ms += 500) {
       tick(g, T + ms, rng);
       const pub = projectPublic(g, T + ms);
       expect(pub.revealStep).toBe(revealStepAt(steps, ms));
@@ -85,7 +86,7 @@ describe('리빌 무대', () => {
         expect(projectPrivate(g, p.id)!.receipt === null).toBe(!open);
       }
     }
-    expect(projectPublic(g, T + 24000).tiles.map((t) => t.owner)).toEqual(final);
+    expect(projectPublic(g, T + 24500).tiles.map((t) => t.owner)).toEqual(final);
   });
 
   it('성공한 학생의 이름만 적고, 대결한 학생의 봉투는 대결 장면에서 열린다', () => {
@@ -102,7 +103,7 @@ describe('리빌 무대', () => {
     advancePhase(g, T, rng);
     const steps = g.lastReveal!.steps!;
     const duelAt = steps.findIndex((s) => s.kind === 'duel');
-    expect(g.revealHold!.players[ids[0]].openAt).toBeLessThan(duelAt);
+    expect(g.revealHold!.players[ids[0]].openAt).toBeGreaterThan(duelAt);
     expect(g.revealHold!.players[ids[1]].openAt).toBe(duelAt);
     expect(g.revealHold!.players[ids[2]].openAt).toBe(duelAt);
     const names = JSON.stringify(steps);
@@ -150,7 +151,7 @@ describe('리빌 무대', () => {
 });
 
 describe('번개 퀴즈 관전자 예측', () => {
-  it('문제를 풀지 않는 학생만 대결하는 팀에서 고르고, 점수는 그대로다', () => {
+  it('문제를 풀지 않는 학생만 대결하는 팀에서 고르고, 맞히면 다음 라운드에 물감을 받는다', () => {
     let fighter = '';
     const { g, rng } = deployed((s) => {
       const y = meadow(s)[0];
@@ -172,8 +173,100 @@ describe('번개 퀴즈 관전자 예측', () => {
     advancePhase(g, T, rng);
     const step = g.lastReveal!.steps!.find((s) => s.kind === 'duel')!;
     expect(step.kind === 'duel' && step.duels![0]).toMatchObject({ winner: g.teams[1].id, guessed: 1, hits: 1 });
+    // 리빌 동안에는 물감이 그대로라서 폰이 결과를 먼저 알려 주지 않는다
     expect(fan.paint).toBe(paint);
+    expect(step.kind === 'duel' && step.duels![0].sides!.map((x) => x.votes)).toEqual([0, 1]);
     expect(applyAction(g, fan.id, { type: 'lightning:guess', teamId: g.teams[1].id }, T).ok).toBe(false);
+    fan.paint = 80;
+    advancePhase(g, T, rng);
+    const support = projectPrivate(g, fan.id)!.support?.amount ?? 0;
+    expect(fan.paint).toBe(30 + GUESS_PAINT + support);
+    expect(projectPrivate(g, fan.id)!.guessBonus).toBe(GUESS_PAINT);
+    while (g.phase !== 'REVEAL') advancePhase(g, T, rng);
+    advancePhase(g, T, rng);
+    expect(projectPrivate(g, fan.id)!.guessBonus).toBe(0);
+  });
+
+  it('빗나가면 보상이 없고, 마지막 라운드에 맞히면 맞힌 기록만 남는다', () => {
+    const { g, rng } = deployed((s) => {
+      const y = meadow(s)[0];
+      capture(s, member(s, s.teams[0].id).id, y.key, 20);
+      capture(s, member(s, s.teams[1].id).id, y.key, 35);
+      s.round = s.maxRounds;
+    });
+    advancePhase(g, T, rng);
+    const [miss, hit] = Object.values(g.players).filter((p) => !p.lightningQuestionId);
+    applyAction(g, miss.id, { type: 'lightning:guess', teamId: g.teams[0].id }, T);
+    applyAction(g, hit.id, { type: 'lightning:guess', teamId: g.teams[1].id }, T);
+    expect(projectPublic(g, T).duelVotes).toMatchObject({ voted: 2 });
+    advancePhase(g, T, rng);
+    expect(miss.stats.guessHits).toBe(0);
+    expect(hit.stats.guessHits).toBe(1);
+    advancePhase(g, T, rng);
+    expect(g.phase).toBe('RESULT');
+  });
+});
+
+describe('번개 승부 장면', () => {
+  const fight = (edit?: (s: AtlasState, key: string) => void) => {
+    const { g, rng } = deployed((s) => {
+      const y = meadow(s)[0];
+      const [a, b] = s.teams.map((t) => t.id);
+      capture(s, member(s, a).id, y.key, 20);
+      capture(s, member(s, a, 1).id, y.key, 10);
+      capture(s, member(s, b).id, y.key, 35);
+      edit?.(s, y.key);
+    });
+    advancePhase(g, T, rng);
+    for (const p of Object.values(g.players)) if (p.lightningQuestionId) p.lightningCorrect = p.teamId === g.teams[1].id;
+    advancePhase(g, T, rng);
+    const step = g.lastReveal!.steps!.find((x) => x.kind === 'duel');
+    return { g, duel: step?.kind === 'duel' ? step.duels![0] : undefined };
+  };
+
+  it('전투력 내역의 합이 전투력과 같다', () => {
+    const { duel } = fight();
+    expect(duel!.sides).toMatchObject([
+      { bet: 30, coop: 10, quiz: 0, power: 40, members: 2 },
+      { bet: 35, coop: 0, quiz: 20, power: 55, members: 1 },
+    ]);
+    expect(duel).toMatchObject({ from: null, changed: true, tie: false });
+  });
+
+  it('방어 코팅에 막혀 싸우지 못해도 번개 퀴즈를 연 칸은 결과를 보여 준다', () => {
+    const { g, duel } = fight((s, key) => {
+      s.tiles[key].ownerTeamId = s.teams[2].id;
+      s.tiles[key].shield = { teamId: s.teams[2].id, expiresAfterRound: 9 };
+    });
+    expect(duel).toMatchObject({ winner: null, changed: false, sides: [{ out: 'SHIELD' }, { out: 'SHIELD' }] });
+    // 방패가 사라진 것도 장면보다 먼저 보이지 않는다
+    expect(projectPublic(g, T).tiles.find((t) => t.key === duel!.key)!.shield).toBe(true);
+  });
+
+  it('물감이 모자란 팀이 있으면 남은 팀이 이긴다', () => {
+    const { g, duel } = fight((s) => {
+      member(s, s.teams[1].id).deployment!.paint = 1;
+    });
+    expect(duel).toMatchObject({ winner: g.teams[0].id, sides: [{ power: 40 }, { power: 0, out: 'SHORT' }] });
+  });
+
+  it('승부가 여럿이면 대표 대결을 마지막에 보여 주고, 점수 장면까지 리빌이 이어진다', () => {
+    const { g, rng } = deployed((s) => {
+      const [x, y, z] = meadow(s);
+      [x, y, z].forEach((t, i) => {
+        capture(s, member(s, s.teams[0].id, i).id, t.key, 20);
+        capture(s, member(s, s.teams[1].id, i).id, t.key, 30);
+      });
+      capture(s, member(s, s.teams[2].id).id, y.key, 25);
+    });
+    advancePhase(g, T, rng);
+    const main = g.duel!.key;
+    advancePhase(g, T, rng);
+    const steps = g.lastReveal!.steps!;
+    const keys = steps.flatMap((x) => (x.kind === 'duel' ? x.duels!.map((d) => d.key) : []));
+    expect(keys).toHaveLength(3);
+    expect(keys[2]).toBe(main);
+    expect(g.phaseEndsAt! - T).toBe(steps.reduce((sum, x) => sum + x.ms, 0));
   });
 });
 

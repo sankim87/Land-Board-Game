@@ -5,6 +5,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { AtlasPublicView, RevealStep } from '../../../games/color-atlas/engine/atlasGame.js';
 import { emblemAsset, svgFallback } from './atlasAssets.js';
+import { duelHeadline } from './DuelArena.js';
 import { nameLine } from './atlasReadout.js';
 
 type Team = AtlasPublicView['teams'][number];
@@ -17,14 +18,22 @@ export function stepFocus(step: RevealStep | null, tiles: AtlasPublicView['tiles
   return undefined;
 }
 
-export const RevealCaption: React.FC<{ pub: AtlasPublicView; step: RevealStep; landed: boolean }> = ({ pub, step, landed }) => {
+export const RevealCaption: React.FC<{ pub: AtlasPublicView; step: RevealStep }> = ({ pub, step }) => {
   const team = (id: string | null | undefined): Team | undefined => pub.teams.find((t) => t.id === id);
   const label = (key: string) => pub.tiles.find((t) => t.key === key)?.label ?? key;
   const emblem = (id: string) => <img key={id} src={emblemAsset(id)} onError={svgFallback} alt="" />;
   const skin = (t?: Team) => (t ? ({ ['--team' as string]: t.main, ['--team-head' as string]: t.header, ['--team-ink' as string]: t.headerText } as React.CSSProperties) : undefined);
 
   if (step.kind === 'open') {
-    return <div className="atlas-act is-open"><div><strong>물감이 날아갑니다</strong><p>어느 팀이 어디를 칠했을까요?</p></div></div>;
+    const duels = pub.lastReveal?.steps?.filter((s) => s.kind === 'duel').length ?? 0;
+    return (
+      <div className="atlas-act is-open">
+        <div>
+          <strong>{duels ? '번개 승부 결과를 발표합니다' : '물감이 날아갑니다'}</strong>
+          <p>{duels > 1 ? `승부 ${duels}곳을 차례로 공개해요` : duels ? '어느 팀이 이겼을까요?' : '어느 팀이 어디를 칠했을까요?'}</p>
+        </div>
+      </div>
+    );
   }
   if (step.kind === 'team') {
     const t = team(step.teamId);
@@ -37,32 +46,19 @@ export const RevealCaption: React.FC<{ pub: AtlasPublicView; step: RevealStep; l
           <strong>{t?.name} <em>{captures.length ? `${captures.length}칸 점령!` : `우리 땅 ${land}칸`}</em></strong>
           <p>{captures.length ? nameLine(captures.flatMap((c) => c.names)) : '이번에는 새로 칠한 칸이 없어요'}</p>
         </div>
-        {step.duelAhead && <span className="atlas-act-tag">물감 대결이 남았어요</span>}
       </div>
     );
   }
   if (step.kind === 'duel') {
-    const [main, ...rest] = step.duels ?? [];
-    if (!main) return null;
-    const winner = landed ? team(main.winner) : undefined;
-    const short = (id: string | null) => team(id)?.name.split(' ')[0] ?? '';
+    const d = step.duels?.[0];
+    if (!d) return null;
     return (
-      <div className="atlas-act is-duel" style={skin(winner)}>
-        <span className="atlas-act-emblems">{main.teams.map(emblem)}</span>
+      <div className="atlas-act is-duel" style={skin(team(d.winner))}>
+        <span className="atlas-act-emblems">{(d.winner ? [d.winner] : d.teams).map(emblem)}</span>
         <div>
-          <strong>
-            {label(main.key)} 물감 대결{' '}
-            <em>{!landed ? main.teams.map(short).join(' 대 ') : winner ? `${winner.name} ${main.changed ? '승리!' : '방어 성공!'}` : '무승부! 칸은 그대로예요'}</em>
-          </strong>
-          {landed && main.names.length > 0 && <p>{nameLine(main.names)}</p>}
-          {landed && rest.length > 0 && (
-            <p className="atlas-act-more">
-              {rest.slice(0, 3).map((d) => `${label(d.key)} ${d.winner ? `${short(d.winner)} ${d.changed ? '승리' : '방어'}` : '무승부'}`).join(' · ')}
-              {rest.length > 3 && ` · 외 ${rest.length - 3}곳`}
-            </p>
-          )}
+          <strong>{label(d.key)} <em>{duelHeadline(pub, d)}</em></strong>
+          {d.names.length > 0 && <p>{nameLine(d.names)}</p>}
         </div>
-        {landed && Boolean(main.guessed) && <span className="atlas-act-tag">승자를 맞힌 학생 {main.hits} / {main.guessed}명</span>}
       </div>
     );
   }
@@ -124,9 +120,9 @@ export const RevealOrder: React.FC<{ pub: AtlasPublicView; steps: RevealStep[] }
 );
 
 /** 점수가 바뀌면 짧게 세어 올라간다. */
-export const CountUp: React.FC<{ value: number }> = ({ value }) => {
-  const [shown, setShown] = useState(value);
-  const from = useRef(value);
+export const CountUp: React.FC<{ value: number; ms?: number; from?: number }> = ({ value, ms = 900, from: first = value }) => {
+  const [shown, setShown] = useState(first);
+  const from = useRef(first);
   useEffect(() => {
     const start = from.current;
     from.current = value;
@@ -136,11 +132,11 @@ export const CountUp: React.FC<{ value: number }> = ({ value }) => {
     }
     const t0 = performance.now();
     const id = window.setInterval(() => {
-      const k = Math.min(1, (performance.now() - t0) / 900);
+      const k = Math.min(1, (performance.now() - t0) / ms);
       setShown(Math.round(start + (value - start) * (1 - (1 - k) ** 3)));
       if (k === 1) window.clearInterval(id);
     }, 40);
     return () => window.clearInterval(id);
-  }, [value]);
+  }, [value, ms]);
   return <>{shown}</>;
 };

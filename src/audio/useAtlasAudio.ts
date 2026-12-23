@@ -1,5 +1,6 @@
 import { FINALE_BEATS } from '../components/color-atlas/atlasFinaleBeats.js';
 import { FLIGHT_MS, FLIP_WAIT_MS, THROW_WAIT_MS } from '../components/color-atlas/atlasRevealTiming.js';
+import { duelPaintMs, duelVerdictMs } from '../../games/color-atlas/engine/revealStage.js';
 import { useEffect } from 'react';
 import { soundEngine, type MusicTrack, type SfxCue } from '../../platform/audio/soundEngine.js';
 import type { AtlasPhase, AtlasPrivateView, AtlasPublicView } from '../../games/color-atlas/engine/atlasGame.js';
@@ -109,9 +110,11 @@ export function useAtlasHostAudio(pub: AtlasPublicView | null): void {
     // 물감이 칸에 터지는 순간과 포위 칸이 뒤집히는 순간에 소리를 맞춘다
     if (step.kind === 'team' && step.captures?.length) soundEngine.play('capture', { delay: (THROW_WAIT_MS.plain + FLIGHT_MS) / 1000 });
     else if (step.kind === 'duel') {
-      soundEngine.duck(2.4);
+      soundEngine.duck(duelPaintMs(step.ms) / 1000);
       soundEngine.play('lightning', { gain: 0.6 });
-      soundEngine.play('capture', { delay: (THROW_WAIT_MS.contested + FLIGHT_MS) / 1000 });
+      const duel = step.duels?.[0];
+      soundEngine.play(duel?.winner ? 'fanfare' : 'card-flip', { delay: duelVerdictMs(step.ms) / 1000 });
+      if (duel?.changed) soundEngine.play('capture', { delay: (duelPaintMs(step.ms) + THROW_WAIT_MS.contested + FLIGHT_MS) / 1000 });
     } else if (step.kind === 'flip') soundEngine.play('card-flip', { delay: FLIP_WAIT_MS / 1000 });
     else if (step.kind === 'score') soundEngine.play('coin');
   });

@@ -6,7 +6,8 @@
 import { currentReveal, visibleReceipt } from './currentReveal.js';
 import { LastCall, RouteResult, RouteStrip, boardRoutes, routeChip } from './RoutePhone.js';
 import { useKeepAwake } from '../../hooks/useKeepAwake.js';
-import { GuessPicker, RevealEnvelope, guessResult, useEnvelope } from './RevealPhone.js';
+import { DuelCard, GuessNote, GuessPicker, RevealEnvelope, guessResult, useEnvelope } from './RevealPhone.js';
+import { useDuelStage } from './useDuelStage.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DRONE_MS, SECRET_LUCKY_PAINT, WRONG_COOLDOWN_MS, phaseSeconds, type CardKind } from '../../../games/color-atlas/engine/atlasGame.js';
 import type {
@@ -107,6 +108,7 @@ const PhaseHero: React.FC<{ pub: AtlasPublicView; priv: AtlasPrivateView }> = ({
       {pub.phase === 'CHARGE' && priv.support && (
         <p className="st-hero-support">지원 물감 +{priv.support.amount} <span>우리 팀이 {priv.support.missing}명 적어서 받았어요</span></p>
       )}
+      {pub.phase === 'CHARGE' && priv.guessBonus > 0 && <p className="st-hero-support">승자 투표 적중! 물감 +{priv.guessBonus}</p>}
       <div className="st-hero-bar" aria-hidden><i style={{ transform: `scaleX(${frac})` }} /></div>
       <ol className="st-hero-steps" aria-hidden>
         {[1, 2, 3, 4].map((n) => <li key={n} className={n === g.step ? 'is-now' : n < g.step ? 'is-done' : ''} />)}
@@ -264,6 +266,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   useAtlasStudentAudio(pub, priv);
   useKeepAwake(Boolean(pub) && pub!.phase !== 'RESULT');
   const envelope = useEnvelope(pub, priv);
+  const duelStage = useDuelStage(pub);
   const [toast, setToast] = useState<{ ok: boolean; msg: string; id: number } | null>(null);
   const [online, setOnline] = useState(true);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -526,7 +529,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const reveal = currentReveal(pub);
   // 봉투를 열기 전에는 다른 탭에서도 결과를 보여 주지 않는다
   const receipt = envelope.state === 'open' ? visibleReceipt(pub, priv.receipt) : null;
-  const guessNote = guessResult(pub, priv.guess);
+  const guessNote = guessResult(pub, priv.guess, duelStage.stage);
   const mapPicking = pub.phase === 'DEPLOY' && !accepted?.gateQuestion;
   const confirmed =
     accepted &&
@@ -545,11 +548,11 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
 
   const board = (interactive: boolean) => (
     <AtlasBoard
-      tiles={pub.tiles}
+      tiles={duelStage.tiles}
       lakeKeys={pub.lakes}
       teams={pub.teams.map((t) => ({ id: t.id, name: t.name, main: t.main, border: t.border }))}
       highlightKeys={interactive ? legalFor : []}
-      capturedKeys={reveal?.capturedKeys}
+      capturedKeys={duelStage.stage === 'paint' ? reveal?.capturedKeys : reveal?.capturedKeys.filter((k) => k !== duelStage.duel?.key)}
       flippedKeys={reveal?.flippedKeys}
       focusKey={!interactive && reveal ? focusTile : null}
       selectedKey={interactive ? selKey : reveal ? focusTile : null}
@@ -951,7 +954,8 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
               <div className="st-reveal">
                 {!envelope.over && <RevealEnvelope pub={pub} teamId={priv.me.teamId} state={envelope.state} onOpen={envelope.open} />}
                 {envelope.over && <RouteResult pub={pub} teamId={priv.me.teamId} />}
-                {guessNote && <p className="st-guess-note" role="status">{guessNote}</p>}
+                {guessNote && <GuessNote note={guessNote} />}
+                {envelope.state === 'open' && <DuelCard pub={pub} teamId={priv.me.teamId} tileKey={priv.deployment?.tileKey} />}
                 {receiptCard}
                 {envelope.over && (
                   <>
