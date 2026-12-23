@@ -21,8 +21,10 @@ import {
 } from './boardResolver.js';
 import { getNeighbors } from '../shared/hexGrid.js';
 
+import { routeChange, type RouteChange } from './routes.js';
 import { buildRevealSteps, openSteps, revealStepAt, revealedSoFar, type RevealCapture, type RevealDuel, type RevealHold, type RevealStep } from './revealStage.js';
 export type { RevealStep } from './revealStage.js';
+export type { RouteChange } from './routes.js';
 
 export type AtlasPhase = 'LOBBY' | 'CHARGE' | 'DEPLOY' | 'LIGHTNING' | 'REVEAL' | 'RESULT';
 export type DeployAction = 'CAPTURE' | 'SHIELD' | 'INK_TRAP';
@@ -245,6 +247,8 @@ export interface AtlasPlayer {
   sosHidden: { questionId: string; hidden: string[] } | null;
   /** 문제별로 내가 받은 횟수 (가중 랜덤 출제용) */
   seenCounts?: Record<string, number>;
+  /** 이번 라운드에 받은 문제. 관문·번개 퀴즈로 다시 내지 않는다. */
+  roundSeen?: string[];
   /** 물감 부자 상점: 이번 라운드 망원경 결과 / 후원한 라운드 */
   scout?: ScoutReport | null;
   giftRound?: number;
@@ -290,6 +294,8 @@ export interface RevealSummary {
   anchorKeys: string[];
   spotlight?: { anchor: string; flipped: string[] };
   routeGains: Record<TeamId, number>;
+  /** 팀마다 이번 판정으로 노선이 어떻게 바뀌었는지. 옛 저장본에는 없다. */
+  routes?: Record<TeamId, RouteChange>;
   bountyGains?: Record<TeamId, number>;
   missionsCompleted?: number;
   treasures?: Array<{ tileKey: string; label: string; teamId: TeamId; kind: TreasureKind; title: string }>;
@@ -459,6 +465,8 @@ export interface AtlasPrivateView {
   minInvest: Record<string, number>;
   /** 급행 점프 카드로 갈 수 있는 칸 (2칸 거리 포함) */
   expressTargets: string[];
+  /** 출격을 확정하면 관문 퀴즈가 나오는 칸 (이번 라운드에 이미 푼 칸은 빠진다) */
+  gateKeys: string[];
   teamCards: number;
   /** 이번 라운드 시작 때 내가 받은 지원 물감. 받지 않았으면 null. */
   support: { missing: number; amount: number } | null;
@@ -584,16 +592,38 @@ export function pickQuestion(s: AtlasState, p: AtlasPlayer, difficulty: Difficul
   if (s.questions.length === 0) return null;
   const pool = s.questions.filter((q) => (!difficulty || q.difficulty === difficulty));
   const base = pool.length ? pool : s.questions;
+  return weighted(s, p, withoutRecent(base, p), rng);
+}
+
+/**
+ * 관문·번개 퀴즈 출제. 충전 시간에 풀던 문제가 출격 뒤에 다시 뜨지 않게 한다.
+ * 어려움 문제가 4개뿐인 문제팩에서는 같은 난이도만 고집하면 방금 푼 문제가 또 나온다.
+ * 1. 같은 난이도에서 한 번도 안 받은 문제 → 2. 같은 난이도에서 이번 라운드에 안 받은 문제
+ * → 3. 다른 난이도에서 이번 라운드에 안 받은 문제 → 4. 그래도 없으면 평소 출제.
+ */
+export function pickFreshQuestion(s: AtlasState, p: AtlasPlayer, difficulty: DifficultyLevel, rng: () => number): CsvQuestion | null {
+  const thisRound = new Set(p.roundSeen ?? []);
+  const same = s.questions.filter((q) => q.difficulty === difficulty);
+  const tiers = [
+    same.filter((q) => !thisRound.has(q.id) && !p.seenCounts?.[q.id]),
+    same.filter((q) => !thisRound.has(q.id)),
+    s.questions.filter((q) => !thisRound.has(q.id)),
+  ];
+  const from = tiers.find((t) => t.length);
+  return from ? weighted(s, p, from, rng) : pickQuestion(s, p, difficulty, rng);
+}
+
+function withoutRecent(base: CsvQuestion[], p: AtlasPlayer): CsvQuestion[] {
   // 작은 CSV도 직전 문제는 피하도록 오래된 기록부터 하나씩 풀어 준다.
-  let from = base;
   for (let n = Math.min(3, p.seenQuestionIds.length); n > 0; n--) {
     const recent = new Set(p.seenQuestionIds.slice(-n));
     const candidates = base.filter((q) => !recent.has(q.id));
-    if (candidates.length) {
-      from = candidates;
-      break;
-    }
+    if (candidates.length) return candidates;
   }
+  return base;
+}
+
+function weighted(s: AtlasState, p: AtlasPlayer, from: CsvQuestion[], rng: () => number): CsvQuestion | null {
   const mine = p.seenCounts ?? {};
   const cls = classSeen(s);
   const weights = from.map((q) => 1 / (1 + SEEN_PENALTY_SELF * (mine[q.id] ?? 0)) / (1 + SEEN_PENALTY_CLASS * (cls[q.id] ?? 0)));
@@ -611,6 +641,7 @@ function markSeen(p: AtlasPlayer, qid: string) {
   p.seenQuestionIds = [...p.seenQuestionIds.slice(-(MAX_QUESTIONS - 1)), qid];
   p.seenCounts ??= {};
   p.seenCounts[qid] = (p.seenCounts[qid] ?? 0) + 1;
+  p.roundSeen = [...(p.roundSeen ?? []), qid];
 }
 
 /** 보기 섞기 시드: 같은 학생이 같은 문제를 다시 받으면 순서도 바뀐다. */
@@ -941,6 +972,11 @@ export function legalTargets(s: AtlasState, teamId: TeamId) {
   return { CAPTURE: capture, SHIELD: shield, INK_TRAP: ink };
 }
 
+/** 처음 점령할 때 관문 퀴즈를 맞혀야 하는 칸 */
+function hasGate(t: AtlasTile) {
+  return (t.terrain === 'CAPITAL' || t.terrain === 'CRYSTAL') && !t.firstCaptured;
+}
+
 export function applyAction(
   s: AtlasState,
   playerId: string,
@@ -1034,7 +1070,7 @@ export function applyAction(
         // 팀원 합산으로 최소량을 채울 수 있으므로 개인 최소는 1로 두고, 판정에서 팀 합계를 검사한다.
         if (cost < 1) return { ok: false, error: `물감을 1 이상 걸어 주세요. (팀 합계 최소 ${min})` };
       }
-      const needsGate = action.action === 'CAPTURE' && (tile.terrain === 'CAPITAL' || tile.terrain === 'CRYSTAL') && !tile.firstCaptured;
+      const needsGate = action.action === 'CAPTURE' && hasGate(tile);
       let gateQuestionId: string | null = null;
       let gateCorrect: boolean | null = null;
       if (needsGate) {
@@ -1045,7 +1081,7 @@ export function applyAction(
           gateQuestionId = prev.questionId;
           gateCorrect = prev.correct;
         } else {
-          const q = pickQuestion(s, p, 'hard', rng);
+          const q = pickFreshQuestion(s, p, 'hard', rng);
           gateQuestionId = q?.id ?? null;
           if (q) markSeen(p, q.id);
           p.gateResults[tile.key] = { questionId: gateQuestionId, correct: null };
@@ -1353,6 +1389,7 @@ function beginRound(s: AtlasState, now: number, rng: () => number = Math.random)
   for (const p of Object.values(s.players)) {
     p.deployment = null;
     p.gateResults = {};
+    p.roundSeen = [];
     p.lightningQuestionId = null;
     p.lightningCorrect = null;
     p.guess = null;
@@ -1434,7 +1471,7 @@ export function advancePhase(s: AtlasState, now: number, rng: () => number = Mat
       if (contested.size > 0) {
         for (const p of captureDeployments(s)) {
           if (!contested.has(p.deployment!.tileKey)) continue;
-          const q = pickQuestion(s, p, 'easy', rng);
+          const q = pickFreshQuestion(s, p, 'easy', rng);
           p.lightningQuestionId = q?.id ?? null;
           if (q) markSeen(p, q.id);
           p.lightningCorrect = null;
@@ -1541,6 +1578,8 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
   const bountyTeam = bountyTarget(s);
   const ownerBefore = new Map([...tiles.values()].map((t) => [t.key, t.ownerTeamId]));
   const routeBefore = new Map(s.teams.map((t) => [t.id, calculateLandmarkRouteBonus(tiles, t.id, false).totalBonus]));
+  const facesOf = () => [...tiles.values()].map((t) => ({ key: t.key, q: t.q, r: t.r, terrain: t.terrain, label: t.label, owner: t.ownerTeamId as TeamId | null }));
+  const landBefore = facesOf();
   const paintBefore = new Map(players.map((p) => [p.id, p.paint]));
   const before = {
     faces: new Map([...tiles.values()].map((t) => [t.key, { owner: t.ownerTeamId as TeamId | null, shield: Boolean(t.shield), treasure: Boolean(t.treasure) }])),
@@ -1788,6 +1827,8 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
   // 4) 랜드마크 노선 (누적). 마지막 라운드는 2배 (피버)
   const routeGains: Record<TeamId, number> = {};
   const fever = s.round === s.maxRounds;
+  const landAfter = facesOf();
+  const routes = Object.fromEntries(s.teams.map((t) => [t.id, routeChange(landBefore, landAfter, t.id, fever)]));
   for (const t of s.teams) {
     const r = calculateLandmarkRouteBonus(tiles, t.id, fever);
     routeGains[t.id] = r.totalBonus;
@@ -1874,7 +1915,7 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
   const newlyDone = checkMissions(s, now);
   if (lines.length === 0) lines.push('이번 라운드는 판세 변화가 없어요.');
   const spotlight = revealSpotlight(events, capturedKeys);
-  s.lastReveal = { round: s.round, lines, events, spotlight, clashes, capturedKeys, flippedKeys, anchorKeys, routeGains, bountyGains, missionsCompleted: newlyDone, treasures };
+  s.lastReveal = { round: s.round, lines, events, spotlight, clashes, capturedKeys, flippedKeys, anchorKeys, routeGains, routes, bountyGains, missionsCompleted: newlyDone, treasures };
 
   // 6) 리빌 무대: 판정은 끝났지만 장면 차례가 올 때까지 판정 전 모습을 보여 준다
   const main = duels.find((d) => d.key === s.duel?.key);
@@ -2210,6 +2251,7 @@ export function projectPrivate(s: AtlasState, playerId: string): AtlasPrivateVie
     guessOpen: canGuess(s, p),
     minInvest,
     expressTargets: express,
+    gateKeys: [...new Set([...legal.CAPTURE, ...express])].filter((k) => hasGate(s.tiles[k]) && typeof p.gateResults?.[k]?.correct !== 'boolean'),
     teamCards: (wait ? s.revealHold!.cards : s.teamCards)[p.teamId] ?? 0,
     support: grant ? { missing: grant.missing, amount: grant.shares[p.id] } : null,
     cardReservedBy: reserved?.name ?? null,

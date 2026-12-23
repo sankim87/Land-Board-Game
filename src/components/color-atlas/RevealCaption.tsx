@@ -78,12 +78,29 @@ export const RevealCaption: React.FC<{ pub: AtlasPublicView; step: RevealStep; l
       </div>
     );
   }
+  const routes = pub.teams.flatMap((t) => {
+    const r = pub.lastReveal?.routes?.[t.id];
+    return r && (r.after || r.before) ? [{ t, r }] : [];
+  });
   const changed = (pub.lastReveal?.capturedKeys.length ?? 0) + (pub.lastReveal?.flippedKeys.length ?? 0);
   return (
     <div className="atlas-act is-score">
       <div>
         <strong>{changed ? `이번 라운드에 ${changed}칸이 바뀌었어요` : '이번에는 바뀐 칸이 없어요'}</strong>
-        <p>{pub.blindRanking ? '점수는 결산에서 공개해요' : '점수판을 확인하세요'}</p>
+        {routes.length > 0 ? (
+          <ul className="atlas-act-routes" aria-label="랜드마크 노선 점수">
+            {routes.map(({ t, r }) => {
+              const cut = r.after < r.before;
+              return (
+                <li key={t.id} className={cut ? 'is-cut' : ''} style={{ ['--team' as string]: t.main }}>
+                  <img src={emblemAsset(t.id)} onError={svgFallback} alt="" />
+                  <span>{t.name.split(' ')[0]} {cut ? (r.after ? '노선이 짧아졌어요' : '노선이 끊겼어요') : '노선'}</span>
+                  <b>{cut ? `${r.before - r.after}점 놓침` : `+${r.after}점`}</b>
+                </li>
+              );
+            })}
+          </ul>
+        ) : <p>{pub.blindRanking ? '점수는 결산에서 공개해요' : '점수판을 확인하세요'}</p>}
       </div>
     </div>
   );

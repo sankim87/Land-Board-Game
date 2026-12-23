@@ -63,6 +63,8 @@ export interface AtlasBoardProps {
   onToggleLabels?: () => void;
   /** 공개 외교 표적 핀 (전광판·학생 공통) */
   pings?: BoardPing[];
+  /** 우리 팀 랜드마크 노선 (학생 폰의 평면 보드만 그린다) */
+  routes?: BoardRoute[];
   /** 호수 칸 좌표 (공개 상태 pub.lakes). 없으면 타일 반경 안의 빈 칸으로 계산한다. */
   lakeKeys?: string[];
 }
@@ -74,6 +76,12 @@ export interface BoardScene {
   focusKey?: string;
   /** 전환 커튼이 보드를 다 덮는 시각(ms). 카메라는 그때 자리를 바꾼다. */
   coverMs?: number;
+}
+
+/** 랜드마크 노선. broken이면 끊긴 노선을 점선으로 그리고 끊긴 칸에 ×를 붙인다. */
+export interface BoardRoute {
+  links: Array<[string, string]>;
+  broken?: string[];
 }
 
 export interface BoardPing {
@@ -222,6 +230,7 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
   onSwitchTo3D,
   onToggleLabels,
   pings = [],
+  routes = [],
   lakeKeys,
   selectColor,
 }) => {
@@ -581,6 +590,30 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
                 </g>
               );
             })}
+            {routes.map((route, i) => (
+              <g key={`route-${i}`} className={`atlas-route ${route.broken ? 'is-broken' : ''}`} pointerEvents="none" aria-hidden>
+                {(['is-edge', 'is-line'] as const).map((cls) => (
+                  <path key={cls} className={cls} d={route.links.map(([a, b]) => {
+                    const [p, q] = [a, b].map((k) => { const [x, y] = k.split(',').map(Number); return toXY(x, y); });
+                    return `M${p.x} ${p.y}L${q.x} ${q.y}`;
+                  }).join('')} />
+                ))}
+                {tiles.filter((t) => t.terrain === 'LANDMARK' && route.links.some((l) => l.includes(t.key))).map((t) => {
+                  const p = toXY(t.q, t.r);
+                  return <circle key={t.key} cx={p.x} cy={p.y} r={11} />;
+                })}
+                {(route.broken ?? []).map((key) => {
+                  const [q, r] = key.split(',').map(Number);
+                  const p = toXY(q, r);
+                  return (
+                    <g key={key} transform={`translate(${p.x} ${p.y}) rotate(${-cam.rot})`} className="atlas-route-cut">
+                      <circle r={20} />
+                      <path d="M-8 -8L8 8M8 -8L-8 8" />
+                    </g>
+                  );
+                })}
+              </g>
+            ))}
             {tiles.filter(t => t.treasure).map(t => {
               const pos = toXY(t.q, t.r);
               return <g key={'chest-' + t.key} transform={`translate(${pos.x} ${pos.y}) rotate(${-cam.rot})`} pointerEvents="none"><TreasureMark /></g>;

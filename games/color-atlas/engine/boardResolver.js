@@ -251,9 +251,11 @@ export function calculateLandmarkRouteBonus(tiles, teamId, isFeverDouble = false
     const queue = [start];
     visited.add(start.key);
     const landmarkKeys = [];
+    const tileKeys = [];
 
     while (queue.length > 0) {
       const curr = queue.shift();
+      tileKeys.push(curr.key);
       if (curr.terrain === 'LANDMARK') landmarkKeys.push(curr.key);
       for (const n of getNeighbors(curr.q, curr.r)) {
         const neighbor = tiles.get(n.key);
@@ -272,7 +274,7 @@ export function calculateLandmarkRouteBonus(tiles, teamId, isFeverDouble = false
     if (base > 0) {
       const pts = isFeverDouble ? base * 2 : base;
       totalBonus += pts;
-      routes.push({ landmarkKeys, count: landmarkKeys.length, points: pts });
+      routes.push({ landmarkKeys, count: landmarkKeys.length, points: pts, tileKeys });
     }
   }
 
