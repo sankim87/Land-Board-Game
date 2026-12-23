@@ -55,7 +55,8 @@ import {
 } from './atlasPaintMeshes.js';
 import { FLIGHT_MS, revealDelay } from './atlasRevealTiming.js';
 import { PaintSplash } from './atlasSplash.js';
-import { borderGeometry, crestTexture, LOOK_COLOR, quietGeometry, quietHex, quietSurface, readTeamLook } from './atlasTeamLook.js';
+import { borderGeometry, QUIET_LAND, QUIET_RIM, quietGeometry, quietHex, quietSurface } from './atlasTerritory.js';
+import { territoryEdges } from '../../../games/color-atlas/shared/territory.js';
 
 export interface AtlasIsland3DProps extends AtlasBoardProps {
   /** 평면(2D) 보기로 바꾸는 버튼 동작. 없으면 버튼을 숨긴다. */
@@ -100,18 +101,19 @@ const TERRAIN_TOP: Record<string, string> = {
  * 1. 팀 칸 테두리는 뚜껑 없는 띠(bevelRimGeo)로 바꿔 팀 색·무늬 윗면이 보이게 한다.
  * 2. 에메랄드는 풀·숲과 색상이 가까워 청록 쪽으로, 골드는 흙과 멀어지게 밝은 노랑으로 조금 옮긴다.
  * 3. 2D 보드·점수판 색은 바꾸지 않는다.
+ *
+ * 2026-12-23, San: "팀 색이 약해서 타일과 구분이 모호하다".
+ * 1. 다섯 팀 모두 채도를 올린다. 코발트는 어둡게, 바이올렛은 밝게 벌려 색각이 다른 학생도 밝기로 나눠 본다.
+ * 2. 칠하지 않은 땅은 연하게, 영토 둘레에는 국경 띠를 둔다 (atlasTerritory.ts).
  */
 export const TEAM_3D_COLOR: Record<string, { top: string; rim: string }> = {
-  emerald: { top: '#009D83', rim: '#003F49' },
-  gold: { top: '#FFC21A', rim: '#B45309' },
+  coral: { top: '#FF2F56', rim: '#7A0B2B' },
+  cobalt: { top: '#1650EA', rim: '#0B1F66' },
+  gold: { top: '#FFC20A', rim: '#8A4300' },
+  emerald: { top: '#00A67E', rim: '#00453C' },
+  violet: { top: '#B26BFF', rim: '#43127F' },
 };
-/** 팀 색 시안 (atlasTeamLook.ts). 주소에 ?atlasLook= 이 없으면 모두 꺼져 있다. */
-const LOOK = readTeamLook();
-const LOOK_ON = LOOK.paper || LOOK.border || LOOK.crest;
-/** 칠하지 않은 땅에 남길 채도와 종이 색을 섞는 정도. 섬 둘레는 풀빛을 더 남긴다. */
-const LAND = { keep: 0.4, wash: 0.6 };
-const RIM_LAND = { keep: 0.82, wash: 0.16 };
-const team3d = (o: { id: string; main: string; border: string }) => (LOOK_ON && LOOK_COLOR[o.id]) || (TEAM_3D_COLOR[o.id] ?? { top: o.main, rim: o.border });
+const team3d = (o: { id: string; main: string; border: string }) => TEAM_3D_COLOR[o.id] ?? { top: o.main, rim: o.border };
 
 const PATTERN_BY_TEAM: Record<string, string> = {
   coral: 'diag',
@@ -478,8 +480,8 @@ function buildIsland(R: number, lakeKeys: Set<string> = new Set()): IslandBuild 
     track(t.bump);
     return track(new THREE.MeshStandardMaterial({ map: t.map, bumpMap: t.bump, bumpScale: 2.2, roughness: 0.92, ...opts }));
   };
-  const rimGrass = (size?: number) => (LOOK.paper ? quietSurface(paintedGrassTexture(size), RIM_LAND.keep, RIM_LAND.wash) : paintedGrassTexture(size));
-  const rimProp = (kind: TreeKind) => (LOOK.paper ? quietGeometry(propGeometry(kind), RIM_LAND.keep, RIM_LAND.wash) : propGeometry(kind));
+  const rimGrass = (size?: number) => quietSurface(paintedGrassTexture(size), QUIET_RIM);
+  const rimProp = (kind: TreeKind) => quietGeometry(propGeometry(kind), QUIET_RIM);
   const grassTop = texMat(rimGrass(), { roughness: 0.85 });
   const grassSide = texMat(rimGrass(128), { color: '#CFE6C0', roughness: 0.9 });
   const soilSide = texMat(soilTexture(false));
@@ -856,14 +858,23 @@ interface TileRuntime {
   /** 지금 주인의 물감 덮개와, 새 물감이 다 퍼질 때까지 밑에 남는 예전 물감 */
   cap?: THREE.Mesh;
   oldCap?: THREE.Mesh;
-  /** 물감이 다 퍼진 뒤에 나타날 국경 띠·문양 (팀 색 시안) */
-  late?: THREE.Object3D[];
+  q: number;
+  r: number;
+  owner: string | null;
+  /** 지금 화면에 칠해져 보이는 주인. 새 물감이 다 퍼질 때까지는 예전 주인이다 */
+  shown: string | null;
+  height: number;
+  borders: THREE.Mesh[];
+  /** 국경 띠가 솟기 시작한 시각 */
+  riseFrom?: number;
   /** 물감이 퍼지기 시작하는 시각. Infinity면 아직 기다린다 (포위 칸은 뒤집힐 때 칠한다) */
   pourAt?: number;
 }
 
 /** 물감이 퍼지는 시간(ms) */
 const POUR_MS = 760;
+/** 물감이 다 퍼진 뒤 국경 띠가 솟는 시간(ms) */
+const RISE_MS = 340;
 
 /** 카메라가 잡는 구도. 바라보는 점(at)과 그 둘레의 위치(off)로 나타낸다. */
 interface View { at: THREE.Vector3; off: THREE.Spherical }
@@ -955,6 +966,8 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     pulseMats: THREE.MeshBasicMaterial[];
     animatedDecor: Array<{ obj: THREE.Object3D; kind: 'halo' | 'boat' | 'dome' | 'chest'; baseY: number; phase: number }>;
     wake?: () => void;
+    /** 칸 하나의 국경 띠를 지금 보이는 주인에 맞춰 다시 세운다 */
+    dressBorder?: (tr: TileRuntime) => void;
     onTileClick?: (key: string) => void;
   }>({
     tiles: new Map(),
@@ -1325,13 +1338,27 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         if (k >= 1) {
           tr.pourAt = undefined;
           tr.cap.scale.setScalar(1);
-          for (const o of tr.late ?? []) o.visible = true;
           if (tr.oldCap) {
             tr.group.remove(tr.oldCap);
             tr.oldCap = undefined;
           }
+          // 칠이 끝난 칸과 그 이웃의 국경을 새 영토에 맞춘다
+          tr.shown = tr.owner;
+          R.dressBorder?.(tr);
+          for (const [dq, dr] of HEX_DIRS) {
+            const next = R.tiles.get(`${tr.q + dq},${tr.r + dr}`);
+            if (next) R.dressBorder?.(next);
+          }
+          tr.riseFrom = now;
           R.shadowDirty = true;
         } else animating = true;
+      }
+      for (const tr of R.tiles.values()) {
+        if (tr.riseFrom === undefined) continue;
+        const k = Math.min(1, (now - tr.riseFrom) / RISE_MS);
+        for (const m of tr.borders) m.scale.y = Math.max(0.02, 1 - (1 - k) ** 3);
+        if (k >= 1) tr.riseFrom = undefined;
+        else animating = true;
       }
       if (splash.active) {
         splash.step(now, dt);
@@ -1390,7 +1417,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
             d.obj.position.y = d.baseY + Math.abs(Math.sin(t * 2.2 + d.phase)) * 0.06;
           } else if (d.kind === 'dome') {
             const mat = (d.obj as THREE.Mesh).material as THREE.MeshStandardMaterial;
-            mat.opacity = 0.24 + Math.sin(t * 3.0 + d.phase) * 0.07;
+            mat.opacity = 0.13 + Math.sin(t * 3.0 + d.phase) * 0.05;
           }
         }
         for (const m of R.pulseMats) m.opacity = 0.55 + Math.sin(t * 4) * 0.3;
@@ -1736,7 +1763,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     const mossMat = getMat('decor-moss', () => new THREE.MeshStandardMaterial({ color: '#7E8799', roughness: 0.86, flatShading: true }));
     // 풍경 소품 (작은 숲·언덕·풀꽃·강)
     const biomes = computeBiomes(tiles, lakeKey ? lakeKey.split('|') : []);
-    const propGeos = {
+    const vividProps = {
       pine: propGeometry('pine'),
       round: propGeometry('round'),
       blossom: propGeometry('blossom'),
@@ -1746,49 +1773,35 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       mushroom: propGeometry('mushroom'),
       boulder: propGeometry('boulder'),
     } satisfies Record<TreeKind, THREE.BufferGeometry>;
-    const peakGeos = [peakGeometry(1), peakGeometry(2)];
-    const landPropGeos = LOOK.paper ? (Object.fromEntries(Object.entries(propGeos).map(([k, geo]) => [k, quietGeometry(geo.clone(), LAND.keep, LAND.wash)])) as typeof propGeos) : propGeos;
-    const landPeakGeos = LOOK.paper ? peakGeos.map((geo) => quietGeometry(geo.clone(), LAND.keep, LAND.wash)) : peakGeos;
-    if (LOOK.paper) layer.userData.geos.push(...Object.values(landPropGeos), ...landPeakGeos);
+    const vividPeaks = [peakGeometry(1), peakGeometry(2)];
+    // 빈 땅의 소품은 땅처럼 연하게, 팀 칸의 소품은 제 색 그대로 둔다
+    const quietProps = Object.fromEntries(Object.entries(vividProps).map(([kind, geo]) => [kind, quietGeometry(geo.clone(), QUIET_LAND)])) as Record<TreeKind, THREE.BufferGeometry>;
+    const quietPeaks = vividPeaks.map((geo) => quietGeometry(geo.clone(), QUIET_LAND));
     // 강 조각: 1024px 그림 안 육각형 외접 반지름 500px → 칸 반지름에 맞춘 판 크기
     const riverPlaneGeo = new THREE.PlaneGeometry((1024 / 500) * TILE_R, (1024 / 500) * TILE_R);
     riverPlaneGeo.rotateX(-Math.PI / 2);
     const fallStripGeo = new THREE.PlaneGeometry(0.29, 1);
-    layer.userData.geos.push(...Object.values(propGeos), ...peakGeos, riverPlaneGeo, fallStripGeo);
+    layer.userData.geos.push(...Object.values(vividProps), ...vividPeaks, ...Object.values(quietProps), ...quietPeaks, riverPlaneGeo, fallStripGeo);
     const propMat = getMat('decor-prop', () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 }));
     const peakMat = getMat('decor-peak', () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, flatShading: true }));
     /** 칠한 물감: 젖은 듯 윤이 나고, 붓 자국 두께가 빛을 받는다. */
     const capMat = (o: { id: string; main: string; border: string }) => {
       const look = team3d(o);
       return getMat(`cap-${o.id}-${look.top}`, () => {
-        const surf = genSurf(`team-${o.id}-${look.top}`, () => thickPaintTexture(look.top, look.rim, PATTERN_BY_TEAM[o.id], LOOK_ON ? look.rim : undefined));
-        // 시안: 무늬는 같은 색의 진한 물감으로, 하늘 반사는 줄여 팀 색이 하얗게 뜨지 않게 한다
-        if (LOOK_ON) {
-          return new THREE.MeshPhysicalMaterial({
-            map: surf.map,
-            color: '#EEEEEE',
-            bumpMap: surf.bump,
-            bumpScale: 2.6,
-            roughness: 0.55,
-            clearcoat: 0.4,
-            clearcoatRoughness: 0.3,
-            envMap: R.env ?? null,
-            envMapIntensity: 0.12,
-            emissive: look.top,
-            emissiveIntensity: 0.14,
-          });
-        }
+        const surf = genSurf(`team-${o.id}-${look.top}`, () => thickPaintTexture(look.top, look.rim, PATTERN_BY_TEAM[o.id]));
         return new THREE.MeshPhysicalMaterial({
           map: surf.map,
+          // 햇빛과 하늘 반사가 겹쳐 팀 색이 하얗게 뜨지 않도록 조금 눌러 둔다
+          color: '#EEEEEE',
           bumpMap: surf.bump,
           bumpScale: 2.6,
-          roughness: 0.5,
-          clearcoat: 0.65,
-          clearcoatRoughness: 0.22,
+          roughness: 0.55,
+          clearcoat: 0.4,
+          clearcoatRoughness: 0.3,
           envMap: R.env ?? null,
-          envMapIntensity: 0.4,
+          envMapIntensity: 0.12,
           emissive: look.top,
-          emissiveIntensity: 0.16,
+          emissiveIntensity: 0.14,
         });
       });
     };
@@ -1808,7 +1821,6 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
     const waiting = new Set(pendingKeys);
     const still = prefersReducedMotion();
     const activeSel = selectedKeyRef.current;
-    const ownerAt = new Map(tiles.map((t) => [t.key, t.owner]));
 
     for (const t of tiles) {
       const { x, z } = axialToWorld(t.q, t.r);
@@ -1820,20 +1832,14 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       const isSelected = activeSel === t.key;
       g.position.set(x, isSelected ? 0.12 : 0, z);
 
-      // 땅은 늘 원래 지형 그대로 두고, 팀이 칠한 색은 그 위에 물감 덮개로 얹는다
+      // 땅은 연한 밑그림으로 두고, 팀이 칠한 색은 그 위에 물감 덮개로 얹는다
       const topKey = bio ? `biome-${bio.biome}` : `terrain-${t.terrain}`;
-      const top = genSurf(topKey, () => {
-        const surf = bio ? paintedBiomeTexture(bio.biome) : paintedTerrainTexture(t.terrain, TERRAIN_TOP[t.terrain] ?? '#A7DB7A');
-        return LOOK.paper ? quietSurface(surf, LAND.keep, LAND.wash) : surf;
-      });
-      const wildLip = bio ? BIOME_LIP[bio.biome] : t.terrain === 'MEADOW' ? '#6FAE4A' : t.terrain === 'CRYSTAL' ? '#9DB8E8' : '#B49A74';
-      const lipColor = LOOK.crest && owner ? team3d(owner).top : LOOK.paper && !owner ? quietHex(wildLip, LAND.keep, LAND.wash) : wildLip;
+      const top = genSurf(topKey, () => quietSurface(bio ? paintedBiomeTexture(bio.biome) : paintedTerrainTexture(t.terrain, TERRAIN_TOP[t.terrain] ?? '#A7DB7A'), QUIET_LAND));
+      const lipColor = quietHex(bio ? BIOME_LIP[bio.biome] : t.terrain === 'MEADOW' ? '#6FAE4A' : t.terrain === 'CRYSTAL' ? '#9DB8E8' : '#B49A74', QUIET_LAND);
       const sideKey = `side-${lipColor}`;
       const side = genSurf(sideKey, () => tileSideTexture(lipColor, false));
 
-      const sideMat = getMat(`mat-${sideKey}`, () => LOOK.crest && owner
-          ? new THREE.MeshStandardMaterial({ color: team3d(owner).top, roughness: 0.6, emissive: team3d(owner).top, emissiveIntensity: 0.12 })
-          : new THREE.MeshStandardMaterial({ map: side.map, bumpMap: side.bump, bumpScale: 2, roughness: 0.88 }));
+      const sideMat = getMat(`mat-${sideKey}`, () => new THREE.MeshStandardMaterial({ map: side.map, bumpMap: side.bump, bumpScale: 2, roughness: 0.88 }));
       const topMat = getMat(`mat-top-${topKey}`, () =>
         new THREE.MeshStandardMaterial({
           map: top.map,
@@ -1855,8 +1861,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       R.pickables.push(body);
 
       // 입체 보드피스 느낌을 살리는 상단 베벨 칼라 (테두리 림)
-      const wildCollar = t.terrain === 'CAPITAL' ? '#D97706' : t.terrain === 'CRYSTAL' ? '#60A5FA' : bio?.biome === 'HIGHLAND' ? '#A89A6A' : bio?.biome === 'FOREST' ? '#4F7F3A' : '#7C9B5A';
-      const collarColor = LOOK.paper && !owner ? quietHex(wildCollar, LAND.keep, LAND.wash) : wildCollar;
+      const collarColor = t.terrain === 'CAPITAL' ? '#D97706' : quietHex(t.terrain === 'CRYSTAL' ? '#60A5FA' : bio?.biome === 'HIGHLAND' ? '#A89A6A' : bio?.biome === 'FOREST' ? '#4F7F3A' : '#7C9B5A', QUIET_LAND);
       const collarMat = getMat(`mat-collar-${collarColor}`, () =>
         new THREE.MeshStandardMaterial({ color: collarColor, roughness: 0.55, metalness: t.terrain === 'CAPITAL' ? 0.35 : 0.08 }),
       );
@@ -1887,49 +1892,10 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         cap.visible = false;
         pourAt = waiting.has(t.key) ? Infinity : now + revealDelay(t.key, clashed.has(t.key)) + (flipped.has(t.key) ? 0 : FLIGHT_MS);
       }
-      const late: THREE.Object3D[] = [];
-      if (owner && LOOK.border) {
-        const sides = HEX_DIRS.flatMap(([dq, dr], d) => (ownerAt.get(`${t.q + dq},${t.r + dr}`) === t.owner ? [] : [d]));
-        const inner = HEX_DIRS.map((_, d) => d).filter((d) => !sides.includes(d));
-        {
-          const look = team3d(owner);
-          const wall = (at: number[], from: number, to: number, top: number, mat: THREE.Material) => {
-            if (!at.length) return;
-            const geo = borderGeometry(at, 1, from, to, height - 0.1, height + top);
-            layer.userData.geos.push(geo);
-            const m = new THREE.Mesh(geo, mat);
-            m.castShadow = true;
-            m.receiveShadow = true;
-            m.visible = pourAt === undefined;
-            late.push(m);
-            g.add(m);
-          };
-          // 같은 팀 칸 사이 틈은 팀 물감으로 메워 영토가 한 덩어리로 보이게 한다. 조금 진하게 두어 칸 수는 셀 수 있다
-          wall(inner, 0, 0.05, 0.03, getMat(`border-join-${look.top}`, () => new THREE.MeshStandardMaterial({ color: new THREE.Color(look.top).multiplyScalar(0.62), roughness: 0.6, emissive: look.top, emissiveIntensity: 0.1, side: THREE.DoubleSide })));
-          wall(sides, 0, 0.075, 0.15, getMat(`border-out-${look.rim}`, () => new THREE.MeshStandardMaterial({ color: look.rim, roughness: 0.6, side: THREE.DoubleSide })));
-          wall(sides, 0.075, 0.185, 0.12, getMat('border-in', () => new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.5, emissive: '#FFFFFF', emissiveIntensity: 0.25, side: THREE.DoubleSide })));
-        }
-      }
-      if (owner && LOOK.crest && !t.base && t.terrain === 'MEADOW' && !t.treasure) {
-        const url = emblemAsset(owner.id);
-        let crest = R.textures.get(`crest-${owner.id}`);
-        if (!crest) {
-          crest = crestTexture(url, team3d(owner).rim, () => {
-            R.dirty = true;
-          });
-          R.textures.set(`crest-${owner.id}`, crest);
-        }
-        const map = crest;
-        const m = new THREE.Mesh(groundGeo, getMat(`crest-${owner.id}`, () => new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })));
-        m.scale.set(1.62, 1, 1.62);
-        m.position.y = height + 0.062;
-        m.renderOrder = 2;
-        m.visible = pourAt === undefined;
-        late.push(m);
-        g.add(m);
-      }
       // 물감 두께만큼 위에 표식·강·소품을 올린다
       const ground = owner ? height + 0.05 : height;
+      // 칸을 가리키는 고리는 국경 띠에 묻히지 않게 띠보다 위에 띄운다
+      const ringY = owner ? height + 0.16 : ground;
 
       // 지형별 입체 3D 미니어처 디테일 (공유 지오메트리·재질 재사용)
       if (t.terrain === 'CAPITAL') {
@@ -2008,7 +1974,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
           // 강 칸은 물길이 잘 보이게 소품을 두지 않는다
         } else {
           const put = (kind: TreeKind, ang: number, dist: number, scale: number, turn: number) => {
-            const m = new THREE.Mesh((owner ? propGeos : landPropGeos)[kind], propMat);
+            const m = new THREE.Mesh((owner ? vividProps : quietProps)[kind], propMat);
             m.scale.setScalar(scale);
             m.position.set(Math.cos(ang) * dist, height, Math.sin(ang) * dist);
             m.rotation.y = turn;
@@ -2030,7 +1996,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
             for (let k = 0; k < n; k++) {
               const ang = side + k * 0.95;
               const dist = 0.38 + k * 0.16;
-              const peak = new THREE.Mesh((owner ? peakGeos : landPeakGeos)[(k + Math.floor(bio.jitter * 10)) % 2], peakMat);
+              const peak = new THREE.Mesh((owner ? vividPeaks : quietPeaks)[(k + Math.floor(bio.jitter * 10)) % 2], peakMat);
               const hs = k === 0 ? 1.3 : 0.85;
               peak.scale.set(hs, hs * (0.95 + bio.jitter * 0.4), hs);
               peak.position.set(Math.cos(ang) * dist, height, Math.sin(ang) * dist);
@@ -2107,7 +2073,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
             roughness: 0.15,
             metalness: 0.1,
             transparent: true,
-            opacity: 0.26,
+            opacity: 0.13, // 보호막 아래에서도 팀 색이 보이게 옅게 둔다 (방패 그림이 함께 선다)
             depthWrite: false,
           }),
         );
@@ -2165,20 +2131,20 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       }
       if (traps.has(t.key)) {
         const trapRing = new THREE.Mesh(trapRingGeo, trapRingMat);
-        trapRing.position.y = ground + 0.025;
+        trapRing.position.y = ringY + 0.025;
         trapRing.renderOrder = 3;
         g.add(trapRing);
       }
 
       if (anchors.has(t.key)) {
         const m = new THREE.Mesh(ringAnchor, anchorRingMat);
-        m.position.y = ground + 0.012;
+        m.position.y = ringY + 0.012;
         m.renderOrder = 2;
         g.add(m);
       }
       if (highlight.has(t.key)) {
         const m = new THREE.Mesh(ringLegal, legalRingMat);
-        m.position.y = ground + 0.014;
+        m.position.y = ringY + 0.014;
         m.renderOrder = 2;
         g.add(m);
       }
@@ -2186,10 +2152,10 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       // 선택 고리 (selectedKey가 바뀌어도 보드 재생성 없이 visible만 토글)
       const selGroup = new THREE.Group();
       const sOuter = new THREE.Mesh(ringSel, selWhiteMat);
-      sOuter.position.y = ground + 0.016;
+      sOuter.position.y = ringY + 0.016;
       sOuter.renderOrder = 2;
       const sInner = new THREE.Mesh(ringSelInner, selDarkMat);
-      sInner.position.y = ground + 0.018;
+      sInner.position.y = ringY + 0.018;
       sInner.renderOrder = 2;
       selGroup.add(sOuter, sInner);
       selGroup.visible = isSelected;
@@ -2226,7 +2192,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       });
 
       layer.add(g);
-      const tr: TileRuntime = { key: t.key, group: g, body, selGroup, top: ground, baseY: g.position.y, label: t.label, anim: null, cap, oldCap, late, pourAt };
+      const tr: TileRuntime = { key: t.key, group: g, body, selGroup, top: ground, baseY: g.position.y, label: t.label, anim: null, cap, oldCap, pourAt, q: t.q, r: t.r, owner: t.owner, shown: pourAt === undefined ? t.owner : before ?? null, height, borders: [] };
       // 이번 리빌에서 주인이 바뀐 칸만 애니메이션 (같은 리빌을 다시 그려도 반복하지 않는다)
       if (changed && flipped.has(t.key)) {
         tr.anim = 'flipped';
@@ -2237,6 +2203,45 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
       }
       R.tiles.set(t.key, tr);
     }
+
+    // 국경 띠: 바깥은 팀의 진한 색, 안쪽은 흰색. 같은 팀 칸 사이 틈은 팀 색으로 메워 영토가 한 덩어리로 보이게 한다.
+    // 메운 자리는 조금 진해서 칸 수를 셀 수 있다. 이웃 배치가 같은 칸은 모양을 함께 쓴다.
+    const bandGeos = new Map<string, THREE.BufferGeometry>();
+    const band = (kind: string, sides: number[], from: number, to: number, high: number) => {
+      const id = `${kind}-${sides.join('')}`;
+      let geo = bandGeos.get(id);
+      if (!geo) {
+        geo = borderGeometry(sides, CELL_R, from, to, -0.1, high);
+        bandGeos.set(id, geo);
+        layer.userData.geos.push(geo);
+      }
+      return geo;
+    };
+    const borderInMat = getMat('border-in', () => new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.5, emissive: '#FFFFFF', emissiveIntensity: 0.25, side: THREE.DoubleSide }));
+    R.dressBorder = (tr) => {
+      tr.group.remove(...tr.borders);
+      tr.borders = [];
+      const team = teamById.get(tr.shown ?? '');
+      if (!team) return;
+      const look = team3d(team);
+      const { border, join } = territoryEdges(tr.q, tr.r, team.id, (key) => R.tiles.get(key)?.shown);
+      const add = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
+        const m = new THREE.Mesh(geo, mat);
+        m.position.y = tr.height;
+        m.castShadow = true;
+        m.receiveShadow = true;
+        tr.group.add(m);
+        tr.borders.push(m);
+      };
+      if (join.length) {
+        add(band('join', join, 0, 0.05, 0.03), getMat(`border-join-${team.id}`, () => new THREE.MeshStandardMaterial({ color: new THREE.Color(look.top).multiplyScalar(0.62), roughness: 0.6, emissive: look.top, emissiveIntensity: 0.1, side: THREE.DoubleSide })));
+      }
+      if (border.length) {
+        add(band('out', border, 0, 0.075, 0.15), getMat(`border-out-${team.id}`, () => new THREE.MeshStandardMaterial({ color: look.rim, roughness: 0.6, side: THREE.DoubleSide })));
+        add(band('in', border, 0.075, 0.185, 0.12), borderInMat);
+      }
+    };
+    for (const tr of R.tiles.values()) R.dressBorder(tr);
     prevOwner.current = new Map(tiles.map((t) => [t.key, t.owner]));
     R.shadowDirty = true;
     R.labelsDirty = true;
