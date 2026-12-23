@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { PublicTrainSummary } from '@junction/shared/types.js';
 import type { TurnPublic } from '@junction/shared/relayTurns.js';
+import { FlagIcon } from '../icons/GameIcons.js';
 import { TrainArt, trainColorName, trainNumber } from './TrainArt.js';
 
 const teamStyle = (t: PublicTrainSummary) =>
@@ -13,12 +14,15 @@ export function TeamIntro({
   t,
   here,
   me,
+  goal,
   onClose,
 }: {
   auto: boolean;
   t: PublicTrainSummary;
   here: string;
   me: string;
+  /** 이미 고른 목적지. 다시 들어온 학생이 바로 알 수 있게 보여 준다. */
+  goal?: string;
   onClose: () => void;
 }) {
   const close = useRef(onClose);
@@ -44,6 +48,11 @@ export function TeamIntro({
       <p>
         지금 <b>{here}</b>역에 있어요
       </p>
+      {goal && (
+        <p className="tn-intro-goal">
+          목적지는 <b>{goal}</b>역이에요
+        </p>
+      )}
       <ul>
         {t.memberNames.map((name, i) => (
           <li key={i} className={name === me ? 'is-me' : ''}>
@@ -55,6 +64,46 @@ export function TeamIntro({
         알겠어요
       </button>
     </div>
+  );
+}
+
+/** 모든 단계에서 같은 자리에 우리 목적지를 크게 보여 준다. */
+export function GoalBar({
+  goal,
+  points,
+  left,
+  arrived,
+  picking,
+}: {
+  goal?: string;
+  points: number;
+  left: number;
+  /** 이번 관람에서 도착했으면 역과 받은 점수 */
+  arrived?: { station: string; points: number };
+  /** 아직 고르지 않았을 때의 안내 */
+  picking: string;
+}) {
+  return (
+    <section className={'tp-goal' + (arrived ? ' is-done' : goal ? '' : ' is-empty')} aria-label="우리 목적지">
+      <FlagIcon size={26} />
+      {arrived ? (
+        <>
+          <strong>{arrived.station} 도착!</strong>
+          <span className="rl-fill" />
+          <b>+{arrived.points}점</b>
+        </>
+      ) : goal ? (
+        <>
+          <small>우리 목적지</small>
+          <strong>{goal}</strong>
+          <span className="rl-fill" />
+          <span>{left}칸 남음</span>
+          <b>{points}점</b>
+        </>
+      ) : (
+        <span>{picking}</span>
+      )}
+    </section>
   );
 }
 

@@ -32,17 +32,31 @@
   margin-top: 5px;
 }
 .tn-scores .rl-row {
-  grid-template-columns: 2.5em 3.7em minmax(0, 1fr) 3em 3.6em;
+  grid-template-columns: 2.2em 3.5em minmax(0, 1fr) 2.8em 4.9em;
 }
 .tn-scores .tn-total {
   position: relative;
-  font-size: 1.35em;
+  font-size: 2.1em;
+  font-weight: 900;
+  line-height: 1;
+}
+.tn-scores .tn-total small {
+  margin-left: 1px;
+  color: inherit;
+  font-size: 0.45em;
+}
+.tn-goal {
+  display: inline-block;
+  padding: 0 7px;
+  border-radius: 7px;
+  font-size: 1.12em;
+  font-weight: 900;
 }
 .tn-scores .tn-total .rl-pop {
   position: absolute;
-  left: 100%;
-  top: 0;
-  font-size: 0.62em;
+  right: 0;
+  bottom: 78%;
+  font-size: 0.5em;
 }
 .tn-dest {
   display: grid;

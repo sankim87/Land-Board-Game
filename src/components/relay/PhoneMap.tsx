@@ -99,14 +99,15 @@ const Layers = memo(function Layers({ big = 1, board, mine, me, spyRoute, onStat
           </g>
         ));
       })}
-      <TurnMarkers board={board} posOf={posOf} mine={mine} me={me} />
+      <TurnMarkers board={board} posOf={posOf} mine={mine} me={me} big={big} />
       {self && at && (
         <g transform={`translate(${at.x} ${at.y}) scale(${big})`} pointerEvents="none" data-mine={self.stationId}>
           <circle className="pm-ring" r={40} fill={self.color} />
           <g transform="translate(0 26) scale(.86)">
             <TrainShape t={self} />
           </g>
-          <g transform={at.y < PAD + CELL / 2 ? 'translate(0 50)' : 'translate(0 -72)'}>
+          {/* 위에 자리가 없으면 이름표를 열차 아래에 붙인다. */}
+          <g transform={at.y < 91 * big ? 'translate(0 50)' : 'translate(0 -72)'}>
             <rect x={-46} y={-19} width={92} height={36} rx={18} fill="#133344" stroke="#fff" strokeWidth={4} />
             <text y={8} textAnchor="middle" fontSize={23} fontWeight={900} fill="#ffcd62">
               우리
@@ -201,7 +202,8 @@ export function PhoneMap({
     const pts = spots.split(',').map((id) => place(map, id));
     const xs = pts.map((p) => p.x),
       ys = pts.map((p) => p.y);
-    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    // 열차와 목적지의 이름표는 역 위나 아래에 붙으므로 위아래를 조금 더 비운다.
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys) - CELL * 0.9, Math.max(...ys) + CELL * 0.9];
     const margin = CELL * 0.95;
     const w = Math.max(x1 - x0 + margin * 2, (y1 - y0 + margin * 2) / ratio, CELL * 3);
     setCam(keep(Math.min(MAX_ZOOM, Math.max(minZoom, width / w)), { x: (x0 + x1) / 2, y: (y0 + y1) / 2 }));
@@ -266,10 +268,31 @@ export function PhoneMap({
     h = w * ratio;
   // 0.25 단위로 끊어 확대하는 동안 매번 다시 그리지 않는다.
   const mySpot = focus ?? trains.find((t) => t.id === mine)?.stationId;
-  // 보고 있는 열차가 오른쪽 아래에 있으면 단추를 위로 옮겨 가리지 않는다.
   const at = mySpot && map.stations[mySpot] ? place(map, mySpot) : null;
-  const low = !!at && at.x > cam.x && at.y > cam.y + h * 0.2;
+  // 목적지가 지도 밖에 있으면 가장자리에 방향과 이름을 붙인다. 누르면 목적지로 옮겨 간다.
+  const goal = me.destination && map.stations[me.destination] ? place(map, me.destination) : null;
+  const gone = goal && (Math.abs(goal.x - cam.x) > w / 2 - 20 || Math.abs(goal.y - cam.y) > h / 2 - 20) ? goal : null;
+  const edgeAt = (v: number, mid: number, size: number, pad: number) =>
+    Math.min(100 - pad, Math.max(pad, 50 + ((v - mid) / size) * 100)) + '%';
   const big = Math.min(2, Math.max(1, Math.round(6 / cam.z) / 4));
+  // 확대 단추는 열차와 목적지를 가리지 않는 구석에 놓는다.
+  const goals = me.destination ? [me.destination] : (relay?.teams.find((t) => t.id === mine)?.goals ?? []);
+  const px = (box.current?.clientWidth || 360) / w;
+  const keepClear = [
+    ...goals.filter((id) => map.stations[id]).map((id) => place(map, id)),
+    ...(at ? [at] : []),
+  ].map((p) => ({
+    x: Math.min(w, Math.max(0, p.x - cam.x + w / 2)) * px,
+    y: Math.min(h, Math.max(0, p.y - cam.y + h / 2)) * px,
+  }));
+  const corner =
+    ['', ' is-top', ' is-left', ' is-top is-left'].find((c) =>
+      keepClear.every((p) => {
+        const byX = c.includes('left') ? p.x : w * px - p.x;
+        const byY = c.includes('top') ? p.y : h * px - p.y;
+        return byX > (free ? 230 : 140) || byY > 95;
+      }),
+    ) ?? '';
   return (
     <div
       ref={box}
@@ -284,7 +307,29 @@ export function PhoneMap({
         <Ground map={map} />
         <Layers big={big} board={still} mine={mine} me={self} spyRoute={spy} onStation={pickStation} onEdge={pickEdge} />
       </svg>
-      <div className={low ? 'pm-tools is-top' : 'pm-tools'} onPointerDown={(e) => e.stopPropagation()}>
+      {gone && (
+        <button
+          className="pm-goal"
+          style={{ left: edgeAt(gone.x, cam.x, w, 17), top: edgeAt(gone.y, cam.y, h, 12) }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => {
+            setFree(true);
+            setCam((c) => keep(c.z, gone));
+          }}
+        >
+          <svg
+            aria-hidden
+            viewBox="0 0 16 16"
+            width={16}
+            height={16}
+            style={{ transform: `rotate(${Math.atan2(gone.y - cam.y, gone.x - cam.x)}rad)` }}
+          >
+            <path d="M2 1L15 8L2 15Z" fill="currentColor" />
+          </svg>
+          목적지 {map.stations[me.destination!].code}
+        </button>
+      )}
+      <div className={'pm-tools' + corner} onPointerDown={(e) => e.stopPropagation()}>
         <button aria-label="지도 크게" onClick={() => zoom(1.35)}>
           +
         </button>
