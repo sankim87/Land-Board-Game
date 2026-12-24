@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import type { StudentPrivateView } from '../../../games/junction/shared/types.js';
 import { resetTransportModeCache } from '../../../platform/transport/backendMode.js';
 import { useRoomConnection } from '../../hooks/useRoomConnection.js';
+import { useKeepAwake } from '../../hooks/useKeepAwake.js';
 import { AlertIcon, BookIcon, TrainIcon } from '../icons/GameIcons.js';
 import { TurnPhone } from '../relay/TurnPhone.js';
 import '../junction/junction-polish.css';
@@ -31,6 +32,7 @@ export const StudentMobile: React.FC<StudentMobileProps> = ({ roomCode, playerId
     });
   const [lesson, setLesson] = useState<'rules' | 'practice' | null>(null);
   const pub = view?.publicBoard ?? null;
+  useKeepAwake(!!pub && pub.relay?.stage !== 'finish');
   // 규칙을 보던 중에 경기가 시작되면 설명을 닫는다.
   useEffect(() => {
     setLesson(null);

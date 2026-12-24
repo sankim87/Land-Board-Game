@@ -81,6 +81,8 @@ export interface TurnState {
   /** 이번 관람의 모둠별 장면과 지금까지 반영한 동작 수. 예전 저장 게임에는 없다. */
   acts?: TurnAct[];
   played?: number;
+  /** 이번 채굴에서 학급이 맞힌 문제 수 */
+  solved?: number;
   /** 관람을 시작할 때의 총점. 막기 점수를 받을 모둠을 이것으로 정한다. */
   scoresBefore?: Record<string, number>;
   /** 학생이 고른 '가장 멀리 갈 열차'. 점수는 없다. */
@@ -234,6 +236,7 @@ function openMine(e: JunctionEngine) {
       );
     if (r.balanced) t.energy += departureEnergy(top - t.score, ASSIST_PER_POINT);
   }
+  e.relay!.turn.solved = 0;
   setTurnStage(e, 'mine', TURN_SECONDS.mine);
   for (const t of r.teams) for (const p of t.miners) draw(r, p, e.round);
 }
@@ -610,6 +613,7 @@ function answer(e: JunctionEngine, t: Team, pid: string, correct: boolean) {
     // 모둠 석탄은 인원수로 나누되 개인에게는 정답 채굴 한 번을 기록한다.
     dig(r, t, pid, mineYield(e.map.rows).bonus / n);
     credit(r.turn, pid, 'dug');
+    r.turn.solved = (r.turn.solved ?? 0) + 1;
   }
   recordAnswer(r.turn, pid, e.round, correct, r.questions[r.tickets[pid].index].difficulty === 'hard');
   grade(r, pid, correct);
@@ -817,6 +821,7 @@ export function turnPublic(e: JunctionEngine): TurnPublic {
     list.map((b) => ({ ...b, teams: [...b.teams], hits: [...b.hits], ...(b.lost ? { lost: { ...b.lost } } : {}) }));
   return {
     coalUnit: COAL,
+    solved: r.stage === 'mine' ? (s.solved ?? 0) : null,
     reveal: watch && r.clock < REVEAL_SECONDS,
     clock: watch ? r.clock : 0,
     race: watch && r.clock >= REVEAL_SECONDS && isRace(s) ? s.acts! : null,

@@ -17,6 +17,9 @@
   gap: 8px;
   margin-left: auto;
 }
+.hl-notice {
+  margin: 14px clamp(14px, 1.6vw, 28px) 0;
+}
 .hl-main {
   flex: 1;
   min-height: 0;
@@ -50,6 +53,10 @@
 .hl-qr {
   width: min(100%, 44vh);
   aspect-ratio: 1;
+}
+/* 안내가 뜨면 그만큼 QR을 줄여 방 코드가 가려지지 않게 한다. */
+.hl-notice ~ .hl-main .hl-qr {
+  width: min(100%, 36vh);
 }
 .hl-qr img {
   display: block;

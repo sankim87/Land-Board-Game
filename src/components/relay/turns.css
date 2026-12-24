@@ -31,6 +31,19 @@
 .tn-notice p {
   margin-top: 5px;
 }
+.tn-notice .tn-solved {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5em;
+  font-weight: 700;
+}
+.tn-solved strong {
+  color: var(--green);
+  font-size: 2.6em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
 .tn-scores .rl-row {
   grid-template-columns: 2.2em 3.5em minmax(0, 1fr) 2.8em 4.9em;
 }
