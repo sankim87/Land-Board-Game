@@ -521,7 +521,7 @@ const TransitBoard3DInner: React.FC<TransitBoard3DProps & { onContextLost: () =>
         const prio =
           anchor.kind === 'stationCode' && anchor.accent
             ? 8.7 // 기차가 서 있는 역 좌표는 기차 번호표보다 먼저 자리를 잡는다
-            : LABEL_PRIORITY[anchor.kind] + (anchor.accent ? 0.5 : 0);
+            : LABEL_PRIORITY[anchor.kind] + (anchor.accent || anchor.teams?.length ? 0.5 : 0); // 고른 목적지는 사고 예보보다 먼저 자리를 잡는다
         items.push({ anchor, el, sx, sy, w, h, prio });
       }
 
