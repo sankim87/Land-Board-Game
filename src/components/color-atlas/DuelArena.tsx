@@ -38,7 +38,8 @@ export function duelHeadline(pub: AtlasPublicView, d: RevealDuel): string {
 /** 이번 리빌의 승부 가운데 몇 번째인지. 하나뿐이면 null. */
 export function duelTurn(pub: AtlasPublicView): string | null {
   const at = (pub.lastReveal?.steps ?? []).flatMap((x, i) => (x.kind === 'duel' ? [i] : []));
-  return at.length > 1 ? `${at.indexOf(pub.revealStep) + 1} / ${at.length}` : null;
+  const pos = at.indexOf(pub.revealStep);
+  return at.length > 1 && pos >= 0 ? `${pos + 1} / ${at.length}` : null;
 }
 
 /** 물감이 흘러내린 듯한 경계선. 오른쪽 팀 색의 왼쪽 끝에 붙는다. */

@@ -30,6 +30,9 @@
 /* 보드 위 표시 */
 .atlas-island-ping.is-meteor { display: grid; justify-items: center; animation: none; }
 .atlas-island-ping.is-meteor > svg { grid-area: 1 / 1; display: block; width: clamp(56px, 6cqw, 104px); height: clamp(56px, 6cqw, 104px); overflow: visible; }
+/* 별 칸을 노리는 팀 이름은 별 바로 위에 나란히 적는다. 별은 칸 한가운데에 그대로 둔다. */
+.atlas-ping-names { position: absolute; bottom: calc(100% - 12px); display: flex; gap: 4px; }
+.atlas-island-ping:has(.atlas-ping-names) { z-index: 1; }
 .meteor-shadow { animation: meteor-pulse 1.2s ease-in-out infinite alternate; }
 .meteor-drop { animation: meteor-drop 1.5s cubic-bezier(.5, 0, .9, .6) both; }
 .meteor-blast { opacity: 0; animation: meteor-blast .8s 1.45s ease-out forwards; }

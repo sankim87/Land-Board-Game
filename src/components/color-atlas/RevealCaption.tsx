@@ -47,7 +47,7 @@ export const RevealCaption: React.FC<{ pub: AtlasPublicView; step: RevealStep; m
     const won = duelGains(pub, step.teamId);
     const land = pub.tiles.filter((x) => x.owner === step.teamId).length;
     return (
-      <div className={`atlas-act is-team ${captures.length ? '' : 'is-quiet'}`} style={skin(t)}>
+      <div className={`atlas-act is-team ${captures.length || won ? '' : 'is-quiet'}`} style={skin(t)}>
         {emblem(step.teamId)}
         <div>
           <strong>{t?.name} <em>{captures.length ? `${captures.length}칸 점령!` : `우리 땅 ${land}칸`}</em></strong>

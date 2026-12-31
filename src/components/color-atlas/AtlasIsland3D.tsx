@@ -1518,21 +1518,27 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         })}
         {Object.entries(
           pings.reduce<Record<string, typeof pings>>((m, p) => ({ ...m, [p.tileKey]: [...(m[p.tileKey] ?? []), p] }), {}),
-        ).map(([key, list]) => (
+        ).map(([key, list]) => {
+          const marks = list.filter((p) => p.kind);
+          // 이름 핀만 2개로 줄인다. 별 칸에 여러 팀이 몰려도 별은 늘 보여야 한다.
+          const names = list.filter((p) => !p.kind).slice(0, 2).map((p, i) => (
+            <b key={i} style={{ borderColor: p.color }}><TargetIcon size={13} color={p.color} /> {p.text}</b>
+          ));
+          return (
           <span
             key={`ping-${key}`}
             ref={(el) => {
               if (el) rt.current.pingEls.set(key, el);
               else rt.current.pingEls.delete(key);
             }}
-            data-ground={list.some((p) => p.kind) ? 'on' : undefined}
-            className={`atlas-island-ping ${list.some((p) => p.kind) ? 'is-meteor' : ''}`}
+            data-ground={marks.length ? 'on' : undefined}
+            className={`atlas-island-ping ${marks.length ? 'is-meteor' : ''}`}
           >
-            {list.slice(0, 2).map((p, i) => (p.kind ? <svg key={p.kind} viewBox="-50 -50 100 100"><MeteorMark kind={p.kind} delay={p.delay} /></svg> :
-              <b key={i} style={{ borderColor: p.color }}><TargetIcon size={13} color={p.color} /> {p.text}</b>
-            ))}
+            {marks.map((p) => <svg key={p.kind} viewBox="-50 -50 100 100"><MeteorMark kind={p.kind!} delay={p.delay} /></svg>)}
+            {marks.length && names.length ? <span className="atlas-ping-names">{names}</span> : names}
           </span>
-        ))}
+          );
+        })}
       </div>
       {/* 화면 낭독기용 타일 목록 */}
       <ul className="atlas-sr-only">

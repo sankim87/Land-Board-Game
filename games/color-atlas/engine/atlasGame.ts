@@ -1585,7 +1585,7 @@ function meteorLine(s: AtlasState, m: RevealMeteor): string {
   const at = m.keys.map((k) => s.tiles[k].label).join('·');
   if (m.act === 'HIT') return `운석이 ${at}에 떨어져 빈 땅이 됐어요.`;
   const bits = m.bits ?? [];
-  if (m.act === 'STAR') return `운석을 막아 ${at}에 별조각이, 섬 곳곳에 작은 별 ${bits.length}개가 떨어졌어요.`;
+  if (m.act === 'STAR') return bits.length ? `운석을 막아 ${at}에 별조각이, 섬 곳곳에 작은 별 ${bits.length}개가 떨어졌어요.` : `운석을 막아 ${at}에 별조각이 떨어졌어요.`;
   const got = s.teams.flatMap((t) => {
     const n = bits.filter((b) => b.teamId === t.id).length;
     return n ? [`${t.name.split(' ')[0]} +${n * BIT_POINTS}점`] : [];

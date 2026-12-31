@@ -1,5 +1,5 @@
 /* 번개 승부 화면 · 학생 폰 승부 카드 · 투표 */
-.duel-arena { position: absolute; inset: 0; z-index: 8; display: grid; grid-template-rows: auto minmax(0, 1fr) clamp(120px, 27cqh, 240px); background: #0B1324; color: #fff; word-break: keep-all; animation: duel-fade .25s ease-out both; }
+.duel-arena { position: absolute; inset: 0; z-index: 8; display: grid; grid-template-rows: auto minmax(0, 1fr) minmax(clamp(120px, 27cqh, 240px), auto); background: #0B1324; color: #fff; word-break: keep-all; animation: duel-fade .25s ease-out both; }
 .duel-arena > header { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 14px 20px; font-size: clamp(24px, 3cqw, 48px); }
 .duel-turn { padding: 4px 18px; border-radius: 999px; background: #FACC15; color: #422006; font-size: .72em; font-weight: 900; }
 .duel-sides { --push: .44s cubic-bezier(.3, 1.35, .5, 1); position: relative; overflow: hidden; min-height: 0; }
@@ -25,6 +25,9 @@
 .duel-sides:not([data-count="2"]) img { width: clamp(48px, 13cqh, 130px); height: clamp(48px, 13cqh, 130px); }
 .duel-sides:not([data-count="2"]) .duel-power { font-size: clamp(44px, min(13cqh, 24cqw / var(--n)), 130px); }
 .duel-sides:not([data-count="2"]) h3 { font-size: clamp(18px, 6.4cqw / var(--n), 36px); }
+/* 이긴 팀은 화면 전체를 쓰므로 전투력 내역을 한 줄에 둔다. 발표 글이 길어진 만큼 문양을 줄인다. */
+.duel-side.is-winner ul { flex-wrap: nowrap; width: max-content; }
+.duel-sides:not([data-count="2"]) .is-winner img { width: clamp(44px, 10cqh, 130px); height: clamp(44px, 10cqh, 130px); }
 .duel-adding { margin: 0; font-size: clamp(26px, 3cqw, 50px); font-weight: 800; color: #FDE68A; animation: duel-pop .3s cubic-bezier(.2, 1.4, .4, 1) both; }
 .duel-loser { display: inline-flex; align-items: center; gap: 8px; padding: 2px 16px 2px 6px; border-radius: 999px; background: var(--team-head); color: var(--team-ink); font-size: clamp(18px, min(1.8cqw, 4.4cqh), 32px); font-weight: 800; }
 .duel-loser img { width: 1.5em; height: 1.5em; }
