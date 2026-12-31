@@ -68,29 +68,35 @@ export const BagRow: React.FC<{
   // 등록한 출격에 이미 쓴 급행 점프·물감 폭탄. 출격을 고치기 전에는 다른 장치를 놓을 수 없다.
   const sent = priv.deployment?.card ?? null;
   const active = placing ?? bagPlace?.kind ?? card;
-  const firstOf = (k: ToolKind) => bag.findIndex((t) => t.kind === k);
+  // 같은 도구는 버튼 하나에 개수로 모은다. 쓸 때는 한 번 돌아온 것부터 쓴다.
+  const slots = [...new Set(bag.map((t) => t.kind))].map((kind) => {
+    const same = bag.filter((t) => t.kind === kind);
+    return { tool: same.find((t) => t.returned) ?? same[0], count: same.length };
+  });
   const status = locked ? `${locked} 님이 이번 라운드 도구를 쓰기로 했어요`
     : placing ? `지도에서 ${TOOLS[placing].name} 놓을 칸을 누르세요`
     : bagPlace ? `${labelOf(bagPlace.tileKey)}에 ${TOOLS[bagPlace.kind].name} · 출격도 할 수 있어요`
-    : card ? `${TOOLS[card].text}`
+    : sent && card !== sent ? `등록한 출격에 아직 ${TOOLS[sent].name} 사용 중 · 수정 확정을 눌러야 빠져요`
+    : sent ? `등록한 출격에 ${TOOLS[sent].name} 사용 중`
+    : card ? TOOLS[card].text
     : '라운드에 팀에서 1개만 써요';
   return (
     <section className={`st-bag ${placing ? 'is-placing' : ''}`} aria-label="팀 가방">
       <p role="status"><b>팀 가방</b> {status}</p>
       <div>
-        {bag.map((t, i) => {
-          const on = active === t.kind && firstOf(t.kind) === i;
+        {slots.map(({ tool: t, count }) => {
+          const on = active === t.kind;
           const blocked = Boolean(locked) || (isDevice(t.kind) ? Boolean(sent) || !priv.legal[t.kind].length : Boolean(bagPlace));
           return (
             <button
-              key={i}
+              key={t.kind}
               type="button"
               aria-pressed={on}
               className={on ? 'is-on' : ''}
               disabled={blocked}
               onClick={() => {
                 if (isDevice(t.kind)) {
-                  if (on && bagPlace) send({ type: 'tool:clear' });
+                  if (!placing && bagPlace?.kind === t.kind) send({ type: 'tool:clear' });
                   onCard(null);
                   onPlacing(on ? null : t.kind);
                 } else {
@@ -100,7 +106,7 @@ export const BagRow: React.FC<{
               }}
             >
               <ToolIcon kind={t.kind} size={26} />
-              <span><b>{TOOLS[t.kind].name}</b><small>{on ? '눌러서 취소' : TOOLS[t.kind].verb}</small></span>
+              <span><b>{TOOLS[t.kind].name}{count > 1 && ` ×${count}`}</b><small>{on ? '눌러서 취소' : TOOLS[t.kind].verb}</small></span>
             </button>
           );
         })}

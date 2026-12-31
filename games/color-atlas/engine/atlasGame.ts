@@ -853,9 +853,11 @@ function toolReservedBy(s: AtlasState, teamId: TeamId, exceptId: string): AtlasP
 const reservedText = (m: AtlasPlayer) => `${m.name} 님이 이번 라운드 도구를 쓰기로 했어요. 도구는 팀에서 1개만 써요.`;
 const bagOf = (s: AtlasState, teamId: TeamId): BagTool[] => (s.bags[teamId] ??= []);
 const hasTool = (s: AtlasState, teamId: TeamId, kind: ToolKind) => bagOf(s, teamId).some((t) => t.kind === kind);
+/** 같은 도구가 2개면 한 번 돌아온 것부터 쓴다. 새 도구가 남아야 팀에 이롭다. */
 function takeTool(s: AtlasState, teamId: TeamId, kind: ToolKind): BagTool | null {
   const bag = bagOf(s, teamId);
-  const at = bag.findIndex((t) => t.kind === kind);
+  const back = bag.findIndex((t) => t.kind === kind && t.returned);
+  const at = back >= 0 ? back : bag.findIndex((t) => t.kind === kind);
   return at < 0 ? null : bag.splice(at, 1)[0];
 }
 
@@ -1913,16 +1915,22 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
     note(id, { kind, tileLabel, result: 'WORKED', text: `내 ${tileLabel} ${TOOLS[kind].name}: ${did}${last ? '' : ` 다음 라운드에 물감 +${DEVICE_REWARD}`}` });
   };
   const usedTool = new Set<TeamId>();
+  const bagPlaced = new Map<string, string>(); // playerId -> 영수증에 적을 말
   for (const p of players) {
     const b = p.bagPlace;
     const tile = b && tiles.get(b.tileKey);
-    if (!b || !tile || usedTool.has(p.teamId) || !hasTool(s, p.teamId, b.kind)) continue;
+    if (!b || !tile) continue;
+    if (usedTool.has(p.teamId) || !hasTool(s, p.teamId, b.kind)) {
+      note(p.id, { kind: b.kind, tileLabel: tile.label, result: 'KEPT', text: `팀원이 먼저 도구를 써서 ${tile.label}에 ${TOOLS[b.kind].name}을 놓지 못했어요. 도구는 라운드에 팀에서 1개만 써요.` });
+      continue;
+    }
     const adj = getNeighbors(tile.q, tile.r).some((n: { key: string }) => tiles.get(n.key)?.ownerTeamId === p.teamId);
     if (!placeTacticalDefense(tile, b.kind, p.teamId, s.round, adj).ok) {
       note(p.id, { kind: b.kind, tileLabel: tile.label, result: 'KEPT', text: `${tile.label}에 이미 다른 장치가 있어서 ${TOOLS[b.kind].name} 도구는 가방에 남았어요.` });
       continue;
     }
     usedTool.add(p.teamId);
+    bagPlaced.set(p.id, `${tile.label}에 ${TOOLS[b.kind].name}을 놓았어요`);
     const { returned } = takeTool(s, p.teamId, b.kind)!;
     Object.assign((b.kind === 'SHIELD' ? tile.shield : tile.inkTrap)!, { placedBy: p.id, ...(returned ? { returned } : {}) });
     placers.set(tile.key, { ...(placers.get(tile.key) ?? {}), [b.kind === 'SHIELD' ? 'shield' : 'trap']: p.id });
@@ -2211,7 +2219,8 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
     const carry = Math.min(30, p.paint);
     const base = { round: s.round, paintSpent: spent, paintLeft: p.paint, carryNext: carry, card: d?.card ?? null };
     if (!d) {
-      p.receipt = { ...base, action: null, tileLabel: null, ok: false, headline: '이번 라운드는 출격하지 않았어요', detail: `물감 ${p.paint} 중 ${carry}까지 다음 라운드로 넘어가요.` };
+      const placed = bagPlaced.get(p.id);
+      p.receipt = { ...base, action: null, tileLabel: null, ok: Boolean(placed), headline: placed ?? '이번 라운드는 출격하지 않았어요', detail: `물감 ${p.paint} 중 ${carry}까지 다음 라운드로 넘어가요.` };
       continue;
     }
     const tile = tiles.get(d.tileKey);
@@ -2269,6 +2278,10 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
     p.receipt = { ...base, spread, action: 'CAPTURE', tileLabel: label, ok: Boolean(won) && !voidExpress.has(p.id), headline, detail: detail.trim() };
   }
 
+  for (const [id, text] of bagPlaced) {
+    const r = s.players[id].receipt;
+    if (r?.action) r.detail = `${r.detail} ${text}.`.trim();
+  }
   for (const [id, tools] of toolNotes) if (s.players[id].receipt) s.players[id].receipt!.tools = tools;
 
   const newlyDone = checkMissions(s, now);
@@ -2411,7 +2424,9 @@ function runBots(s: AtlasState, now: number, rng: () => number) {
     p.botNextAt = now + 1500 + Math.floor(rng() * 3500);
     if (s.phase === 'CHARGE') {
       const offer = s.offers.find((o) => canPick(s, p, o));
-      if (offer) {
+      // 팀 모두의 상자는 접속한 사람이 있으면 사람에게 맡긴다. 아무도 안 고르면 충전이 끝날 때 저절로 정해진다.
+      const human = offer && offer.playerId !== p.id && playersOf(s, p.teamId).some((m) => !m.isBot && m.connected);
+      if (offer && !human) {
         // 가방이 가득 찼으면 코팅·함정부터 바꾼다
         const drop = Math.max(0, bagOf(s, p.teamId).findIndex((t) => isDevice(t.kind)));
         applyAction(s, p.id, { type: 'tool:pick', offerId: offer.id, tool: offer.tools[Math.floor(rng() * 2)], drop }, now, rng);
@@ -2671,7 +2686,7 @@ export function projectPrivate(s: AtlasState, playerId: string): AtlasPrivateVie
         ? Object.fromEntries([...new Set([...legal.CAPTURE, ...express])].map((k) => [k, spreadTargets(s, k, p.teamId, legal.CAPTURE)] as const).filter(([, v]) => v.length))
         : {},
     gateKeys: [...new Set([...legal.CAPTURE, ...express])].filter((k) => hasGate(s.tiles[k]) && typeof p.gateResults?.[k]?.correct !== 'boolean'),
-    bag: (wait ? s.revealHold!.bags ?? s.bags : s.bags)[p.teamId] ?? [],
+    bag: (holding(s) ? s.revealHold!.bags ?? s.bags : s.bags)[p.teamId] ?? [],
     bagPlace: p.bagPlace ?? null,
     offer: offer ? { id: offer.id, tools: offer.tools, from: offer.from } : null,
     offerWaiting: offer ? null : s.players[offers[0]?.playerId ?? '']?.name ?? null,
