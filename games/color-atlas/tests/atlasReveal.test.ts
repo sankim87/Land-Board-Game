@@ -4,7 +4,8 @@ import {
   GUESS_PAINT, addBots, addPlayer, addSeconds, advancePhase, applyAction, createAtlasGame, projectPrivate, projectPublic,
   startGame, tick, togglePause, type AtlasState,
 } from '../engine/atlasGame.js';
-import { buildRevealSteps, revealStepAt } from '../engine/revealStage.js';
+import { LAND_MS } from '../../../src/components/color-atlas/atlasRevealTiming.js';
+import { buildRevealSteps, duelPaintMs, duelVerdictMs, revealStepAt } from '../engine/revealStage.js';
 
 const seeded = (n = 7) => () => {
   n = (n * 16807) % 2147483647;
@@ -267,6 +268,22 @@ describe('번개 승부 장면', () => {
     expect(keys).toHaveLength(3);
     expect(keys[2]).toBe(main);
     expect(g.phaseEndsAt! - T).toBe(steps.reduce((sum, x) => sum + x.ms, 0));
+  });
+});
+
+describe('번개 승부 박자', () => {
+  it('승부가 몇 건이든 물감이 칸에 떨어지고 1초는 본 뒤에 다음 승부로 넘어간다', () => {
+    for (const n of [1, 2, 3, 5, 8]) {
+      const duels = Array.from({ length: n }, (_, i) => ({ key: `${i}`, teams: ['a', 'b'], winner: 'a', changed: true, names: [] }));
+      const steps = buildRevealSteps({ teams: ['a', 'b'], captures: {}, duels, mainDuelKey: `${n - 1}`, flips: [], totalMs: 25000 }).filter((s) => s.kind === 'duel');
+      expect(steps).toHaveLength(n);
+      for (const s of steps) {
+        expect(s.kind === 'duel' && s.duels).toHaveLength(1);
+        expect(s.ms - duelPaintMs(s.ms)).toBeGreaterThanOrEqual(LAND_MS + 1000);
+        expect(duelPaintMs(s.ms) - duelVerdictMs(s.ms)).toBeGreaterThanOrEqual(1000);
+        expect(duelVerdictMs(s.ms)).toBeGreaterThanOrEqual(2000);
+      }
+    }
   });
 });
 

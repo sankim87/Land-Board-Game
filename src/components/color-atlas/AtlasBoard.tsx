@@ -79,6 +79,8 @@ export interface BoardScene {
   focusKey?: string;
   /** 전환 커튼이 보드를 다 덮는 시각(ms). 카메라는 그때 자리를 바꾼다. */
   coverMs?: number;
+  /** 번개 승부가 난 칸. 이 칸으로 바짝 다가가 물감이 덮이는 모습을 보여 준다. from은 물감이 떨어지기 전까지 둘 주인. */
+  duel?: { key: string; from?: string | null };
 }
 
 /** 랜드마크 노선. broken이면 끊긴 노선을 점선으로 그리고 끊긴 칸에 ×를 붙인다. */
@@ -93,6 +95,8 @@ export interface BoardPing {
   text: string;
   /** 운석 경보 표시. 없으면 표적 핀을 그린다. */
   kind?: MeteorMarkKind;
+  /** 표시의 연출을 늦추는 시간(ms) */
+  delay?: number;
 }
 
 const SIZE = 50;
@@ -214,10 +218,11 @@ function biomeStamp(info: BiomeInfo): { href: string; w: number; dx: number; dy:
   return null;
 }
 
+const DUEL_ZOOM = 1.9;
 const clampZoom = (z: number) => Math.min(4, Math.max(0.5, z));
 
 export const AtlasBoard: React.FC<AtlasBoardProps> = ({
-  tiles,
+  tiles: givenTiles,
   teams,
   focusKey,selectedKey,
   highlightKeys = [],
@@ -239,7 +244,13 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
   routes = [],
   lakeKeys,
   selectColor,
+  scene,
 }) => {
+  const duel = scene?.duel;
+  const tiles = useMemo(
+    () => (duel && duel.from !== undefined ? givenTiles.map((t) => (t.key === duel.key ? { ...t, owner: duel.from ?? null } : t)) : givenTiles),
+    [givenTiles, duel?.key, duel?.from],
+  );
   const baseZoom = compact ? 1.08 : 1;
   const [cam, setCam] = useState<Camera>({ zoom: baseZoom, panX: 0, panY: 0, rot: initialRotation });
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -385,6 +396,10 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
   // 종이 두께(옆면)는 화면 아래쪽을 향해야 하므로 회전을 되돌린 방향으로 그린다.
   const sideDx = 7 * Math.sin(rad);
   const sideDy = 7 * Math.cos(rad);
+  // 승부가 난 칸은 자막에 가리지 않게 화면 가운데에 크게 둔다. 교사가 맞춰 둔 화면(cam)은 그대로 남는다.
+  const duelTile = duel && tiles.find((t) => t.key === duel.key);
+  const at = duelTile && toXY(duelTile.q, duelTile.r);
+  const shot = at ? { zoom: DUEL_ZOOM, panX: -DUEL_ZOOM * (at.x * Math.cos(rad) - at.y * Math.sin(rad)), panY: -DUEL_ZOOM * (at.x * Math.sin(rad) + at.y * Math.cos(rad)) } : cam;
   const hex = hexPoints(SIZE - 1.5);
   const hexInner = hexPoints(SIZE - 7);
 
@@ -470,7 +485,7 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
 
           <rect x={bounds.minX * 3} y={bounds.minY * 3} width={bounds.w * 3} height={bounds.h * 3} fill="url(#atlas-ocean)" />
 
-          <g transform={`translate(${cam.panX} ${cam.panY}) rotate(${cam.rot}) scale(${cam.zoom})`}>
+          <g transform={`translate(${shot.panX} ${shot.panY}) rotate(${cam.rot}) scale(${shot.zoom})`}>
             {/* 호수 (육지가 아닌 칸) */}
             {lakes.map((c) => {
               const { x, y } = toXY(c.q, c.r);
@@ -628,7 +643,7 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
               const t = pg.kind && tiles.find((x) => x.key === pg.tileKey);
               if (!t) return null;
               const pos = toXY(t.q, t.r);
-              return <g key={`${pg.kind}-${pg.tileKey}`} transform={`translate(${pos.x} ${pos.y}) rotate(${-cam.rot})`} pointerEvents="none" aria-hidden><MeteorMark kind={pg.kind!} /></g>;
+              return <g key={`${pg.kind}-${pg.tileKey}`} transform={`translate(${pos.x} ${pos.y}) rotate(${-cam.rot})`} pointerEvents="none" aria-hidden><MeteorMark kind={pg.kind!} delay={pg.delay} /></g>;
             })}
             {ink.map(effect => {
               const tile = tiles.find(t => t.key === effect.key);

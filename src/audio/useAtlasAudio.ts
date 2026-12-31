@@ -118,7 +118,7 @@ export function useAtlasHostAudio(pub: AtlasPublicView | null): void {
     } else if (step.kind === 'flip') soundEngine.play('card-flip', { delay: FLIP_WAIT_MS / 1000 });
     else if (step.kind === 'meteor' && step.meteor) {
       const land = METEOR_LAND_MS / 1000;
-      if (step.meteor.act === 'AWARD') return soundEngine.play(step.meteor.teamId ? 'fanfare' : 'card-flip');
+      if (step.meteor.act === 'AWARD') return soundEngine.play(step.meteor.teamId || step.meteor.bits?.some((b) => b.teamId) ? 'fanfare' : 'card-flip');
       soundEngine.duck(land + 1);
       soundEngine.play('whoosh', { delay: Math.max(0, land - 0.8) });
       if (step.meteor.act === 'STAR') soundEngine.play('crate', { delay: land });

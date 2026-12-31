@@ -730,7 +730,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
           const pin = R.pingEls.get(tr.key);
           if (pin) {
             tr.group.getWorldPosition(v);
-            // 운석 그림자와 충돌은 땅에 붙이고, 나머지 핀은 칸 위에 띄운다
+            // 운석과 별 표시는 어느 칸인지 헷갈리지 않게 땅에 붙이고, 나머지 핀은 칸 위에 띄운다
             const ground = pin.dataset.ground === 'on';
             v.y += tr.top + (ground ? 0.05 : 1.5);
             p0.copy(v).project(camera);
@@ -1392,8 +1392,9 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         return;
       }
       const spot = tile.group.getWorldPosition(new THREE.Vector3());
-      const close = framed(0.74, 50, 0.16);
-      close.at.lerp(spot, 0.5);
+      // 승부가 난 칸은 물감이 덮이는 모습이 보이게 더 바짝 다가간다
+      const close = framed(sceneCue.duel ? 0.52 : 0.74, 50, 0.16);
+      close.at.lerp(spot, sceneCue.duel ? 0.85 : 0.5);
       R.camTween = {
         from: here,
         to: close,
@@ -1517,21 +1518,27 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         })}
         {Object.entries(
           pings.reduce<Record<string, typeof pings>>((m, p) => ({ ...m, [p.tileKey]: [...(m[p.tileKey] ?? []), p] }), {}),
-        ).map(([key, list]) => (
+        ).map(([key, list]) => {
+          const marks = list.filter((p) => p.kind);
+          // 이름 핀만 2개로 줄인다. 별 칸에 여러 팀이 몰려도 별은 늘 보여야 한다.
+          const names = list.filter((p) => !p.kind).slice(0, 2).map((p, i) => (
+            <b key={i} style={{ borderColor: p.color }}><TargetIcon size={13} color={p.color} /> {p.text}</b>
+          ));
+          return (
           <span
             key={`ping-${key}`}
             ref={(el) => {
               if (el) rt.current.pingEls.set(key, el);
               else rt.current.pingEls.delete(key);
             }}
-            data-ground={list.some((p) => p.kind === 'shadow' || p.kind === 'impact') ? 'on' : undefined}
-            className={`atlas-island-ping ${list.some((p) => p.kind) ? 'is-meteor' : ''}`}
+            data-ground={marks.length ? 'on' : undefined}
+            className={`atlas-island-ping ${marks.length ? 'is-meteor' : ''}`}
           >
-            {list.slice(0, 2).map((p, i) => (p.kind ? <svg key={p.kind} viewBox="-50 -50 100 100"><MeteorMark kind={p.kind} /></svg> :
-              <b key={i} style={{ borderColor: p.color }}><TargetIcon size={13} color={p.color} /> {p.text}</b>
-            ))}
+            {marks.map((p) => <svg key={p.kind} viewBox="-50 -50 100 100"><MeteorMark kind={p.kind!} delay={p.delay} /></svg>)}
+            {marks.length && names.length ? <span className="atlas-ping-names">{names}</span> : names}
           </span>
-        ))}
+          );
+        })}
       </div>
       {/* 화면 낭독기용 타일 목록 */}
       <ul className="atlas-sr-only">

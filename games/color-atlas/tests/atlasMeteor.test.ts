@@ -4,7 +4,7 @@ import {
   addBots, addPlayer, advancePhase, createAtlasGame, legalTargets, projectPublic, setMaxRounds, setMeteorOn, spreadTargets, startGame, tick,
   type AtlasState,
 } from '../engine/atlasGame.js';
-import { METEOR_SPOTS, METEOR_SPOT_TILES, STAR_POINTS, meteorGoal, meteorRound } from '../engine/meteor.js';
+import { BIT_POINTS, METEOR_SPOTS, METEOR_SPOT_TILES, STAR_POINTS, meteorGoal, meteorRound } from '../engine/meteor.js';
 
 const seeded = (n = 7) => () => {
   n = (n * 16807) % 2147483647;
@@ -153,6 +153,7 @@ describe('운석 경보', () => {
     advancePhase(g, T, rng);
     expect(projectPublic(g, T).meteor!.star).toBe(star);
     const team = g.teams[1].id;
+    for (const k of g.meteor!.bits!) g.tiles[k].ownerTeamId = null;
     g.tiles[star].ownerTeamId = team;
     toReveal(g, rng);
     expect(meteorStep(g).meteor).toMatchObject({ act: 'AWARD', teamId: team });
@@ -166,10 +167,52 @@ describe('운석 경보', () => {
     expect(meteorStep(g).i).toBe(-1);
   });
 
+  it('작은 별은 팀마다 하나씩 그 팀 땅에서 가장 가까운 빈 칸에 흩어진다', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const { g, rng } = alarm({ seed });
+      round(g, rng, 99);
+      const { star, bits } = g.meteor!;
+      expect(bits).toHaveLength(g.teams.length);
+      expect(new Set([star, ...bits!]).size).toBe(g.teams.length + 1);
+      for (const k of bits!) expect(g.tiles[k]).toMatchObject({ isBase: false, ownerTeamId: null });
+      expect(projectPublic(g, T).meteor!.bits).toEqual(bits);
+    }
+  });
+
+  it('별이 떨어진 칸에는 보물 상자가 겹치지 않는다', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const { g, rng } = alarm({ seed });
+      round(g, rng, 99);
+      expect(g.phase).toBe('CHARGE');
+      expect([g.meteor!.star!, ...g.meteor!.bits!].filter((k) => g.tiles[k].treasure)).toEqual([]);
+    }
+  });
+
+  it('작은 별은 운석 장면 전에는 알리지 않고, 가진 팀마다 점수를 더한다', () => {
+    const { g, rng } = alarm();
+    g.roundSolved = g.meteor!.goal;
+    toReveal(g, rng);
+    const { i } = meteorStep(g);
+    g.revealStep = i - 1;
+    expect(projectPublic(g, T).meteor!.bits).toEqual([]);
+    advancePhase(g, T, rng);
+    const [a, b] = g.teams;
+    const bits = g.meteor!.bits!;
+    g.tiles[g.meteor!.star!].ownerTeamId = a.id;
+    for (const k of bits) g.tiles[k].ownerTeamId = null;
+    g.tiles[bits[0]].ownerTeamId = a.id;
+    g.tiles[bits[1]].ownerTeamId = b.id;
+    g.tiles[bits[2]].ownerTeamId = b.id;
+    toReveal(g, rng);
+    expect(g.scores[a.id].starBonus).toBe(STAR_POINTS + BIT_POINTS);
+    expect(g.scores[b.id].starBonus).toBe(2 * BIT_POINTS);
+    expect(meteorStep(g).meteor!.bits!.map((x) => x.teamId).slice(0, 4)).toEqual([a.id, b.id, b.id, null]);
+  });
+
   it('아무도 별조각을 갖지 못하면 점수를 주지 않는다', () => {
     const { g, rng } = alarm();
     round(g, rng, 99);
-    g.tiles[g.meteor!.star!].ownerTeamId = null;
+    for (const k of [g.meteor!.star!, ...g.meteor!.bits!]) g.tiles[k].ownerTeamId = null;
     toReveal(g, rng);
     expect(meteorStep(g).meteor).toMatchObject({ act: 'AWARD', teamId: null });
     expect(Object.values(g.scores).every((s) => s.starBonus === 0)).toBe(true);
