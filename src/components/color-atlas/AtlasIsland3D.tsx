@@ -1392,8 +1392,9 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
         return;
       }
       const spot = tile.group.getWorldPosition(new THREE.Vector3());
-      const close = framed(0.74, 50, 0.16);
-      close.at.lerp(spot, 0.5);
+      // 승부가 난 칸은 물감이 덮이는 모습이 보이게 더 바짝 다가간다
+      const close = framed(sceneCue.duel ? 0.52 : 0.74, 50, 0.16);
+      close.at.lerp(spot, sceneCue.duel ? 0.85 : 0.5);
       R.camTween = {
         from: here,
         to: close,

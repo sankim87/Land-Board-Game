@@ -1,8 +1,14 @@
 /* 번개 승부 화면 · 학생 폰 승부 카드 · 투표 */
 .duel-arena { position: absolute; inset: 0; z-index: 8; display: grid; grid-template-rows: auto minmax(0, 1fr) clamp(120px, 27cqh, 240px); background: #0B1324; color: #fff; word-break: keep-all; animation: duel-fade .25s ease-out both; }
 .duel-arena > header { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 14px 20px; font-size: clamp(24px, 3cqw, 48px); }
-.duel-sides { position: relative; display: flex; gap: 6px; min-height: 0; }
-.duel-side { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(2px, .8cqh, 10px); padding: 8px; background: var(--team-head); color: var(--team-ink); text-align: center; transition: opacity .35s ease, transform .45s cubic-bezier(.2, 1.4, .4, 1); animation: duel-slam .5s cubic-bezier(.2, 1.1, .3, 1) both; }
+.duel-turn { padding: 4px 18px; border-radius: 999px; background: #FACC15; color: #422006; font-size: .72em; font-weight: 900; }
+.duel-sides { --push: .44s cubic-bezier(.3, 1.35, .5, 1); position: relative; overflow: hidden; min-height: 0; }
+.is-verdict .duel-sides { --push: .5s cubic-bezier(.6, 0, .2, 1); }
+/* 팀 색: 왼쪽 팀 위에 오른쪽 팀 색이 차례로 겹친다. 겹친 면을 옆으로 밀면 두 색의 넓이가 함께 바뀐다. */
+.duel-color { position: absolute; inset: 0 -48px 0 0; background: var(--team-head); transition: transform var(--push); will-change: transform; }
+.duel-edge { position: absolute; top: -10%; right: calc(100% - 12px); width: 40px; height: 120%; overflow: visible; animation: duel-drip 1.1s ease-in-out infinite alternate; }
+.duel-side { position: absolute; inset: 0 auto 0 0; width: calc(100% / var(--n)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(2px, .8cqh, 10px); padding: 8px; color: var(--team-ink); text-align: center; transition: transform var(--push), opacity .25s ease; will-change: transform; }
+.duel-side > * { flex: none; }
 .duel-side img { width: clamp(64px, 19cqh, 170px); height: clamp(64px, 19cqh, 170px); }
 .duel-side h3 { margin: 0; font-size: clamp(22px, 2.6cqw, 44px); }
 .duel-power { font-size: clamp(56px, 17cqh, 168px); line-height: 1; font-variant-numeric: tabular-nums; }
@@ -11,24 +17,26 @@
 .duel-side li.is-bolt { background: #FACC15; color: #422006; }
 .duel-out { margin: 0; font-size: clamp(18px, 1.8cqw, 30px); font-weight: 800; }
 .duel-votes { font-size: clamp(18px, 1.6cqw, 28px); font-weight: 800; }
-.duel-side.is-winner { z-index: 2; transform: scale(1.04); box-shadow: inset 0 0 0 10px #FACC15; }
-.duel-side:first-child { transform-origin: left center; }
-.duel-side:last-of-type { transform-origin: right center; }
-.duel-side.is-loser { opacity: .42; transform: scale(.94); }
-.is-draw .duel-side.is-loser { opacity: .6; transform: none; }
-.duel-vs { position: absolute; z-index: 3; left: 50%; top: 50%; display: grid; place-items: center; width: clamp(72px, 9cqw, 150px); aspect-ratio: 1; margin: calc(clamp(72px, 9cqw, 150px) / -2); border-radius: 50%; background: #FACC15; color: #422006; font-size: clamp(30px, 4cqw, 66px); font-weight: 900; animation: duel-pop .4s .35s cubic-bezier(.2, 1.6, .4, 1) both; }
-/* 세 팀 이상이면 가운데 원이 가운데 팀을 가린다 */
-.duel-sides:not([data-count="2"]) .duel-vs { display: none; }
+.duel-side.is-loser { opacity: 0; }
+.is-verdict.is-draw .duel-sides { opacity: .6; }
+.duel-vs-track { position: absolute; inset: 0; transition: transform var(--push); }
+.duel-vs { position: absolute; left: 0; top: 50%; display: grid; place-items: center; width: clamp(64px, 7cqw, 120px); aspect-ratio: 1; margin: calc(clamp(64px, 7cqw, 120px) / -2); border-radius: 50%; background: #FACC15; color: #422006; font-size: clamp(28px, 3.2cqw, 54px); font-weight: 900; animation: duel-pop .4s cubic-bezier(.2, 1.6, .4, 1) both; }
+/* 세 팀 이상이면 좁아진 폭에도 들어가게 줄인다 */
 .duel-sides:not([data-count="2"]) img { width: clamp(48px, 13cqh, 130px); height: clamp(48px, 13cqh, 130px); }
-.duel-side > * { flex: none; }
-.duel-arena > footer { display: grid; place-items: center; padding: 8px 20px; }
+.duel-sides:not([data-count="2"]) .duel-power { font-size: clamp(44px, min(13cqh, 24cqw / var(--n)), 130px); }
+.duel-sides:not([data-count="2"]) h3 { font-size: clamp(18px, 6.4cqw / var(--n), 36px); }
+.duel-adding { margin: 0; font-size: clamp(26px, 3cqw, 50px); font-weight: 800; color: #FDE68A; animation: duel-pop .3s cubic-bezier(.2, 1.4, .4, 1) both; }
+.duel-loser { display: inline-flex; align-items: center; gap: 8px; padding: 2px 16px 2px 6px; border-radius: 999px; background: var(--team-head); color: var(--team-ink); font-size: clamp(18px, min(1.8cqw, 4.4cqh), 32px); font-weight: 800; }
+.duel-loser img { width: 1.5em; height: 1.5em; }
+/* 왼쪽 아래에는 QR 버튼이 있다 */
+.duel-arena > footer { display: grid; place-items: center; padding: 8px clamp(100px, 11cqw, 170px); }
 .duel-stamp { text-align: center; animation: duel-stamp .4s cubic-bezier(.2, 1.3, .4, 1) both; }
-.duel-stamp strong { font-size: clamp(38px, min(5.4cqw, 12cqh), 92px); line-height: 1.1; color: #FDE68A; }
-.duel-stamp > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 28px; }
+.duel-stamp strong { display: block; font-size: clamp(36px, min(5.4cqw, 11cqh), 92px); line-height: 1.1; color: #FDE68A; }
+.duel-stamp > div { margin-top: clamp(4px, 1.4cqh, 12px); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 28px; }
 .duel-stamp p { margin: 2px 0 0; font-size: clamp(20px, min(2.1cqw, 5cqh), 36px); font-weight: 700; }
 .duel-stamp .duel-hits { color: #FACC15; }
 @keyframes duel-fade { from { opacity: 0; } }
-@keyframes duel-slam { from { transform: translateX(calc(var(--from) * 100%)); } }
+@keyframes duel-drip { from { transform: translateY(-4%); } to { transform: translateY(4%); } }
 @keyframes duel-pop { from { opacity: 0; transform: scale(.3); } }
 @keyframes duel-stamp { from { opacity: 0; transform: scale(2); } }
 

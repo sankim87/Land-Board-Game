@@ -5,7 +5,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { AtlasPublicView, RevealStep } from '../../../games/color-atlas/engine/atlasGame.js';
 import { emblemAsset, svgFallback } from './atlasAssets.js';
-import { duelHeadline } from './DuelArena.js';
+import { duelHeadline, duelTurn } from './DuelArena.js';
 import { meteorCaption } from './Meteor.js';
 import { nameLine } from './atlasReadout.js';
 
@@ -54,8 +54,10 @@ export const RevealCaption: React.FC<{ pub: AtlasPublicView; step: RevealStep; m
   if (step.kind === 'duel') {
     const d = step.duels?.[0];
     if (!d) return null;
+    const turn = duelTurn(pub);
     return (
       <div className="atlas-act is-duel" style={skin(team(d.winner))}>
+        {turn && <span className="atlas-act-tag">승부 {turn}</span>}
         <span className="atlas-act-emblems">{(d.winner ? [d.winner] : d.teams).map(emblem)}</span>
         <div>
           <strong>{label(d.key)} <em>{duelHeadline(pub, d)}</em></strong>

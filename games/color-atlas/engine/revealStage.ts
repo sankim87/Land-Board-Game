@@ -70,14 +70,18 @@ export interface RevealHold {
 const OPEN_MS = 2000;
 const TEAMS_MS = 15000;
 /** 대결 장면이 있으면 팀 장면을 조금 빨리 넘긴다. */
-const TEAMS_WITH_DUEL_MS = 12000;
+const TEAMS_WITH_DUEL_MS = 11400;
 const TEAM_MAX_MS = 3600;
 /** 바뀐 칸이 없는 팀은 짧게 지나간다. */
 const QUIET_SHARE = 0.55;
 /** 투표를 받은 대표 대결은 길게, 나머지는 짧게 보여 준다. */
-const DUEL_MAIN_MS = 6800;
-const DUEL_MS = 4800;
-const OTHER_DUELS_MS = 11000;
+const DUEL_MAIN_MS = 7400;
+const DUEL_MS = 6600;
+/** 승부가 많으면 여기까지만 줄인다. 더 줄이면 승자와 물감을 볼 틈이 없다. */
+const DUEL_MIN_MS = 5800;
+const OTHER_DUELS_MS = 13200;
+/** 승부 화면을 걷은 뒤 물감이 칸을 덮고, 덮인 칸을 보는 시간. 물감이 떨어지는 데만 1.4초쯤 걸린다. */
+const DUEL_PAINT_MS = 2600;
 const FLIP_MS = 2600;
 const METEOR_MS = 4600;
 const STAR_AWARD_MS = 3400;
@@ -86,9 +90,9 @@ export const METEOR_LAND_MS = 1500;
 const SCORE_MIN_MS = 2500;
 
 /** 한 대결 장면의 박자(ms). 전광판·효과음·학생 폰이 함께 쓴다. */
-export const duelVerdictMs = (ms: number) => Math.round(ms * 0.5);
-/** 승부 화면을 걷고 섬 위의 칸을 칠하기 시작하는 때 */
-export const duelPaintMs = (ms: number) => Math.round(ms * 0.72);
+export const duelVerdictMs = (ms: number) => Math.round(duelPaintMs(ms) * 0.64);
+/** 승부 화면을 걷고 섬 위의 칸을 칠하기 시작하는 때. 다음 승부는 칸이 다 칠해진 뒤에 시작한다. */
+export const duelPaintMs = (ms: number) => Math.round(ms - Math.min(DUEL_PAINT_MS, ms * 0.45));
 
 export function buildRevealSteps(input: {
   /** 팀 순서 (라운드마다 돌려 같은 팀이 늘 먼저 나오지 않게 한다) */
@@ -108,7 +112,7 @@ export function buildRevealSteps(input: {
   if (teams.some(count) || duels.length || flips.length) {
     const others = duels.filter((d) => d.key !== mainDuelKey).length;
     for (const d of duels) {
-      steps.push({ kind: 'duel', ms: d.key === mainDuelKey ? DUEL_MAIN_MS : Math.round(Math.min(DUEL_MS, OTHER_DUELS_MS / others)), duels: [d] });
+      steps.push({ kind: 'duel', ms: d.key === mainDuelKey ? DUEL_MAIN_MS : Math.round(Math.max(DUEL_MIN_MS, Math.min(DUEL_MS, OTHER_DUELS_MS / others))), duels: [d] });
     }
     // 적게 점령한 팀부터 부른다. 순위대로 부르면 순위를 가리는 라운드에서 순위가 드러난다.
     const order = teams.map((id, i) => ({ id, i })).sort((a, b) => count(a.id) - count(b.id) || a.i - b.i);

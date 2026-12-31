@@ -639,6 +639,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
                 mood: pub.phase === 'DEPLOY' || pub.phase === 'LIGHTNING' || pub.phase === 'REVEAL' ? pub.phase : 'CHARGE',
                 focusKey,
                 coverMs: CURTAIN_COVER_MS,
+                duel: duelStage.duel && !inArena ? { key: duelStage.duel.key, from: !landed && duelStage.duel.changed ? duelStage.duel.from ?? null : undefined } : undefined,
               }}
             />
           </div>
