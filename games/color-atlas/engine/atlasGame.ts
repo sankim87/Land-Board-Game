@@ -26,7 +26,7 @@ import { buildRevealSteps, openSteps, revealStepAt, revealedSoFar, type DuelSide
 export type { RevealDuel, RevealStep } from './revealStage.js';
 export type { RouteChange } from './routes.js';
 export type { Meteor, RevealMeteor } from './meteor.js';
-import { STAR_POINTS, meteorGoal, meteorRound, pickSpots, pickStar, teamDistances, type Meteor, type RevealMeteor } from './meteor.js';
+import { BIT_POINTS, STAR_POINTS, meteorGoal, meteorRound, pickBits, pickSpots, pickStar, teamDistances, type Meteor, type RevealMeteor } from './meteor.js';
 
 export type AtlasPhase = 'LOBBY' | 'CHARGE' | 'DEPLOY' | 'LIGHTNING' | 'REVEAL' | 'RESULT';
 export type DeployAction = 'CAPTURE' | 'SHIELD' | 'INK_TRAP';
@@ -470,6 +470,8 @@ export interface PublicMeteor {
   /** 그림자 칸. 운석 장면까지 남아 있고, 막았으면 비어 있다. */
   spots: string[][];
   star: string | null;
+  /** 작은 별이 떨어진 칸 */
+  bits: string[];
 }
 
 export interface ClassAward {
@@ -1558,8 +1560,11 @@ function settleMeteor(s: AtlasState, rng: () => number): RevealMeteor | null {
   if (!m) return null;
   if (s.round === m.round) {
     if (meteorBroken(s)) {
-      m.star = pickStar(s.tiles, s.teams.map((t) => t.id), rng);
-      return m.star ? { act: 'STAR', keys: [m.star] } : null;
+      const teams = s.teams.map((t) => t.id);
+      m.star = pickStar(s.tiles, teams, rng);
+      if (!m.star) return null;
+      m.bits = pickBits(s.tiles, teams, m.star, rng);
+      return { act: 'STAR', keys: [m.star], bits: m.bits.map((key) => ({ key })) };
     }
     const keys = m.spots[Math.floor(rng() * m.spots.length)];
     const from = Object.fromEntries(keys.map((k) => [k, s.tiles[k].ownerTeamId]));
@@ -1567,16 +1572,26 @@ function settleMeteor(s: AtlasState, rng: () => number): RevealMeteor | null {
     return { act: 'HIT', keys, from };
   }
   if (s.round !== m.round + 1 || !m.star) return null;
-  const teamId = s.tiles[m.star].ownerTeamId;
-  if (teamId) s.starTotals![teamId] = (s.starTotals![teamId] ?? 0) + STAR_POINTS;
-  return { act: 'AWARD', keys: [m.star], teamId };
+  const give = (key: string, points: number) => {
+    const teamId = s.tiles[key].ownerTeamId;
+    if (teamId) s.starTotals![teamId] = (s.starTotals![teamId] ?? 0) + points;
+    return teamId;
+  };
+  const teamId = give(m.star, STAR_POINTS);
+  return { act: 'AWARD', keys: [m.star], teamId, bits: (m.bits ?? []).map((key) => ({ key, teamId: give(key, BIT_POINTS) })) };
 }
 
 function meteorLine(s: AtlasState, m: RevealMeteor): string {
   const at = m.keys.map((k) => s.tiles[k].label).join('·');
   if (m.act === 'HIT') return `운석이 ${at}에 떨어져 빈 땅이 됐어요.`;
-  if (m.act === 'STAR') return `운석을 막아 ${at}에 별조각이 떨어졌어요.`;
-  return m.teamId ? `${teamName(s, m.teamId)} 팀이 별조각 ${at} 칸을 차지해 +${STAR_POINTS}점!` : `별조각 ${at} 칸을 가진 팀이 없었어요.`;
+  const bits = m.bits ?? [];
+  if (m.act === 'STAR') return `운석을 막아 ${at}에 별조각이, 섬 곳곳에 작은 별 ${bits.length}개가 떨어졌어요.`;
+  const got = s.teams.flatMap((t) => {
+    const n = bits.filter((b) => b.teamId === t.id).length;
+    return n ? [`${t.name.split(' ')[0]} +${n * BIT_POINTS}점`] : [];
+  });
+  const big = m.teamId ? `${teamName(s, m.teamId)} 팀이 별조각 ${at} 칸을 차지해 +${STAR_POINTS}점!` : `별조각 ${at} 칸을 가진 팀이 없었어요.`;
+  return got.length ? `${big} 작은 별: ${got.join(' · ')}` : big;
 }
 
 /**
@@ -2367,9 +2382,9 @@ function projectMeteor(s: AtlasState): PublicMeteor | null {
   const at = s.phase === 'REVEAL' ? s.lastReveal?.steps?.findIndex((x) => x.kind === 'meteor') ?? -1 : -1;
   // 떨어진 자리는 운석 장면이 나온 뒤에 알린다
   const shown = s.phase === 'REVEAL' && (!holding(s) || (s.revealStep ?? 0) >= at);
-  if (s.round > m.round) return m.star ? { round: m.round, goal: m.goal, solved: m.goal, broken: true, spots: [], star: m.star } : null;
+  if (s.round > m.round) return m.star ? { round: m.round, goal: m.goal, solved: m.goal, broken: true, spots: [], star: m.star, bits: m.bits ?? [] } : null;
   const broken = meteorBroken(s);
-  return { round: m.round, goal: m.goal, solved: s.roundSolved ?? 0, broken, spots: broken || (shown && s.revealStep !== at) ? [] : m.spots, star: shown ? m.star : null };
+  return { round: m.round, goal: m.goal, solved: s.roundSolved ?? 0, broken, spots: broken || (shown && s.revealStep !== at) ? [] : m.spots, star: shown ? m.star : null, bits: shown ? m.bits ?? [] : [] };
 }
 
 export function projectPublic(s: AtlasState, now: number): AtlasPublicView {

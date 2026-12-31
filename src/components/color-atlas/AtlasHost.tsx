@@ -221,7 +221,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
     : [];
   const stepKeys = step?.kind === 'team' ? (step.captures ?? []).map((c) => c.key)
     : step?.kind === 'duel' ? (step.duels ?? []).map((d) => d.key)
-    : step?.kind === 'meteor' && meteorStage.landed ? step.meteor?.keys ?? EMPTY_KEYS
+    : step?.kind === 'meteor' && meteorStage.landed ? step.meteor ? [...step.meteor.keys, ...(step.meteor.bits ?? []).map((b) => b.key)] : EMPTY_KEYS
     : EMPTY_KEYS;
   const flipKeys = step?.kind === 'flip' ? (step.flips ?? []).flatMap((f) => f.keys) : EMPTY_KEYS;
   const flipAnchors = step?.kind === 'flip' ? (step.flips ?? []).flatMap((f) => f.anchor ?? []) : EMPTY_KEYS;

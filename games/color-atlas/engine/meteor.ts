@@ -13,6 +13,8 @@ export const METEOR_GOAL_SHARE = 0.9;
 export const METEOR_SPOTS = 3;
 export const METEOR_SPOT_TILES = 3;
 export const STAR_POINTS = 30;
+/** 별조각과 함께 흩어지는 작은 별 하나의 점수. 초원 한 칸과 같다. */
+export const BIT_POINTS = 10;
 
 export interface Meteor {
   /** 경보가 울린 라운드. 별조각 점수는 다음 라운드 끝에 준다. */
@@ -23,6 +25,8 @@ export interface Meteor {
   spots: string[][];
   /** 별조각이 떨어진 칸. 판정하기 전이거나 막지 못했으면 null. */
   star: string | null;
+  /** 함께 흩어진 작은 별이 떨어진 칸. 옛 저장본에는 없다. */
+  bits?: string[];
 }
 /** 리빌의 운석 장면. HIT: 충돌 · STAR: 별조각 낙하 · AWARD: 별조각 점수 */
 export interface RevealMeteor {
@@ -32,6 +36,8 @@ export interface RevealMeteor {
   from?: Record<string, TeamId | null>;
   /** 별조각 점수를 받은 팀 */
   teamId?: TeamId | null;
+  /** 작은 별. teamId는 AWARD에서 점수를 받은 팀이다. */
+  bits?: Array<{ key: string; teamId?: TeamId | null }>;
 }
 
 /** 경보가 울릴 라운드. 별조각을 두고 겨룰 라운드가 하나는 남아야 해서 짧은 게임은 앞당긴다. */
@@ -81,4 +87,27 @@ export function pickStar(tiles: Record<string, AtlasTile>, teams: TeamId[], rng:
   const best = Math.min(...cands.map((c) => c.spread));
   const pool = cands.filter((c) => c.spread === best);
   return pool[Math.floor(rng() * pool.length)]?.key ?? null;
+}
+
+const hexDist = (a: AtlasTile, b: AtlasTile) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+
+/**
+ * 작은 별: 팀마다 하나씩, 그 팀 땅에서 가장 가까운 빈 칸에 흩뿌린다. 어느 팀도 빈손으로 시작하지 않게 한 것이고,
+ * 먼저 칠하는 팀이 임자다. 초원을 먼저 고르고, 거리가 같으면 다른 별에서 먼 칸(3칸까지만 따진다)을 고른다.
+ */
+export function pickBits(tiles: Record<string, AtlasTile>, teams: TeamId[], star: string, rng: () => number): string[] {
+  const taken = [tiles[star]];
+  const order = teams.map((id) => ({ id, at: rng() })).sort((a, b) => a.at - b.at);
+  for (const { id } of order) {
+    let best: { tile: AtlasTile; rank: number[] } | null = null;
+    for (const tile of Object.values(tiles)) {
+      if (tile.isBase || tile.ownerTeamId || tile.treasure || taken.includes(tile)) continue;
+      const gap = Math.min(3, ...taken.map((x) => hexDist(x, tile)));
+      const rank = [teamDistances(tiles, [id], tile).near, tile.terrain === 'MEADOW' ? 0 : 1, -gap, rng()];
+      const diff = best ? rank.findIndex((v, i) => v !== best!.rank[i]) : 0;
+      if (!best || (diff >= 0 && rank[diff] < best.rank[diff])) best = { tile, rank };
+    }
+    if (best) taken.push(best.tile);
+  }
+  return taken.slice(1).map((t) => t.key);
 }

@@ -4,7 +4,7 @@
 // ============================================================================
 import React from 'react';
 import type { AtlasPublicView, RevealMeteor } from '../../../games/color-atlas/engine/atlasGame.js';
-import { STAR_POINTS } from '../../../games/color-atlas/engine/meteor.js';
+import { BIT_POINTS, STAR_POINTS } from '../../../games/color-atlas/engine/meteor.js';
 import './meteor.css';
 
 /** 정답이 쌓일수록 하나씩 드러나는 금 */
@@ -49,10 +49,10 @@ export const MeteorIcon: React.FC<{ size: number }> = ({ size }) => (
   <svg viewBox="-70 -135 200 200" width={size} height={size} aria-hidden><Tail /><Rock progress={0.6} /></svg>
 );
 
-export type MeteorMarkKind = 'shadow' | 'impact' | 'star' | 'star-fall';
+export type MeteorMarkKind = 'shadow' | 'impact' | 'star' | 'star-fall' | 'bit' | 'bit-fall';
 
 /** 보드 한 칸 위의 표시. 3D 섬의 이름표와 평면 보드의 SVG가 함께 쓴다. 가운데가 칸 한가운데다. */
-export const MeteorMark: React.FC<{ kind: MeteorMarkKind }> = ({ kind }) => {
+export const MeteorMark: React.FC<{ kind: MeteorMarkKind; delay?: number }> = ({ kind, delay = 0 }) => {
   if (kind === 'shadow') {
     return (
       <g className="meteor-shadow">
@@ -67,6 +67,17 @@ export const MeteorMark: React.FC<{ kind: MeteorMarkKind }> = ({ kind }) => {
         <circle r={40} className="meteor-blast" fill="#FDE68A" />
         <circle r={40} className="meteor-ring" fill="none" stroke="#F97316" strokeWidth={9} />
         <g className="meteor-drop"><Tail /><Rock progress={0.4} /></g>
+      </g>
+    );
+  }
+  if (kind === 'bit' || kind === 'bit-fall') {
+    return (
+      <g className={kind === 'bit-fall' ? 'meteor-bit is-falling' : 'meteor-bit'} style={{ animationDelay: `${delay}ms` }}>
+        <polygon points={STAR} fill="#FDE047" stroke="#1E293B" strokeWidth={5} strokeLinejoin="round" paintOrder="stroke" transform="translate(0 -6) scale(.82)" />
+        <g transform="translate(0 30)">
+          <rect x={-23} y={-11} width={46} height={22} rx={11} fill="#1E293B" />
+          <text textAnchor="middle" y={5.5} fontSize={16} fontWeight={900} fill="#FDE047">+{BIT_POINTS}</text>
+        </g>
       </g>
     );
   }
@@ -115,7 +126,7 @@ export const MeteorAlarm: React.FC<{ pub: AtlasPublicView }> = ({ pub }) => {
 export function meteorNote(pub: AtlasPublicView): { tone: 'danger' | 'star'; text: string } | null {
   const m = pub.meteor;
   if (!m || pub.phase === 'REVEAL') return null;
-  if (m.star) return { tone: 'star', text: `별조각 ${labelOf(pub, m.star)}: 이번 라운드 끝에 가진 팀 +${STAR_POINTS}점` };
+  if (m.star) return { tone: 'star', text: `이번 라운드 끝에 가진 팀 점수: 별조각 ${labelOf(pub, m.star)} +${STAR_POINTS}${m.bits?.length ? ` · 작은 별 ${m.bits.length}개 +${BIT_POINTS}씩` : ''}` };
   if (m.broken) return { tone: 'star', text: '운석을 부쉈어요! 리빌 때 별조각이 떨어져요' };
   if (pub.phase !== 'CHARGE') return { tone: 'danger', text: `운석이 그림자 ${m.spots.length}곳 중 1곳에 떨어져요` };
   return null;
@@ -142,14 +153,20 @@ export const MeteorStrip: React.FC<{ pub: AtlasPublicView }> = ({ pub }) => {
 
 /** 리빌 자막 문구. 땅에 닿기 전에는 결과를 말하지 않는다. */
 export function meteorCaption(pub: AtlasPublicView, m: RevealMeteor, landed: boolean): { title: string; em?: string; text: string } {
+  const bits = m.bits ?? [];
   if (m.act === 'AWARD') {
     const team = pub.teams.find((t) => t.id === m.teamId);
+    const got = pub.teams.flatMap((t) => {
+      const n = bits.filter((b) => b.teamId === t.id).length;
+      return n ? [`${t.name.split(' ')[0]} +${n * BIT_POINTS}`] : [];
+    });
+    const small = got.length ? ` · 작은 별 ${got.join(', ')}` : '';
     return team
-      ? { title: team.name, em: `별조각 +${STAR_POINTS}점!`, text: `${labels(pub, m.keys)} 칸을 가지고 있었어요` }
-      : { title: '별조각의 주인이 없어요', text: `${labels(pub, m.keys)} 칸을 칠한 팀이 없었어요` };
+      ? { title: team.name, em: `별조각 +${STAR_POINTS}점!`, text: `${labels(pub, m.keys)} 칸을 가지고 있었어요${small}` }
+      : { title: '별조각의 주인이 없어요', text: `${labels(pub, m.keys)} 칸을 칠한 팀이 없었어요${small}` };
   }
   if (!landed) return m.act === 'HIT' ? { title: '운석이 떨어져요!', text: '어디에 떨어질까요?' } : { title: '별조각이 떨어져요!', text: '우리 반이 운석을 막아 냈어요' };
-  if (m.act === 'STAR') return { title: '별조각', em: labels(pub, m.keys), text: `다음 라운드 끝에 가진 팀이 +${STAR_POINTS}점을 받아요` };
+  if (m.act === 'STAR') return { title: '별조각', em: labels(pub, m.keys), text: `다음 라운드 끝에 가진 팀이 +${STAR_POINTS}점${bits.length ? ` · 흩어진 작은 별 ${bits.length}개는 +${BIT_POINTS}점씩` : ''}` };
   const lost = pub.teams.flatMap((t) => {
     const n = m.keys.filter((k) => m.from?.[k] === t.id).length;
     return n ? [`${t.name.split(' ')[0]} ${n}칸`] : [];
@@ -160,11 +177,15 @@ export function meteorCaption(pub: AtlasPublicView, m: RevealMeteor, landed: boo
 /** 학생 폰 리빌: 우리 팀에 무슨 일이 생겼는지 */
 export const MeteorResult: React.FC<{ pub: AtlasPublicView; teamId: string; meteor: RevealMeteor }> = ({ pub, teamId, meteor: m }) => {
   const lost = m.keys.filter((k) => m.from?.[k] === teamId);
-  const mine = m.act === 'AWARD' && m.teamId === teamId;
+  const bits = m.bits ?? [];
+  const small = bits.filter((b) => b.teamId === teamId).length * BIT_POINTS;
+  const big = m.act === 'AWARD' && m.teamId === teamId;
+  const mine = big || (m.act === 'AWARD' && small > 0);
   const [title, text] =
     m.act === 'HIT' ? (lost.length ? [`운석이 우리 땅 ${lost.length}칸을 지웠어요`, `빈 땅이 된 칸: ${labels(pub, lost)}`] : ['우리 땅은 무사해요', `운석이 ${labels(pub, m.keys)}에 떨어졌어요`])
-    : m.act === 'STAR' ? [`별조각이 ${labels(pub, m.keys)}에 떨어졌어요`, `다음 라운드 끝에 가진 팀이 +${STAR_POINTS}점을 받아요`]
-    : mine ? [`별조각은 우리 것! +${STAR_POINTS}점`, '팀 점수에 더해졌어요']
+    : m.act === 'STAR' ? [`별조각이 ${labels(pub, m.keys)}에 떨어졌어요`, `다음 라운드 끝에 가진 팀이 +${STAR_POINTS}점을 받아요${bits.length ? ` · 작은 별 ${bits.length}개는 +${BIT_POINTS}점씩` : ''}`]
+    : big ? [`별조각은 우리 것! +${STAR_POINTS + small}점`, small ? `작은 별 +${small}점도 함께 받았어요` : '팀 점수에 더해졌어요']
+    : small ? [`작은 별 +${small}점!`, '큰 별조각은 놓쳤어요']
     : ['별조각을 놓쳤어요', m.teamId ? `${pub.teams.find((t) => t.id === m.teamId)?.name} 팀이 가져갔어요` : '가진 팀이 없었어요'];
   return <p role="status" className={`st-guess-note st-meteor-result ${mine || m.act === 'STAR' ? 'is-hit' : lost.length ? 'is-lost' : ''}`}>{title}<span>{text}</span></p>;
 };

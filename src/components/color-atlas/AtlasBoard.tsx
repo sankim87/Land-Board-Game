@@ -95,6 +95,8 @@ export interface BoardPing {
   text: string;
   /** 운석 경보 표시. 없으면 표적 핀을 그린다. */
   kind?: MeteorMarkKind;
+  /** 표시의 연출을 늦추는 시간(ms) */
+  delay?: number;
 }
 
 const SIZE = 50;
@@ -641,7 +643,7 @@ export const AtlasBoard: React.FC<AtlasBoardProps> = ({
               const t = pg.kind && tiles.find((x) => x.key === pg.tileKey);
               if (!t) return null;
               const pos = toXY(t.q, t.r);
-              return <g key={`${pg.kind}-${pg.tileKey}`} transform={`translate(${pos.x} ${pos.y}) rotate(${-cam.rot})`} pointerEvents="none" aria-hidden><MeteorMark kind={pg.kind!} /></g>;
+              return <g key={`${pg.kind}-${pg.tileKey}`} transform={`translate(${pos.x} ${pos.y}) rotate(${-cam.rot})`} pointerEvents="none" aria-hidden><MeteorMark kind={pg.kind!} delay={pg.delay} /></g>;
             })}
             {ink.map(effect => {
               const tile = tiles.find(t => t.key === effect.key);
