@@ -23,7 +23,7 @@ export const ToolOfferCard: React.FC<{ priv: AtlasPrivateView; send: (a: AtlasAc
     return priv.offerWaiting ? <p className="st-offer-wait" role="status"><GiftIcon size={18} color="#B45309" /> {priv.offerWaiting} 님이 상자에서 도구를 고르고 있어요</p> : null;
   }
   const full = bag.length >= BAG_SIZE;
-  const pick = (tool: ToolKind | null, drop?: number) => send({ type: 'tool:pick', offerId: offer.id, tool, ...(drop === undefined ? {} : { drop, dropKind: bag[drop].kind }) });
+  const pick = (tool: ToolKind | null, drop?: number) => send({ type: 'tool:pick', offerId: offer.id, tool, ...(drop === undefined ? {} : { drop, dropKind: bag[drop].kind, dropReturned: Boolean(bag[drop].returned) }) });
   return (
     <section className="st-offer" aria-label="상자에서 도구 고르기">
       <header>
@@ -37,7 +37,7 @@ export const ToolOfferCard: React.FC<{ priv: AtlasPrivateView; send: (a: AtlasAc
         {want
           ? bag.map((t, i) => (
               <button key={i} type="button" onClick={() => pick(want, i)}>
-                <ToolIcon kind={t.kind} /><b>{TOOLS[t.kind].name}</b><small>이것을 버려요</small>
+                <ToolIcon kind={t.kind} /><b>{TOOLS[t.kind].name}</b><small>{t.returned ? '마지막 1번 남음 · 이것을 버려요' : '이것을 버려요'}</small>
               </button>
             ))
           : offer.tools.map((k) => (

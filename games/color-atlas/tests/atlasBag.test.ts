@@ -227,6 +227,18 @@ describe('말없이 사라지는 도구가 없다', () => {
     expect(me.receipt?.tools?.[0].result).toBe('WORKED');
   });
 
+  it('함정을 숨긴 빈 땅을 우리 팀이 포위해도 함정은 남는다', () => {
+    const { g, rng, me, mine } = deploy();
+    const t = g.tiles[mine];
+    t.ownerTeamId = null;
+    t.inkTrap = { teamId: me.teamId, expiresAfterRound: 9, placedBy: 'p0' };
+    for (const n of getNeighbors(t.q, t.r) as { key: string }[]) if (g.tiles[n.key]) Object.assign(g.tiles[n.key], { ownerTeamId: me.teamId, isBase: false });
+    resolveRound(g, 2000, rng);
+    expect(g.tiles[mine].ownerTeamId).toBe(me.teamId);
+    expect(g.tiles[mine].inkTrap?.placedBy).toBe('p0');
+    expect(me.receipt?.tools).toBeUndefined();
+  });
+
   it('운석에 맞거나 포위로 넘어간 칸의 도구는 놓은 학생에게 알린다', () => {
     const hit = deploy();
     hit.g.tiles[hit.mine].shield = { teamId: hit.me.teamId, expiresAfterRound: 9, placedBy: 'p0' };
@@ -252,5 +264,8 @@ describe('말없이 사라지는 도구가 없다', () => {
     expect(applyAction(g, 'p0', { type: 'tool:pick', offerId: 'a', tool: 'INK_TRAP', drop: 0, dropKind: 'SHIELD' }, 1, rng).ok).toBe(false);
     expect(g.bags[me.teamId].map((t) => t.kind)).toEqual(['BOMB', 'EXPRESS']);
     expect(g.offers).toHaveLength(1);
+    // 종류가 같아도 새 도구와 마지막 도구는 구별한다
+    g.bags[me.teamId][0] = { kind: 'SHIELD' };
+    expect(applyAction(g, 'p0', { type: 'tool:pick', offerId: 'a', tool: 'INK_TRAP', drop: 0, dropKind: 'SHIELD', dropReturned: true }, 1, rng).ok).toBe(false);
   });
 });

@@ -445,11 +445,13 @@ export function resolvePhase3Round({
       if (t && !t.isBase) {
         t.ownerTeamId = enc.teamId;
         t.firstCaptured = true;
-        // 이슈 #8 R-4: 포위로 주인이 바뀐 타일의 방어 코팅·먹물 함정은 사라진다. 놓은 학생에게는 알린다.
+        // 이슈 #8 R-4: 포위로 주인이 바뀐 타일의 방어 코팅·먹물 함정은 사라진다. 놓은 학생에게 알린다.
         for (const [slot, kind] of [['shield', 'SHIELD'], ['inkTrap', 'INK_TRAP']]) {
           const d = t[slot];
+          // 우리 팀이 숨긴 함정은 직접 칠할 때처럼 남는다
+          if (!d || (slot === 'inkTrap' && d.teamId === enc.teamId)) continue;
           t[slot] = null;
-          if (d) events.push({ type: 'DEVICE_LOST', kind, tileKey: t.key, tileLabel: t.label, teamId: d.teamId, placedBy: d.placedBy });
+          events.push({ type: 'DEVICE_LOST', kind, tileKey: t.key, tileLabel: t.label, teamId: d.teamId, placedBy: d.placedBy });
         }
       }
     }

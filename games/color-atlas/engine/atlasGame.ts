@@ -582,7 +582,7 @@ export type AtlasAction =
   | { type: 'quiz:answer'; questionId: string; answer: string }
   | { type: 'deploy:set'; tileKey: string; action: DeployAction; paint: number; card?: CardKind | null; spread?: string | null }
   /** 상자에서 도구 고르기. tool이 null이면 받지 않는다. drop은 가방이 가득 찼을 때 버릴 칸 번호다. */
-  | { type: 'tool:pick'; offerId: string; tool: ToolKind | null; drop?: number; dropKind?: ToolKind }
+  | { type: 'tool:pick'; offerId: string; tool: ToolKind | null; drop?: number; dropKind?: ToolKind; dropReturned?: boolean }
   | { type: 'tool:place'; kind: DeviceKind; tileKey: string }
   | { type: 'tool:clear' }
   | { type: 'deploy:gate'; answer: string }
@@ -1270,7 +1270,8 @@ export function applyAction(
         if (bag.length >= BAG_SIZE) {
           if (!isInt(action.drop) || !bag[action.drop]) return { ok: false, error: '가방이 가득 찼어요. 바꿀 도구를 골라 주세요.' };
           // 그사이 팀원이 가방을 바꿨으면 엉뚱한 도구를 버리지 않는다
-          if (action.dropKind && bag[action.drop].kind !== action.dropKind) return { ok: false, error: '팀원이 방금 가방을 바꿨어요. 버릴 도구를 다시 골라 주세요.' };
+          const old = bag[action.drop];
+          if (action.dropKind && (old.kind !== action.dropKind || Boolean(old.returned) !== Boolean(action.dropReturned))) return { ok: false, error: '팀원이 방금 가방을 바꿨어요. 버릴 도구를 다시 골라 주세요.' };
           bag.splice(action.drop, 1);
         }
         bag.push({ kind: action.tool });
