@@ -795,6 +795,8 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                         {priv.lastResult.explanation && <small>{priv.lastResult.explanation}</small>}
                       </div>
                     )}
+                    {/* 번개 승부가 많으면 점수 장면이 2.5초뿐이라, 첫 문제를 풀 때까지 도구 소식을 한 번 더 보여 준다 */}
+                    {!priv.lastResult && receipt && receipt.round === pub.round - 1 && <div className="st-news-again"><ToolNews receipt={receipt} /></div>}
                     <ToolOfferCard priv={priv} send={send} />
                     <h2 className="st-h">{coolingDown ? '잠깐! 3초 뒤에 다시 골라요' : '다음 문제 난이도를 고르세요'}</h2>
                     <div className="st-diffs">

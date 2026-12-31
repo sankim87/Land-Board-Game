@@ -10,8 +10,8 @@ export type CardKind = 'EXPRESS' | 'BOMB';
 export type ToolKind = DeviceKind | CardKind;
 
 export const TOOLS: Record<ToolKind, { name: string; verb: string; text: string }> = {
-  SHIELD: { name: '방어 코팅', verb: '지키기', text: '우리 땅 1칸의 공격을 한 번 막아요' },
-  INK_TRAP: { name: '먹물 함정', verb: '빼앗기', text: '몰래 숨겨 들어온 팀의 물감을 빼앗아요' },
+  SHIELD: { name: '방어 코팅', verb: '지키기', text: '우리 땅 1칸에 오는 공격을 한 번 막아요' },
+  INK_TRAP: { name: '먹물 함정', verb: '빼앗기', text: '몰래 숨겨요. 들어온 팀은 실패하고 물감을 잃어요' },
   EXPRESS: { name: '급행 점프', verb: '건너뛰기', text: '2칸 떨어진 땅에도 출격해요' },
   BOMB: { name: '물감 폭탄', verb: '넓히기', text: '고른 칸과 이웃 2칸을 함께 칠해요' },
 };

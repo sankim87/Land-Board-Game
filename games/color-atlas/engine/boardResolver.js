@@ -421,7 +421,8 @@ export function resolvePhase3Round({
     if (winnerTeamId && winnerTeamId !== tile.ownerTeamId) {
       tile.ownerTeamId = winnerTeamId;
       tile.shield = null;
-      tile.inkTrap = null;
+      // 내가 숨긴 함정은 우리 팀이 그 칸을 칠해도 남는다. 다른 팀 함정은 위에서 이미 터졌다.
+      if (tile.inkTrap?.teamId !== winnerTeamId) tile.inkTrap = null;
       tile.firstCaptured = true;
       lastDecisionTiles.set(winnerTeamId, tileKey);
     }
@@ -444,9 +445,12 @@ export function resolvePhase3Round({
       if (t && !t.isBase) {
         t.ownerTeamId = enc.teamId;
         t.firstCaptured = true;
-        // 이슈 #8 R-4: 포위로 주인이 바뀐 타일의 방어 코팅·먹물 함정은 사라진다.
-        t.shield = null;
-        t.inkTrap = null;
+        // 이슈 #8 R-4: 포위로 주인이 바뀐 타일의 방어 코팅·먹물 함정은 사라진다. 놓은 학생에게는 알린다.
+        for (const [slot, kind] of [['shield', 'SHIELD'], ['inkTrap', 'INK_TRAP']]) {
+          const d = t[slot];
+          t[slot] = null;
+          if (d) events.push({ type: 'DEVICE_LOST', kind, tileKey: t.key, tileLabel: t.label, teamId: d.teamId, placedBy: d.placedBy });
+        }
       }
     }
     const anchorKey = lastDecisionTiles.get(enc.teamId) ?? enc.flippedTileKeys[0];

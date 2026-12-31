@@ -209,3 +209,48 @@ it('봇 경기 내내 가방은 2칸을 넘지 않고, 공개 화면에 도구 �
   }
   expect(g.phase).toBe('RESULT');
 });
+
+describe('말없이 사라지는 도구가 없다', () => {
+  it('함정을 숨긴 빈 땅을 우리 팀이 칠해도 함정은 남아 다음 공격에 터진다', () => {
+    const { g, rng, me, rival, mine } = deploy();
+    g.tiles[mine].ownerTeamId = null;
+    g.bags[me.teamId] = [{ kind: 'INK_TRAP' }];
+    expect(applyAction(g, 'p0', { type: 'tool:place', kind: 'INK_TRAP', tileKey: mine }, 1, rng).ok).toBe(true);
+    attack(g, 'p0', mine);
+    resolveRound(g, 2000, rng);
+    expect(g.tiles[mine].ownerTeamId).toBe(me.teamId);
+    expect(g.tiles[mine].inkTrap?.placedBy).toBe('p0');
+    nextCharge(g, rng);
+    advancePhase(g, 9500, rng);
+    attack(g, rival.id, mine);
+    resolveRound(g, 9600, rng);
+    expect(me.receipt?.tools?.[0].result).toBe('WORKED');
+  });
+
+  it('운석에 맞거나 포위로 넘어간 칸의 도구는 놓은 학생에게 알린다', () => {
+    const hit = deploy();
+    hit.g.tiles[hit.mine].shield = { teamId: hit.me.teamId, expiresAfterRound: 9, placedBy: 'p0' };
+    hit.g.meteor = { round: hit.g.round, spots: [[hit.mine]], solved: 0, goal: 99, star: null } as unknown as AtlasState['meteor'];
+    resolveRound(hit.g, 2000, hit.rng);
+    expect(hit.g.lastReveal!.steps!.some((x) => x.kind === 'meteor' && x.meteor?.act === 'HIT')).toBe(true);
+    expect(hit.me.receipt?.tools?.[0].text).toContain('운석');
+
+    const { g, rng, me, rival, mine } = deploy();
+    g.tiles[mine].shield = { teamId: me.teamId, expiresAfterRound: 9, placedBy: 'p0' };
+    const t = g.tiles[mine];
+    for (const n of getNeighbors(t.q, t.r) as { key: string }[]) if (g.tiles[n.key]) Object.assign(g.tiles[n.key], { ownerTeamId: rival.teamId, isBase: false });
+    resolveRound(g, 2000, rng);
+    expect(g.tiles[mine].ownerTeamId).toBe(rival.teamId);
+    expect(me.receipt?.tools?.[0].text).toContain('포위');
+  });
+
+  it('고르는 사이 팀원이 가방을 바꿨으면 엉뚱한 도구를 버리지 않는다', () => {
+    const { g, rng, me } = deploy();
+    g.phase = 'CHARGE';
+    g.bags[me.teamId] = [{ kind: 'BOMB' }, { kind: 'EXPRESS' }];
+    g.offers = [{ id: 'a', teamId: me.teamId, playerId: 'p0', tools: ['INK_TRAP', 'SHIELD'], from: 'BOX' }];
+    expect(applyAction(g, 'p0', { type: 'tool:pick', offerId: 'a', tool: 'INK_TRAP', drop: 0, dropKind: 'SHIELD' }, 1, rng).ok).toBe(false);
+    expect(g.bags[me.teamId].map((t) => t.kind)).toEqual(['BOMB', 'EXPRESS']);
+    expect(g.offers).toHaveLength(1);
+  });
+});
