@@ -463,8 +463,12 @@ export function resolvePhase3Round({
 
   // 6. Expire old shields & traps (Audit #4: expire after 1 round)
   for (const tile of tiles.values()) {
-    if (tile.shield && tile.shield.expiresAfterRound <= currentRound) tile.shield = null;
-    if (tile.inkTrap && tile.inkTrap.expiresAfterRound <= currentRound) tile.inkTrap = null;
+    for (const [slot, kind] of [['shield', 'SHIELD'], ['inkTrap', 'INK_TRAP']]) {
+      const d = tile[slot];
+      if (!d || d.expiresAfterRound > currentRound) continue;
+      tile[slot] = null;
+      events.push({ type: 'DEVICE_EXPIRED', kind, tileKey: tile.key, tileLabel: tile.label, teamId: d.teamId, placedBy: d.placedBy, returned: Boolean(d.returned) });
+    }
   }
 
   return { events, encirclements };

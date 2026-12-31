@@ -372,8 +372,11 @@ export const PaletteIcon: React.FC<IconProps> = ({ size = 18, color = 'currentCo
 
 export const BombIcon: React.FC<IconProps> = ({ size = 18, color = 'currentColor', className }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-    <circle cx="11" cy="14" r="6.5" stroke={color} strokeWidth="2" />
-    <path d="M15.5 9.5l2.5-2.5M16 4l1 2M20 8l-2-1M19.5 4.5l-1 1" stroke={color} strokeWidth="2" strokeLinecap="round" />
+    <circle cx="10" cy="14.5" r="7.5" fill={color} />
+    <path d="M13 5.6l3.6 2.4-2 3-3.6-2.4z" fill={color} />
+    <path d="M15.6 6.4c.8-2.2 2-3 3.6-2.6" stroke={color} strokeWidth="1.8" strokeLinecap="round" />
+    <path d="M20.6 1.4v1.4M22.8 4.4h-1.4M22.2 6.6l-1-.9" stroke="#F59E0B" strokeWidth="1.8" strokeLinecap="round" />
+    <path d="M5.8 14c.2-1.8 1.3-3 3-3.5" stroke="#fff" strokeOpacity=".75" strokeWidth="1.7" strokeLinecap="round" />
   </svg>
 );
 

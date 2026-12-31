@@ -2,6 +2,7 @@
 // 리빌 자막(전광판): 지금 장면의 팀과 학생 이름을 크게 부른다.
 // 장면 순서와 내용은 엔진(revealStage.ts)이 정하고, 여기서는 그리기만 한다.
 // ============================================================================
+import { ToolIcon } from './ToolBag.js';
 import React, { useEffect, useRef, useState } from 'react';
 import type { AtlasPublicView, RevealStep } from '../../../games/color-atlas/engine/atlasGame.js';
 import { emblemAsset, svgFallback } from './atlasAssets.js';
@@ -101,6 +102,7 @@ export const RevealCaption: React.FC<{ pub: AtlasPublicView; step: RevealStep; m
     const r = pub.lastReveal?.routes?.[t.id];
     return r && (r.after || r.before) ? [{ t, r }] : [];
   });
+  const devices = pub.lastReveal?.devices ?? [];
   const changed = (pub.lastReveal?.capturedKeys.length ?? 0) + (pub.lastReveal?.flippedKeys.length ?? 0);
   return (
     <div className="atlas-act is-score">
@@ -119,7 +121,17 @@ export const RevealCaption: React.FC<{ pub: AtlasPublicView; step: RevealStep; m
               );
             })}
           </ul>
-        ) : <p>{pub.blindRanking ? '점수는 결산에서 공개해요' : '점수판을 확인하세요'}</p>}
+        ) : !devices.length && <p>{pub.blindRanking ? '점수는 결산에서 공개해요' : '점수판을 확인하세요'}</p>}
+        {devices.length > 0 && (
+          <ul className="atlas-act-tools" aria-label="작동한 도구">
+            {devices.slice(0, 4).map((d, i) => (
+              <li key={i} style={{ ['--team' as string]: team(d.teamId)?.main }}>
+                <ToolIcon kind={d.kind} size={30} /> {team(d.teamId)?.name.split(' ')[0]} {d.label} {d.kind === 'SHIELD' ? '방어 성공' : '함정 성공'}
+              </li>
+            ))}
+            {devices.length > 4 && <li>외 {devices.length - 4}곳</li>}
+          </ul>
+        )}
       </div>
     </div>
   );

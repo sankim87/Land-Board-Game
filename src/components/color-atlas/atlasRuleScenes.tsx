@@ -3,6 +3,7 @@
 // - 실제 게임 에셋(나노바나나 PNG)으로 섬·본부·행동을 움직여 규칙을 보여 준다.
 // - 숫자는 모두 엔진 상수에서 가져온다. 규칙이 바뀌면 장면 숫자도 같이 바뀐다.
 // ============================================================================
+import { BAG_SIZE, DEVICE_REWARD, TOOLS, TOOL_ORDER } from '../../../games/color-atlas/engine/toolbag.js';
 import React from 'react';
 import {
   BOUNTY_CAPITAL,
@@ -16,7 +17,6 @@ import {
   MISSIONS,
   PHASE_SECONDS,
   QUIZ_REWARD,
-  TREASURE_TABLE,
   UNDERDOG_FROM_ROUND,
   WRONG_COOLDOWN_MS,
   SPREAD_COST,
@@ -619,8 +619,6 @@ function SceneClash(beat: number) {
 // ---------------------------------------------------------------------------
 function SceneReveal(beat: number) {
   const cols = [300, 800, 1300];
-  const treasure = TREASURE_TABLE.map((t) => ({ ...t }));
-  const total = treasure.reduce((s, t) => s + t.weight, 0);
   return (
     <>
       {/* 방어 */}
@@ -660,16 +658,16 @@ function SceneReveal(beat: number) {
         보물 상자
       </Tag>
       <div className={`ca-chest-odds${beat === 2 ? ' is-on' : ''}`} style={{ left: 300, top: 700 }}>
-        {treasure.map((t) => (
-          <span key={t.kind}>
-            <b>{Math.round((t.weight / total) * 100)}%</b>
-            {t.title.replace(/\s*\(.*\)/, '')}
+        {TOOL_ORDER.map((k) => (
+          <span key={k}>
+            <b>{TOOLS[k].verb}</b>
+            {TOOLS[k].name}
           </span>
         ))}
       </div>
       {beat !== 2 && (
         <div className="ca-reveal-note" style={{ left: 200, top: 720 }}>
-          {beat === 0 ? '코팅된 땅은 이번 리빌의 공격을 모두 막고 사라져요' : '함정은 터질 때만 전광판에 보여요'}
+          {beat === 0 ? `막으면 놓은 학생이 다음 라운드에 물감 +${DEVICE_REWARD}` : '아무도 오지 않으면 한 번 팀 가방으로 돌아와요'}
         </div>
       )}
     </>
@@ -775,7 +773,7 @@ const MISSION_MAX = Math.max(...Object.values(MISSIONS).map((m) => m.reward));
 const COMEBACK = [
   { icon: <LockIcon size={92} color="#4F46E5" />, title: '비밀 미션', big: `+${MISSION_MIN}~${MISSION_MAX}`, sub: '내 폰에만 보여요 · 개인 점수', when: '시작할 때 1장', tone: '#4F46E5' },
   { icon: <CoinIcon size={92} color="#D97706" />, title: '1등 현상금', big: `+${BOUNTY_TILE}`, sub: `1등 팀 땅을 빼앗으면 · 수도는 +${BOUNTY_CAPITAL}`, when: '2라운드부터', tone: '#D97706' },
-  { icon: <GiftIcon size={92} color="#E11D48" />, title: '언더독 상자', big: '역전 카드', sub: '하위 팀에게 급행 점프·물감 폭탄', when: `${UNDERDOG_FROM_ROUND}라운드부터`, tone: '#E11D48' },
+  { icon: <GiftIcon size={92} color="#E11D48" />, title: '언더독 상자', big: '도구 고르기', sub: '하위 팀이 급행 점프·물감 폭탄 중 1개', when: `${UNDERDOG_FROM_ROUND}라운드부터`, tone: '#E11D48' },
   { icon: <TargetIcon size={92} color="#0284C7" />, title: '외교 배지', big: '표적 · 불가침', sub: '라운드에 1번 전광판에 띄워요', when: `${DIPLOMACY_FROM_ROUND}라운드부터`, tone: '#0284C7' },
   { icon: <ChatIcon size={92} color="#0D9488" />, title: '팀 SOS', big: '보기 2개 지우기', sub: '퀴즈 충전 중 라운드에 1번', when: '매 라운드', tone: '#0D9488' },
   { icon: <MeteorIcon size={92} />, title: '운석 경보', big: '반 전체가 방어', sub: `막으면 별조각 +${STAR_POINTS}점과 작은 별 +${BIT_POINTS}점 · 못 막으면 3칸이 빈 땅`, when: `${METEOR_ROUND}라운드에 1번`, tone: '#C2410C' },
@@ -894,9 +892,9 @@ export const ATLAS_SCENES: TheaterScene[] = [
     chip: '리빌',
     title: '리빌: 코팅·함정·보물 상자',
     lines: [
-      '방어 코팅이 있는 땅으로 간 공격은 튕겨 나가요.',
-      '먹물 함정에 들어간 팀은 실패하고, 건 물감의 50%를 더 잃어요.',
-      '보물 상자는 그 칸을 처음 차지한 팀이 열어요. 4가지 중 하나가 나와요.',
+      `방어 코팅은 공격을 막고, 놓은 학생에게 물감 +${DEVICE_REWARD}을 벌어 줘요.`,
+      '먹물 함정에 들어간 팀은 실패하고, 건 물감의 50%를 더 잃어요. 아무도 안 오면 함정은 가방으로 돌아와요.',
+      `보물 상자를 열면 도구 2개 중 1개를 골라 팀 가방에 넣어요. 가방에는 ${BAG_SIZE}개까지 들어가요.`,
     ],
     render: SceneReveal,
   },
@@ -920,7 +918,7 @@ export const ATLAS_SCENES: TheaterScene[] = [
     lines: [
       `비밀 미션: 시작할 때 1장씩 받아요. 달성하면 개인 점수 +${MISSION_MIN}~${MISSION_MAX}.`,
       `1등 현상금: 단독 1등 팀의 땅을 빼앗으면 +${BOUNTY_TILE}, 수도는 +${BOUNTY_CAPITAL}.`,
-      `언더독 상자: ${UNDERDOG_FROM_ROUND}라운드부터 하위 팀이 급행 점프·물감 폭탄 카드를 받아요.`,
+      `언더독 상자: ${UNDERDOG_FROM_ROUND}라운드부터 하위 팀이 급행 점프와 물감 폭탄 중 1개를 골라요.`,
       `외교 배지: ${DIPLOMACY_FROM_ROUND}라운드부터 팀마다 라운드에 1번 표적이나 불가침을 띄워요.`,
       '팀 SOS: 퀴즈 충전 중 라운드에 1번, 보기 2개를 지워 줘요.',
       `운석 경보: ${METEOR_ROUND}라운드에 반 전체가 문제를 풀어 운석을 막아요. 막으면 별조각 칸과 작은 별들이 생겨요.`,

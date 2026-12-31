@@ -1,0 +1,47 @@
+/* 팀 가방 (학생 폰) */
+.st-offer { margin: 12px 16px; padding: 14px; border-radius: 18px; background: #FFFBEB; border: 2px solid #F59E0B; animation: atlas-pop .35s ease both; }
+.st-offer header { display: flex; align-items: center; gap: 10px; }
+.st-offer header b { display: block; font-size: 18px; color: #78350F; }
+.st-offer header small { font-size: 14px; color: #92400E; }
+.st-offer-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.st-offer-pick button { display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 120px; padding: 10px 8px; border-radius: 14px; border: 2px solid #FCD34D; background: #fff; color: var(--ink); font: inherit; text-align: center; cursor: pointer; }
+.st-offer-pick button:active { transform: scale(.97); }
+.st-offer-pick em { padding: 2px 12px; border-radius: 999px; background: #78350F; color: #fff; font-style: normal; font-size: 15px; font-weight: 800; }
+.st-offer-pick b { font-size: 17px; }
+.st-offer-pick small { font-size: 14px; line-height: 1.35; color: #475569; word-break: keep-all; }
+.st-offer-skip { width: 100%; min-height: 44px; margin-top: 8px; border: 0; background: none; color: #78350F; font: inherit; font-size: 15px; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.st-offer-wait { display: flex; align-items: center; gap: 6px; margin: 10px 16px 0; padding: 8px 12px; border-radius: 12px; background: #FFFBEB; color: #78350F; font-size: 15px; font-weight: 700; }
+
+.st-bag { margin-top: 6px; padding: 6px 8px 8px; border-radius: 12px; background: #FFFBEB; border: 1px solid #FCD34D; }
+.st-bag.is-placing { border: 2px solid #D97706; }
+.st-bag p { margin: 0 0 6px; font-size: 14px; line-height: 1.35; color: #78350F; }
+.st-bag > div { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.st-bag button { display: flex; align-items: center; gap: 6px; min-height: 46px; padding: 4px 8px; border-radius: 10px; border: 2px solid var(--line); background: #fff; color: var(--ink); font: inherit; text-align: left; line-height: 1.2; cursor: pointer; }
+.st-bag button b { display: block; font-size: 15px; }
+.st-bag button small { font-size: 13px; color: #475569; }
+.st-bag button.is-on { border-color: #D97706; background: #FEF3C7; }
+.st-bag button:disabled { opacity: .5; }
+
+/* 가방 줄이 생긴 만큼 지도를 줄이고, 확정 버튼은 작은 폰에서도 아래에 붙여 둔다. */
+@media (orientation: portrait) {
+  .is-planning .st-main:has(.st-bag) .st-board.st-board { flex-basis: clamp(150px, 100dvh - 588px - env(safe-area-inset-bottom), 455px); }
+  .is-planning .meteor-note.is-phone ~ .st-main:has(.st-bag) .st-board.st-board { flex-basis: clamp(140px, 100dvh - 624px - env(safe-area-inset-bottom), 420px); }
+}
+@media (max-height: 740px) and (orientation: portrait) {
+  .is-planning .st-main:has(.st-bag) .st-board.st-board { flex-basis: clamp(150px, 100dvh - 505px - env(safe-area-inset-bottom), 330px); }
+  .is-planning .meteor-note.is-phone ~ .st-main:has(.st-bag) .st-board.st-board { flex-basis: clamp(140px, 100dvh - 540px - env(safe-area-inset-bottom), 300px); }
+  .is-planning .st-bag { margin-top: 2px; padding: 4px 6px 6px; }
+  .is-planning .st-bag p { margin-bottom: 3px; }
+  .is-planning .st-bag button { min-height: 44px; padding-block: 2px; }
+  .is-planning .st-main:has(.st-bag) .st-confirm { position: sticky; bottom: calc(48px + env(safe-area-inset-bottom)); }
+}
+
+.st-tool-news { list-style: none; display: grid; gap: 6px; margin: 10px 0 0; padding: 0 !important; }
+.st-tool-news li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; border: 0; background: #F1F5F9; font-size: 15px; line-height: 1.4; }
+.st-tool-news li.is-worked { background: #DCFCE7; color: #14532D; font-weight: 800; }
+.st-tool-news li.is-back { background: #FEF3C7; color: #78350F; }
+.st-tool-news img, .st-tool-news svg, .st-bag img, .st-bag svg { flex: none; }
+
+/* 전광판: 작동한 장치 */
+.atlas-act-tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; font-size: clamp(18px, 1.6cqw, 26px); font-weight: 800; }
+.atlas-act-tools li { display: flex; align-items: center; gap: 8px; padding: 4px 14px 4px 8px; border-radius: 999px; background: #FEF3C7; color: #78350F; border: 3px solid var(--team); }

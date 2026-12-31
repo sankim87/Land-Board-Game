@@ -6,6 +6,7 @@
 // ============================================================================
 import type { TeamId, TeamScore } from './atlasGame.js';
 import type { RevealMeteor } from './meteor.js';
+import type { BagTool } from './toolbag.js';
 
 export interface RevealCapture {
   key: string;
@@ -60,7 +61,8 @@ export interface RevealHold {
   tiles: Record<string, TileFace>;
   scores: Record<TeamId, TeamScore>;
   ranks: Record<TeamId, number>;
-  cards: Record<TeamId, number>;
+  /** 옛 저장본에는 없다. */
+  bags?: Record<TeamId, BagTool[]>;
   bounty: TeamId | null;
   /** 판정하며 새로 쌓인 진행 기록 수 */
   logs: number;
