@@ -303,7 +303,8 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const [card, setCard] = useState<CardKind | null>(null);
   const [spread, setSpread] = useState<string | null>(null);
   // 가방에서 꺼낸 코팅·함정을 놓을 칸을 고르는 중
-  const [placing, setPlacing] = useState<DeviceKind | null>(null);
+  const [placingDraft, setPlacing] = useState<DeviceKind | null>(null);
+  const placing = priv?.toolReservedBy ? null : placingDraft;
   const [focusTile, setFocusTile] = useState<string | null>(null);
   const [tab, setTab] = useState<StudentTab>('now');
   const [peek, setPeek] = useState(false);
@@ -463,11 +464,13 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [priv?.deployment?.updatedAt]);
 
+  // 팀원이 먼저 도구를 쓰기로 했거나 가방에서 사라진 도구는 초안에 남아 있어도 쓰지 않는다
+  const useCard = act === 'CAPTURE' && priv && !priv.toolReservedBy && !priv.bagPlace && priv.bag.some((t) => t.kind === card) ? card : null;
   const legalFor = useMemo(() => {
     if (!priv) return [];
-    if (act === 'CAPTURE' && card === 'EXPRESS') return priv.expressTargets;
+    if (useCard === 'EXPRESS') return priv.expressTargets;
     return priv.legal[act];
-  }, [priv, act, card]);
+  }, [priv, act, useCard]);
   // 번짐: 고른 칸 옆 빈 땅 1칸. 최소량을 채우고도 20이 남을 때만 열린다.
   const spreadKeys = (act === 'CAPTURE' && selKey && legalFor.includes(selKey) && priv?.spreadTargets?.[selKey]) || [];
   const spreadNeed = (selKey ? priv?.minInvest[selKey] ?? 10 : 10) + SPREAD_COST;
@@ -538,7 +541,6 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const maxPaint = priv.me.paint - (spreadKey ? SPREAD_COST : 0);
   const effectivePaint = Math.max(0, Math.min(paint ?? maxPaint, maxPaint));
   const cost = act === 'CAPTURE' ? effectivePaint : act === 'SHIELD' ? SHIELD_COST : INK_TRAP_COST;
-  const useCard = act === 'CAPTURE' ? card : null;
   const blocker = deployBlocker(act, legalFor, selKey, priv.me.paint, cost);
   const isTarget = !!selKey && legalFor.includes(selKey);
   const preview = act === 'CAPTURE' && selKey && isTarget
@@ -856,7 +858,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                         <li>
                           <div className="st-acts" role="radiogroup" aria-label="행동">
                             {ACTIONS.map((a) => (
-                              <button key={a.id} type="button" role="radio" aria-checked={act === a.id} className={act === a.id ? 'is-on' : ''} onClick={() => setAct(a.id)}>
+                              <button key={a.id} type="button" role="radio" aria-checked={act === a.id} className={act === a.id ? 'is-on' : ''} onClick={() => { setAct(a.id); setPlacing(null); }}>
                                 <img onError={svgFallback} src={atlasAsset(a.asset)} alt="" />
                                 <b>{a.label}</b>
                                 <small>{a.cost}</small>

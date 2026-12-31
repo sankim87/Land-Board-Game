@@ -195,6 +195,58 @@ describe('가방의 코팅과 함정', () => {
   });
 });
 
+describe('리뷰에서 나온 문제', () => {
+  it('같은 도구가 2개면 한 번 돌아온 것부터 쓴다', () => {
+    const { g, rng, me, mine } = deploy();
+    g.bags[me.teamId] = [{ kind: 'SHIELD' }, { kind: 'SHIELD', returned: true }];
+    expect(applyAction(g, 'p0', { type: 'tool:place', kind: 'SHIELD', tileKey: mine }, 1, rng).ok).toBe(true);
+    resolveRound(g, 2000, rng);
+    expect(g.bags[me.teamId]).toEqual([{ kind: 'SHIELD' }]);
+    expect(g.tiles[mine].shield?.returned).toBe(true);
+  });
+
+  it('장치만 놓아도 영수증에 나오고, 팀원과 겹쳐 못 놓은 학생에게도 알린다', () => {
+    const { g, rng, me, mate, mine } = deploy();
+    g.bags[me.teamId] = [{ kind: 'SHIELD' }, { kind: 'INK_TRAP' }];
+    me.bagPlace = { kind: 'SHIELD', tileKey: mine };
+    mate.bagPlace = { kind: 'INK_TRAP', tileKey: mine };
+    resolveRound(g, 2000, rng);
+    const [won, lost] = [me, mate].sort((a, b) => Number(b.receipt!.ok) - Number(a.receipt!.ok));
+    expect(won.receipt!.headline).toContain('놓았어요');
+    expect(lost.receipt!.ok).toBe(false);
+    expect(lost.receipt!.tools?.[0].result).toBe('KEPT');
+    expect(g.bags[me.teamId]).toHaveLength(1);
+  });
+
+  it('봇은 접속한 사람이 있으면 팀 모두의 상자를 고르지 않는다', () => {
+    for (const connected of [true, false]) {
+      const { g, rng, me, mate } = deploy();
+      nextCharge(g, rng);
+      for (const p of Object.values(g.players)) if (p.teamId === me.teamId && p !== me) p.connected = false;
+      Object.assign(mate, { isBot: true, connected: true, botNextAt: 0 });
+      me.connected = connected;
+      g.offers = [{ id: 'crate', teamId: me.teamId, playerId: null, tools: ['EXPRESS', 'BOMB'], from: 'CRATE' }];
+      tick(g, 9100, rng);
+      expect(g.offers).toHaveLength(connected ? 1 : 0);
+    }
+  });
+
+  it('리빌 중에 들어온 학생에게 판정 뒤의 가방을 보여 주지 않는다', () => {
+    const { g, rng, me, mine } = deploy();
+    g.bags[me.teamId] = [{ kind: 'SHIELD' }];
+    applyAction(g, 'p0', { type: 'tool:place', kind: 'SHIELD', tileKey: mine }, 1, rng);
+    advancePhase(g, 2000, rng);
+    if (g.phase === 'LIGHTNING') advancePhase(g, 2100, rng);
+    expect(g.phase).toBe('REVEAL');
+    expect(g.bags[me.teamId]).toEqual([]);
+    addPlayer(g, 'late', '늦은학생');
+    g.players.late.teamId = me.teamId;
+    expect(projectPrivate(g, 'late')!.bag).toEqual([{ kind: 'SHIELD' }]);
+    g.revealStep = g.lastReveal!.steps!.length - 1;
+    expect(projectPrivate(g, 'late')!.bag).toEqual([]);
+  });
+});
+
 it('봇 경기 내내 가방은 2칸을 넘지 않고, 공개 화면에 도구 종류가 나오지 않는다', () => {
   const rng = seeded(5);
   const g = createAtlasGame(getSamplePackQuestions('science-eco'));
