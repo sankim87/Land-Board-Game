@@ -81,9 +81,9 @@ export function teamDistances(tiles: Record<string, AtlasTile>, teams: TeamId[],
   return { spread: Math.max(...ds) - Math.min(...ds), near: Math.min(...ds) };
 }
 
-/** 별조각이 떨어질 칸: 모든 팀에게 거리가 가장 비슷한 칸들 중 하나 */
+/** 별조각이 떨어질 칸: 모든 팀에게 거리가 가장 비슷한 칸들 중 하나. 보물 상자가 있는 칸은 별이 상자를 가리므로 뺀다. */
 export function pickStar(tiles: Record<string, AtlasTile>, teams: TeamId[], rng: () => number): string | null {
-  const cands = Object.values(tiles).filter((t) => !t.isBase).map((t) => ({ key: t.key, spread: teamDistances(tiles, teams, t).spread }));
+  const cands = Object.values(tiles).filter((t) => !t.isBase && !t.treasure).map((t) => ({ key: t.key, spread: teamDistances(tiles, teams, t).spread }));
   const best = Math.min(...cands.map((c) => c.spread));
   const pool = cands.filter((c) => c.spread === best);
   return pool[Math.floor(rng() * pool.length)]?.key ?? null;

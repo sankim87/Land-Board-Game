@@ -100,7 +100,7 @@ export const DuelArena: React.FC<{ pub: AtlasPublicView; duel: RevealDuel; ms: n
             <section
               key={x.teamId}
               className={`duel-side ${result}`}
-              style={{ ...skin(x.teamId), transform: `translateX(${(center * n - 0.5) * 100}%) scale(${result === 'is-loser' ? 0.6 : result ? 1.08 : 1})` }}
+              style={{ ...skin(x.teamId), transform: `translateX(${(center * n - 0.5) * 100}%) scale(${result === 'is-loser' ? 0.6 : result && !voted ? 1.08 : 1})` }}
             >
               <img src={emblemAsset(x.teamId)} onError={svgFallback} alt="" />
               <h3>{team?.name}</h3>

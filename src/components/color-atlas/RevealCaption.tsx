@@ -20,6 +20,10 @@ export function stepFocus(step: RevealStep | null, tiles: AtlasPublicView['tiles
   return undefined;
 }
 
+/** 이 팀이 번개 승부로 새로 차지한 칸 수. 승부는 팀 장면보다 먼저 끝나므로 팀 장면에서는 모두 공개돼 있다. */
+const duelGains = (pub: AtlasPublicView, teamId: string) =>
+  (pub.lastReveal?.steps ?? []).flatMap((s) => (s.kind === 'duel' ? s.duels ?? [] : [])).filter((d) => d.changed && d.winner === teamId).length;
+
 export const RevealCaption: React.FC<{ pub: AtlasPublicView; step: RevealStep; meteorLanded?: boolean }> = ({ pub, step, meteorLanded = true }) => {
   const team = (id: string | null | undefined): Team | undefined => pub.teams.find((t) => t.id === id);
   const label = (key: string) => pub.tiles.find((t) => t.key === key)?.label ?? key;
@@ -40,13 +44,14 @@ export const RevealCaption: React.FC<{ pub: AtlasPublicView; step: RevealStep; m
   if (step.kind === 'team') {
     const t = team(step.teamId);
     const captures = step.captures ?? [];
+    const won = duelGains(pub, step.teamId);
     const land = pub.tiles.filter((x) => x.owner === step.teamId).length;
     return (
       <div className={`atlas-act is-team ${captures.length ? '' : 'is-quiet'}`} style={skin(t)}>
         {emblem(step.teamId)}
         <div>
           <strong>{t?.name} <em>{captures.length ? `${captures.length}칸 점령!` : `우리 땅 ${land}칸`}</em></strong>
-          <p>{captures.length ? nameLine(captures.flatMap((c) => c.names)) : '이번에는 새로 칠한 칸이 없어요'}</p>
+          <p>{captures.length ? `${nameLine(captures.flatMap((c) => c.names))}${won ? ` · 번개 승부로 ${won}칸 더` : ''}` : won ? `번개 승부로 ${won}칸을 차지했어요` : '이번에는 새로 칠한 칸이 없어요'}</p>
         </div>
       </div>
     );
@@ -130,7 +135,7 @@ export const RevealOrder: React.FC<{ pub: AtlasPublicView; steps: RevealStep[] }
         <li key={s.teamId} className={i === pub.revealStep ? 'is-now' : i < pub.revealStep ? 'is-done' : ''} style={{ ['--team' as string]: t?.main }}>
           <img src={emblemAsset(s.teamId)} onError={svgFallback} alt="" />
           <span>{t?.name.split(' ')[0]}</span>
-          <b>{i <= pub.revealStep ? `+${s.captures?.length ?? 0}` : '?'}</b>
+          <b>{i <= pub.revealStep ? `+${(s.captures?.length ?? 0) + duelGains(pub, s.teamId)}` : '?'}</b>
         </li>
       );
     })}

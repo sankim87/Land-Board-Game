@@ -179,6 +179,15 @@ describe('운석 경보', () => {
     }
   });
 
+  it('별이 떨어진 칸에는 보물 상자가 겹치지 않는다', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const { g, rng } = alarm({ seed });
+      round(g, rng, 99);
+      expect(g.phase).toBe('CHARGE');
+      expect([g.meteor!.star!, ...g.meteor!.bits!].filter((k) => g.tiles[k].treasure)).toEqual([]);
+    }
+  });
+
   it('작은 별은 운석 장면 전에는 알리지 않고, 가진 팀마다 점수를 더한다', () => {
     const { g, rng } = alarm();
     g.roundSolved = g.meteor!.goal;

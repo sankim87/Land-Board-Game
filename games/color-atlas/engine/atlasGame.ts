@@ -1602,8 +1602,10 @@ export function spawnTreasure(s: AtlasState, now: number, rng: () => number = Ma
   const live = Object.values(s.tiles).filter((t) => t.treasure).length;
   if (live >= s.teams.length) return null;
   const teams = s.teams.map((t) => t.id);
+  // 점수를 정산하기 전의 별 칸에는 상자를 겹치지 않는다. 겹치면 별에 상자가 가린다.
+  const stars = s.meteor?.star && s.round <= s.meteor.round + 1 ? [s.meteor.star, ...(s.meteor.bits ?? [])] : [];
   const cands = Object.values(s.tiles)
-    .filter((t) => t.terrain === 'MEADOW' && !t.ownerTeamId && !t.treasure && !t.inkTrap)
+    .filter((t) => t.terrain === 'MEADOW' && !t.ownerTeamId && !t.treasure && !t.inkTrap && !stars.includes(t.key))
     .map((t) => ({ t, ...teamDistances(s.tiles, teams, t) }))
     .filter((c) => c.near >= 1);
   if (!cands.length) return null;
