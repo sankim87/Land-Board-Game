@@ -34,7 +34,7 @@ import {
 import { TEAM_PALETTES, TERRAIN_META } from '../../../games/color-atlas/shared/themeTokens.js';
 import { atlasAsset, emblemAsset, hqAsset, svgFallback, terrainAsset } from './atlasAssets.js';
 import { Counter, Pop, Spr, StageSvg, Tag, type TheaterScene } from '../rules-theater/RulesTheater.js';
-import { METEOR_ROUND, STAR_POINTS } from '../../../games/color-atlas/engine/meteor.js';
+import { BIT_POINTS, METEOR_ROUND, STAR_POINTS } from '../../../games/color-atlas/engine/meteor.js';
 import { MeteorIcon } from './Meteor.js';
 import './atlas-rules.css';
 import { BoltIcon, ChatIcon, CoinIcon, DroneIcon, EyeOffIcon, GiftIcon, LockIcon, MysteryBoxIcon, TargetIcon } from '../icons/GameIcons.js';
@@ -778,7 +778,7 @@ const COMEBACK = [
   { icon: <GiftIcon size={92} color="#E11D48" />, title: '언더독 상자', big: '역전 카드', sub: '하위 팀에게 급행 점프·물감 폭탄', when: `${UNDERDOG_FROM_ROUND}라운드부터`, tone: '#E11D48' },
   { icon: <TargetIcon size={92} color="#0284C7" />, title: '외교 배지', big: '표적 · 불가침', sub: '라운드에 1번 전광판에 띄워요', when: `${DIPLOMACY_FROM_ROUND}라운드부터`, tone: '#0284C7' },
   { icon: <ChatIcon size={92} color="#0D9488" />, title: '팀 SOS', big: '보기 2개 지우기', sub: '퀴즈 충전 중 라운드에 1번', when: '매 라운드', tone: '#0D9488' },
-  { icon: <MeteorIcon size={92} />, title: '운석 경보', big: '반 전체가 방어', sub: `막으면 별조각 칸 +${STAR_POINTS}점 · 못 막으면 3칸이 빈 땅`, when: `${METEOR_ROUND}라운드에 1번`, tone: '#C2410C' },
+  { icon: <MeteorIcon size={92} />, title: '운석 경보', big: '반 전체가 방어', sub: `막으면 별조각 +${STAR_POINTS}점과 작은 별 +${BIT_POINTS}점 · 못 막으면 3칸이 빈 땅`, when: `${METEOR_ROUND}라운드에 1번`, tone: '#C2410C' },
 ];
 
 function SceneComeback(beat: number) {
@@ -923,7 +923,7 @@ export const ATLAS_SCENES: TheaterScene[] = [
       `언더독 상자: ${UNDERDOG_FROM_ROUND}라운드부터 하위 팀이 급행 점프·물감 폭탄 카드를 받아요.`,
       `외교 배지: ${DIPLOMACY_FROM_ROUND}라운드부터 팀마다 라운드에 1번 표적이나 불가침을 띄워요.`,
       '팀 SOS: 퀴즈 충전 중 라운드에 1번, 보기 2개를 지워 줘요.',
-      `운석 경보: ${METEOR_ROUND}라운드에 반 전체가 문제를 풀어 운석을 막아요. 막으면 별조각 칸이 생겨요.`,
+      `운석 경보: ${METEOR_ROUND}라운드에 반 전체가 문제를 풀어 운석을 막아요. 막으면 별조각 칸과 작은 별들이 생겨요.`,
       '이제 준비 끝! 섬을 우리 팀 색으로 칠하러 가요.',
     ],
     render: SceneComeback,

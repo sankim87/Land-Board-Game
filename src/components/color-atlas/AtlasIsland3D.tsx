@@ -730,7 +730,7 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
           const pin = R.pingEls.get(tr.key);
           if (pin) {
             tr.group.getWorldPosition(v);
-            // 운석 그림자와 충돌은 땅에 붙이고, 나머지 핀은 칸 위에 띄운다
+            // 운석 그림자·충돌과 작은 별은 땅에 붙이고, 나머지 핀은 칸 위에 띄운다
             const ground = pin.dataset.ground === 'on';
             v.y += tr.top + (ground ? 0.05 : 1.5);
             p0.copy(v).project(camera);
@@ -1524,10 +1524,10 @@ export const AtlasIsland3D: React.FC<AtlasIsland3DProps> = ({
               if (el) rt.current.pingEls.set(key, el);
               else rt.current.pingEls.delete(key);
             }}
-            data-ground={list.some((p) => p.kind === 'shadow' || p.kind === 'impact') ? 'on' : undefined}
+            data-ground={list.some((p) => p.kind === 'shadow' || p.kind === 'impact' || p.kind === 'bit' || p.kind === 'bit-fall') ? 'on' : undefined}
             className={`atlas-island-ping ${list.some((p) => p.kind) ? 'is-meteor' : ''}`}
           >
-            {list.slice(0, 2).map((p, i) => (p.kind ? <svg key={p.kind} viewBox="-50 -50 100 100"><MeteorMark kind={p.kind} /></svg> :
+            {list.slice(0, 2).map((p, i) => (p.kind ? <svg key={p.kind} viewBox="-50 -50 100 100"><MeteorMark kind={p.kind} delay={p.delay} /></svg> :
               <b key={i} style={{ borderColor: p.color }}><TargetIcon size={13} color={p.color} /> {p.text}</b>
             ))}
           </span>
