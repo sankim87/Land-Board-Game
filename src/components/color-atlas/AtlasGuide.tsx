@@ -17,7 +17,6 @@ import {
   MISSIONS,
   MISSION_ORDER,
   SUPPORT_PAINT_PER_MISSING,
-  TREASURE_PAINT,
   UNDERDOG_FROM_ROUND,
   SPREAD_COST,
 } from '../../../games/color-atlas/engine/atlasGame.js';
@@ -30,6 +29,7 @@ import {
 import { atlasAsset } from './atlasAssets.js';
 import { RulesTheater } from '../rules-theater/RulesTheater.js';
 import { BIT_POINTS, METEOR_ROUND, STAR_POINTS } from '../../../games/color-atlas/engine/meteor.js';
+import { BAG_SIZE, DEVICE_REWARD, LAST_BOX_POINTS } from '../../../games/color-atlas/engine/toolbag.js';
 import { ATLAS_SCENES } from './atlasRuleScenes.js';
 
 // ---------------------------------------------------------------------------
@@ -76,7 +76,7 @@ export const ATLAS_FAQ: FaqItem[] = [
     cat: 'clash',
     q: '방어 코팅과 먹물 함정은 상대에게 미리 보이나요?',
     short: '먹물 함정은 우리 팀만 봐요. 방어 코팅은 모두가 봐요.',
-    detail: '먹물 함정은 우리 팀 폰에만 표시돼요. 전광판에는 터질 때만 나와요. 방어 코팅은 설치된 다음부터 전광판에 방패로 보여요. 둘 다 다음 라운드가 끝나면 사라져요.',
+    detail: '먹물 함정은 우리 팀 폰에만 표시돼요. 전광판에는 터질 때만 나와요. 방어 코팅은 설치된 다음부터 전광판에 방패로 보여요. 둘 다 다음 라운드가 끝날 때까지 기다려요.',
   },
   {
     cat: 'clash',
@@ -112,13 +112,25 @@ export const ATLAS_FAQ: FaqItem[] = [
     cat: 'comeback',
     q: '1등 팀은 계속 이기기만 하나요?',
     short: '아니요. 현상금과 언더독 상자가 따라붙어요.',
-    detail: `2라운드부터 단독 1등 팀의 땅을 빼앗으면 현상금 +${BOUNTY_TILE}(수도 +${BOUNTY_CAPITAL})을 받아요. ${UNDERDOG_FROM_ROUND}라운드부터 마지막 전 라운드까지 하위 팀이 역전 카드를 받아요. 마지막 2라운드는 점수를 가려 끝까지 모르게 해요.`,
+    detail: `2라운드부터 단독 1등 팀의 땅을 빼앗으면 현상금 +${BOUNTY_TILE}(수도 +${BOUNTY_CAPITAL})을 받아요. ${UNDERDOG_FROM_ROUND}라운드부터 마지막 전 라운드까지 하위 팀이 급행 점프와 물감 폭탄 중 1개를 골라요. 마지막 2라운드는 점수를 가려 끝까지 모르게 해요.`,
   },
   {
     cat: 'basic',
     q: '지도에 있는 물음표 상자는 뭔가요?',
     short: '보물 상자예요. 그 칸을 처음 차지한 팀이 열어요.',
-    detail: `상자 안에는 4가지 중 하나가 들어 있어요. 물감 보따리는 직접 칠한 학생마다 물감 +${TREASURE_PAINT}이에요. 방어 코팅은 그 칸에 저절로 설치돼요. 역전 카드는 팀에 1장 더해져요. 꽝도 있어요. 열린 상자 수만큼 라운드가 시작될 때 중립 초원에 새 상자가 떨어져요.`,
+    detail: `상자를 열면 도구 2개가 나오고, 칸을 칠한 학생이 1개를 골라 팀 가방에 넣어요. 다음 퀴즈 충전이 끝날 때까지 고르지 않으면 첫 번째 도구가 들어가요. 마지막 라운드에 연 상자는 도구 대신 팀 점수 +${LAST_BOX_POINTS}을 줘요. 열린 상자 수만큼 라운드가 시작될 때 중립 초원에 새 상자가 떨어져요.`,
+  },
+  {
+    cat: 'comeback',
+    q: '팀 가방의 도구는 언제 어떻게 쓰나요?',
+    short: '비밀 출격 때 팀에서 1개를 써요. 물감은 들지 않아요.',
+    detail: `가방에는 도구가 ${BAG_SIZE}개까지 들어가요. 방어 코팅은 지키기, 먹물 함정은 빼앗기, 급행 점프는 건너뛰기, 물감 폭탄은 넓히기예요. 가방에서 꺼낸 코팅과 함정은 점령 출격과 함께 놓을 수 있어요. 급행 점프와 물감 폭탄은 점령 출격에 붙여 써요. 한 라운드에 팀에서 1개만 쓸 수 있으니 팀원과 먼저 정하세요.`,
+  },
+  {
+    cat: 'clash',
+    q: '놓은 코팅이나 함정에 아무도 오지 않으면요?',
+    short: '한 번은 팀 가방으로 돌아와요.',
+    detail: `다음 라운드가 끝날 때까지 작동하지 않으면 가방으로 돌아와요. 다시 놓을 때는 물감이 들지 않아요. 두 번째에도 작동하지 않으면 사라져요. 가방이 가득 차 있어도 돌아오지 못해요. 작동하면 놓은 학생이 다음 라운드에 물감 +${DEVICE_REWARD}을 받아요.`,
   },
   {
     cat: 'basic',

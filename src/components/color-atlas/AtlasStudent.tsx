@@ -8,10 +8,12 @@ import { LastCall, RouteResult, RouteStrip, boardRoutes, routeChip } from './Rou
 import { useKeepAwake } from '../../hooks/useKeepAwake.js';
 import { DuelCard, GuessNote, GuessPicker, RevealEnvelope, guessResult, useEnvelope } from './RevealPhone.js';
 import { useDuelStage } from './useDuelStage.js';
+import { BagRow, ToolNews, ToolOfferCard } from './ToolBag.js';
+import { BAG_SIZE, DEVICE_REWARD, TOOLS } from '../../../games/color-atlas/engine/toolbag.js';
 import { MeteorResult, MeteorStrip } from './Meteor.js';
 import { meteorPings, useMeteorStage } from './useMeteorStage.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DRONE_MS, SECRET_LUCKY_PAINT, SPREAD_COST, WRONG_COOLDOWN_MS, phaseSeconds, type CardKind } from '../../../games/color-atlas/engine/atlasGame.js';
+import { DRONE_MS, SECRET_LUCKY_PAINT, SPREAD_COST, WRONG_COOLDOWN_MS, phaseSeconds, type CardKind, type DeviceKind } from '../../../games/color-atlas/engine/atlasGame.js';
 import type {
   AskedQuestion,
   AtlasAction,
@@ -60,8 +62,8 @@ const NAME_KEY = 'lbg_atlas_student_name';
 type StudentTab = 'now' | 'map' | 'mission' | 'team';
 const ACTIONS: Array<{ id: DeployAction; label: string; cost: string; asset: 'action-capture' | 'action-shield' | 'action-ink-trap'; help: string }> = [
   { id: 'CAPTURE', label: '점령', cost: '물감 걸기', asset: 'action-capture', help: '인접한 빈 땅·상대 땅에 물감을 걸어 차지해요.' },
-  { id: 'SHIELD', label: '방어 코팅', cost: String(SHIELD_COST), asset: 'action-shield', help: '우리 땅 1칸의 공격을 한 번 막아요.' },
-  { id: 'INK_TRAP', label: '먹물 함정', cost: String(INK_TRAP_COST), asset: 'action-ink-trap', help: '우리 땅이나 붙은 빈 땅에 숨겨 둬요. 걸린 팀은 실패해요.' },
+  { id: 'SHIELD', label: '방어 코팅', cost: String(SHIELD_COST), asset: 'action-shield', help: `지키기: 우리 땅 1칸의 공격을 한 번 막아요. 막으면 물감 +${DEVICE_REWARD}, 아무도 안 오면 가방으로 돌아와요.` },
+  { id: 'INK_TRAP', label: '먹물 함정', cost: String(INK_TRAP_COST), asset: 'action-ink-trap', help: `빼앗기: 우리 땅이나 붙은 빈 땅에 숨겨요. 걸리면 물감 +${DEVICE_REWARD}, 아무도 안 오면 가방으로 돌아와요.` },
 ];
 const DIFFS = [
   { id: 'easy', label: '쉬움', reward: 10, stars: 1 },
@@ -110,6 +112,7 @@ const PhaseHero: React.FC<{ pub: AtlasPublicView; priv: AtlasPrivateView }> = ({
       {pub.phase === 'CHARGE' && priv.support && (
         <p className="st-hero-support">지원 물감 +{priv.support.amount} <span>우리 팀이 {priv.support.missing}명 적어서 받았어요</span></p>
       )}
+      {pub.phase === 'CHARGE' && priv.deviceBonus > 0 && <p className="st-hero-support">내 도구가 작동했어요! 물감 +{priv.deviceBonus}</p>}
       {pub.phase === 'CHARGE' && priv.guessBonus > 0 && <p className="st-hero-support">승자 투표 적중! 물감 +{priv.guessBonus}</p>}
       <div className="st-hero-bar" aria-hidden><i style={{ transform: `scaleX(${frac})` }} /></div>
       <ol className="st-hero-steps" aria-hidden>
@@ -299,6 +302,9 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const [paint, setPaint] = useState<number | null>(null);
   const [card, setCard] = useState<CardKind | null>(null);
   const [spread, setSpread] = useState<string | null>(null);
+  // 가방에서 꺼낸 코팅·함정을 놓을 칸을 고르는 중
+  const [placingDraft, setPlacing] = useState<DeviceKind | null>(null);
+  const placing = priv?.toolReservedBy ? null : placingDraft;
   const [focusTile, setFocusTile] = useState<string | null>(null);
   const [tab, setTab] = useState<StudentTab>('now');
   const [peek, setPeek] = useState(false);
@@ -438,6 +444,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
     setFocusTile(null);
     setCard(null);
     setSpread(null);
+    setPlacing(null);
     if (pub?.phase !== 'DEPLOY') {
       setSelKey(null);
       setAct('CAPTURE');
@@ -457,11 +464,13 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [priv?.deployment?.updatedAt]);
 
+  // 팀원이 먼저 도구를 쓰기로 했거나 가방에서 사라진 도구는 초안에 남아 있어도 쓰지 않는다
+  const useCard = act === 'CAPTURE' && priv && !priv.toolReservedBy && !priv.bagPlace && priv.bag.some((t) => t.kind === card) ? card : null;
   const legalFor = useMemo(() => {
     if (!priv) return [];
-    if (act === 'CAPTURE' && card === 'EXPRESS') return priv.expressTargets;
+    if (useCard === 'EXPRESS') return priv.expressTargets;
     return priv.legal[act];
-  }, [priv, act, card]);
+  }, [priv, act, useCard]);
   // 번짐: 고른 칸 옆 빈 땅 1칸. 최소량을 채우고도 20이 남을 때만 열린다.
   const spreadKeys = (act === 'CAPTURE' && selKey && legalFor.includes(selKey) && priv?.spreadTargets?.[selKey]) || [];
   const spreadNeed = (selKey ? priv?.minInvest[selKey] ?? 10 : 10) + SPREAD_COST;
@@ -472,6 +481,9 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
       [d.tileKey, d.spread].flatMap((k) => (k ? [{ tileKey: k, teamId: myTeam.id, kind: d.action, label }] : []));
     const m = priv.teammates.flatMap((t) => (t.deployment ? mark(t.deployment, t.name) : []));
     if (priv.deployment) m.push(...mark(priv.deployment, '나'));
+    const placed = (k: DeviceKind) => ({ teamId: myTeam.id, kind: k });
+    for (const t of priv.teammates) if (t.bagPlace) m.push({ tileKey: t.bagPlace.tileKey, ...placed(t.bagPlace.kind), label: t.name });
+    if (priv.bagPlace) m.push({ tileKey: priv.bagPlace.tileKey, ...placed(priv.bagPlace.kind), label: '나' });
     // 확정하기 전에도 번질 칸을 지도에서 보여 준다
     if (spreadKey && priv.deployment?.spread !== spreadKey) m.push({ tileKey: spreadKey, teamId: myTeam.id, kind: 'CAPTURE', label: '번짐' });
     return m;
@@ -529,7 +541,6 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const maxPaint = priv.me.paint - (spreadKey ? SPREAD_COST : 0);
   const effectivePaint = Math.max(0, Math.min(paint ?? maxPaint, maxPaint));
   const cost = act === 'CAPTURE' ? effectivePaint : act === 'SHIELD' ? SHIELD_COST : INK_TRAP_COST;
-  const useCard = act === 'CAPTURE' ? card : null;
   const blocker = deployBlocker(act, legalFor, selKey, priv.me.paint, cost);
   const isTarget = !!selKey && legalFor.includes(selKey);
   const preview = act === 'CAPTURE' && selKey && isTarget
@@ -560,24 +571,33 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const myAwards = pub.awards?.classAwards.filter((a) => a.name === priv.me.name) ?? [];
   const myMvp = pub.awards?.mvpTop3.findIndex((m) => m.name === priv.me.name) ?? -1;
 
+  const placeTool = (tileKey: string) => {
+    if (!placing || !priv.legal[placing].includes(tileKey)) {
+      setToast({ ok: false, msg: '점선 칸에만 놓을 수 있어요.', id: Date.now() });
+      return;
+    }
+    send({ type: 'tool:place', kind: placing, tileKey });
+    setPlacing(null);
+  };
+
   const board = (interactive: boolean) => (
     <AtlasBoard
       tiles={meteorStage.tiles}
       lakeKeys={pub.lakes}
       teams={pub.teams.map((t) => ({ id: t.id, name: t.name, main: t.main, border: t.border }))}
-      highlightKeys={interactive ? legalFor : []}
+      highlightKeys={interactive ? (placing ? priv.legal[placing] : legalFor) : []}
       capturedKeys={duelStage.stage === 'paint' ? reveal?.capturedKeys : reveal?.capturedKeys.filter((k) => k !== duelStage.duel?.key)}
       flippedKeys={reveal?.flippedKeys}
       focusKey={!interactive && reveal ? focusTile : null}
-      selectedKey={interactive ? selKey : reveal ? focusTile : null}
+      selectedKey={interactive ? (placing ? null : selKey) : reveal ? focusTile : null}
       selectColor={interactive ? (isTarget ? myTeam?.main : '#9F1239') : receipt?.ok ? myTeam?.main : '#9F1239'}
       trapKeys={priv.teamTrapKeys}
       markers={markers}
       pings={[...pings, ...meteorPings(pub, meteorStage)]}
       routes={boardRoutes(pub, priv.me.teamId)}
-      onTileClick={interactive ? (k) => setSelKey(k) : undefined}
+      onTileClick={interactive ? (k) => (placing ? placeTool(k) : setSelKey(k)) : undefined}
       showLabels={coords}
-      labelKeys={interactive ? spreadKeys : undefined}
+      labelKeys={interactive && !placing ? spreadKeys : undefined}
       onToggleLabels={toggleCoords}
       compact
     />
@@ -590,7 +610,15 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
   const targetHint = !legalFor.length ? `${actionName} 가능한 칸이 없어요`
     : selTile && !isTarget ? `${actionName} 불가 · 다른 칸이나 행동을 골라요`
     : `${actionName} 가능 ${legalFor.length}칸${selTile?.treasure ? ' · 보물 상자' : ''}`;
-  const targetReadout = (
+  const targetReadout = placing ? (
+    <div className="st-target" role="status" aria-atomic="true">
+      <b><TargetIcon size={20} /></b>
+      <div>
+        <strong>{TOOLS[placing].name} 놓을 칸을 누르세요</strong>
+        <small>점선 {priv.legal[placing].length}칸 · 물감은 들지 않아요</small>
+      </div>
+    </div>
+  ) : (
     <div className={`st-target ${selTile && !isTarget ? 'is-invalid' : ''}`} role="status" aria-atomic="true">
       <b key={selKey}>{selTile?.label ?? <TargetIcon size={20} />}</b>
       <div>
@@ -645,7 +673,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
         <span>{receipt.round}라운드 영수증</span>
         {receipt.card && (
           <em className="st-inline-ic">
-            {receipt.card === 'EXPRESS' ? <><BoltIcon size={14} /> 급행 점프</> : <><BombIcon size={14} /> 물감 폭탄</>}
+            {receipt.card === 'EXPRESS' ? <BoltIcon size={14} /> : <BombIcon size={14} />} {TOOLS[receipt.card].name}
           </em>
         )}
       </header>
@@ -656,6 +684,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
         </button>
       )}
       {receipt.detail && <p>{receipt.detail}</p>}
+      <ToolNews receipt={receipt} />
       <dl>
         <div><dt>쓴 물감</dt><dd>{receipt.paintSpent}</dd></div>
         <div><dt>남은 물감</dt><dd>{receipt.paintLeft}</dd></div>
@@ -768,6 +797,9 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                         {priv.lastResult.explanation && <small>{priv.lastResult.explanation}</small>}
                       </div>
                     )}
+                    {/* 번개 승부가 많으면 점수 장면이 2.5초뿐이라, 첫 문제를 풀 때까지 도구 소식을 한 번 더 보여 준다 */}
+                    {!priv.lastResult && receipt?.tools?.length && receipt.round === pub.round - 1 && <div className="st-news-again"><ToolNews receipt={receipt} /></div>}
+                    <ToolOfferCard priv={priv} send={send} />
                     <h2 className="st-h">{coolingDown ? '잠깐! 3초 뒤에 다시 골라요' : '다음 문제 난이도를 고르세요'}</h2>
                     <div className="st-diffs">
                       {DIFFS.map((d) => (
@@ -826,7 +858,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                         <li>
                           <div className="st-acts" role="radiogroup" aria-label="행동">
                             {ACTIONS.map((a) => (
-                              <button key={a.id} type="button" role="radio" aria-checked={act === a.id} className={act === a.id ? 'is-on' : ''} onClick={() => setAct(a.id)}>
+                              <button key={a.id} type="button" role="radio" aria-checked={act === a.id} className={act === a.id ? 'is-on' : ''} onClick={() => { setAct(a.id); setPlacing(null); }}>
                                 <img onError={svgFallback} src={atlasAsset(a.asset)} alt="" />
                                 <b>{a.label}</b>
                                 <small>{a.cost}</small>
@@ -869,43 +901,19 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                         )}
                       </ol>
                       {needsGate && <p className="st-gate-note"><LockIcon size={16} /> 확정하면 관문 퀴즈 1문제가 나와요</p>}
-                      {!preview && (
-                        <p className="st-hint">{useCard === 'EXPRESS' ? '급행 점프로 두 칸 떨어진 땅에도 출격해요.' : ACTIONS.find((a) => a.id === act)?.help}</p>
+                      {!preview && (act !== 'CAPTURE' || !priv.bag.length) && (
+                        <p className="st-hint">{ACTIONS.find((a) => a.id === act)?.help}</p>
                       )}
 
-                      {(priv.teamCards > 0 || priv.diplomacy.open || richOn) && (
-                        <details className="st-extra" open={Boolean(card) || undefined}>
+                      <BagRow priv={priv} card={useCard} placing={placing} labelOf={(k) => pub.tiles.find((t) => t.key === k)?.label ?? k} onPlacing={setPlacing} send={send}
+                        onCard={(c) => { setCard(c); if (c) setAct('CAPTURE'); }} />
+
+                      {(priv.diplomacy.open || richOn) && (
+                        <details className="st-extra">
                           <summary>
                             {richOn && <span className="st-inline-ic st-rich-chip"><CrownIcon size={16} color="#B45309" /> 부자 상점</span>}
-                            {priv.teamCards > 0 && <span className="st-inline-ic"><GiftIcon size={16} /> 역전 카드 {priv.teamCards}</span>}
                             {priv.diplomacy.open && <span className="st-inline-ic"><TargetIcon size={16} /> 외교 배지</span>}
                           </summary>
-                          {priv.teamCards > 0 && (
-                            <div className="st-cards">
-                              {priv.cardReservedBy ? (
-                                <p className="st-dim">{priv.cardReservedBy} 님이 이번 라운드 카드를 쓰기로 했어요.</p>
-                              ) : (
-                                <div className="st-card-pick" role="radiogroup" aria-label="역전 카드">
-                                  {([null, 'EXPRESS', 'BOMB'] as const).map((c) => (
-                                    <button
-                                      key={c ?? 'none'}
-                                      type="button"
-                                      role="radio"
-                                      aria-checked={card === c}
-                                      className={card === c ? 'is-on' : ''}
-                                      disabled={act !== 'CAPTURE'}
-                                      onClick={() => setCard(c)}
-                                    >
-                                      <b className="st-inline-ic">
-                                        {c === null ? '안 씀' : c === 'EXPRESS' ? <><BoltIcon size={14} /> 급행 점프</> : <><BombIcon size={14} /> 물감 폭탄</>}
-                                      </b>
-                                      <small>{c === null ? '아껴 두기' : c === 'EXPRESS' ? '2칸 떨어진 땅도 출격' : '고른 칸 + 이웃 2칸'}</small>
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          )}
                           {richOn && <RichShop priv={priv} pub={pub} send={send} />}
                           {priv.diplomacy.open && (
                             <div className="st-diplo">
@@ -943,7 +951,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                         {accepted && !confirmed && (
                           <span className="st-saved" role="status">
                             현재 등록: {acceptedTile?.label} · {ACTION_LABEL[accepted.action]} {accepted.paint}
-                            {accepted.card === 'EXPRESS' ? ' · 급행 점프' : accepted.card === 'BOMB' ? ' · 물감 폭탄' : ''}
+                            {accepted.card ? ` · ${TOOLS[accepted.card].name}` : ''}
                             {accepted.spread ? ` · ${pub.tiles.find((t) => t.key === accepted.spread)?.label} 번짐` : ''}
                           </span>
                         )}
@@ -991,6 +999,7 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
                 {receiptCard}
                 {envelope.over && (
                   <>
+                  <ToolOfferCard priv={priv} send={send} />
                   <p className="st-next-job">{pub.round >= pub.maxRounds ? '이제 최종 결과를 발표해요!' : '다음 할 일: 퀴즈를 풀어 물감을 모아요'}</p>
                   <div className="st-mini-scores">
                     {(pub.blindRanking ? pub.teams : pub.teams.slice().sort((a, b) => a.rank - b.rank)).map((t) => (
@@ -1055,10 +1064,11 @@ export const AtlasStudent: React.FC<{ roomCode: string; onExit: () => void }> = 
           <div className="st-mission-tab">
             {missionCard}
             {receiptCard}
-            {priv.teamCards > 0 && (
+            {priv.bag.length > 0 && (
               <section className="st-cardinfo">
-                <b className="st-inline-ic"><GiftIcon size={16} color="#D97706" /> 우리 팀 역전 카드 {priv.teamCards}장</b>
-                <p>비밀 출격에서 점령을 고르면 쓸 수 있어요. 팀에서 1명만 쓸 수 있어요.</p>
+                <b className="st-inline-ic"><GiftIcon size={16} color="#D97706" /> 우리 팀 가방 {priv.bag.length}/{BAG_SIZE}</b>
+                <p>{priv.bag.map((t) => `${TOOLS[t.kind].name}(${TOOLS[t.kind].verb})`).join(' · ')}</p>
+                <p>비밀 출격 때 팀에서 1개만 쓸 수 있어요.</p>
               </section>
             )}
             {!priv.mission && <p className="st-dim st-pad">게임이 시작되면 비밀 미션이 나와요.</p>}

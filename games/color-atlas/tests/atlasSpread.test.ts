@@ -127,7 +127,7 @@ describe('번짐', () => {
 
   it('물감 폭탄은 번짐 칸을 건너뛰어 협동 보너스가 거저 붙지 않는다', () => {
     const { g, rng, me, main, side } = deploy();
-    g.teamCards[me.teamId] = 1;
+    g.bags[me.teamId] = [{ kind: 'BOMB' }];
     expect(applyAction(g, 'p0', { type: 'deploy:set', tileKey: main, action: 'CAPTURE', paint: 10, card: 'BOMB', spread: side }, T + 1).ok).toBe(true);
     resolve(g, rng);
     const power = g.lastReveal!.events.find((e) => e.tileKey === side)!.contenders[0].power;

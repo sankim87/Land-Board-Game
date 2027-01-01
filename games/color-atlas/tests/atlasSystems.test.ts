@@ -140,7 +140,7 @@ describe('현상금', () => {
   });
 });
 
-describe('언더독 상자와 역전 카드', () => {
+describe('언더독 상자와 가방 도구', () => {
   function toRound(g: AtlasState, rng: () => number, round: number) {
     let now = 1000;
     while (g.round < round) {
@@ -150,7 +150,7 @@ describe('언더독 상자와 역전 카드', () => {
     return now;
   }
 
-  it('3팀이면 하위 1팀, 4팀이면 하위 2팀에 카드 1장 · 1등과 공동 1등은 제외 · 5라운드에는 없음', () => {
+  it('3팀이면 하위 1팀, 4팀이면 하위 2팀이 상자를 받는다 · 1등과 공동 1등은 제외 · 5라운드에는 없음', () => {
     for (const [bots, want] of [[5, 1], [13, 2]] as const) {
       const { g, rng } = game(bots);
       g.round = 2;
@@ -182,21 +182,21 @@ describe('언더독 상자와 역전 카드', () => {
     expect(last.g.lastCrate).toBeNull();
   });
 
-  it('동시에 들어온 두 번째 급행 점프는 카드가 없으면 무효이고 물감을 쓰지 않는다', () => {
+  it('동시에 들어온 두 번째 급행 점프는 도구가 없으면 무효이고 물감을 쓰지 않는다', () => {
     const { g, rng } = game(5);
     const me = g.players.p1;
     const mate = Object.values(g.players).find((p) => p.teamId === me.teamId && p.id !== 'p1')!;
     advancePhase(g, 1000, rng);
     const priv = projectPrivate(g, 'p1')!;
     const far = priv.expressTargets.filter((k) => !priv.legal.CAPTURE.includes(k));
-    g.teamCards[me.teamId] = 1;
+    g.bags[me.teamId] = [{ kind: 'EXPRESS' }];
     for (const p of Object.values(g.players)) p.deployment = null;
     me.paint = 20;
     mate.paint = 20;
     me.deployment = { tileKey: far[0], action: 'CAPTURE', paint: 20, gateQuestionId: null, gateCorrect: null, updatedAt: 0, card: 'EXPRESS' };
     mate.deployment = { tileKey: far[1], action: 'CAPTURE', paint: 20, gateQuestionId: null, gateCorrect: null, updatedAt: 0, card: 'EXPRESS' };
     resolveRound(g, 2000);
-    expect(g.teamCards[me.teamId]).toBe(0);
+    expect(g.bags[me.teamId]).toEqual([]);
     expect(g.tiles[far[1]].ownerTeamId).not.toBe(me.teamId);
     expect(mate.paint).toBe(20);
     expect(mate.receipt?.headline).toContain('무효');
@@ -217,7 +217,7 @@ describe('언더독 상자와 역전 카드', () => {
   it('물감 폭탄 영수증은 칠한 칸과 막힌 칸을 나눠 알려 준다', () => {
     const { g, rng } = game();
     const me = g.players.p1;
-    g.teamCards[me.teamId] = 1;
+    g.bags[me.teamId] = [{ kind: 'BOMB' }];
     advancePhase(g, 1000, rng);
     me.paint = 30;
     const priv = projectPrivate(g, 'p1')!;
@@ -233,10 +233,10 @@ describe('언더독 상자와 역전 카드', () => {
     expect(me.receipt?.detail).toContain(`${g.tiles[b].label}에서는 막혔어요`);
   });
 
-  it('카드는 팀에서 한 명만 예약할 수 있고, 물감 폭탄은 이웃 2칸도 함께 칠한다', () => {
+  it('도구는 팀에서 한 명만 예약할 수 있고, 물감 폭탄은 이웃 2칸도 함께 칠한다', () => {
     const { g, rng } = game();
     const me = g.players.p1;
-    g.teamCards[me.teamId] = 1;
+    g.bags[me.teamId] = [{ kind: 'BOMB' }];
     advancePhase(g, 1000, rng); // DEPLOY
     me.paint = 30;
     const priv = projectPrivate(g, 'p1')!;
@@ -258,11 +258,11 @@ describe('언더독 상자와 역전 카드', () => {
       // 최소 투자량(30 이상이면 모두 통과) · 함정·방어 없으면 칠해진다
       expect(t.ownerTeamId).toBe(me.teamId);
     }
-    expect(g.teamCards[me.teamId]).toBe(0);
+    expect(g.bags[me.teamId]).toEqual([]);
     expect(me.receipt?.detail).toContain('폭탄');
   });
 
-  it('급행 점프 카드로 2칸 떨어진 칸에 출격할 수 있다', () => {
+  it('급행 점프로 2칸 떨어진 칸에 출격할 수 있다', () => {
     const { g, rng } = game();
     const me = g.players.p1;
     advancePhase(g, 1000, rng);
@@ -271,7 +271,7 @@ describe('언더독 상자와 역전 카드', () => {
     const far = priv.expressTargets.find((k) => !priv.legal.CAPTURE.includes(k))!;
     expect(far).toBeTruthy();
     expect(applyAction(g, 'p1', { type: 'deploy:set', tileKey: far, action: 'CAPTURE', paint: 30 }, 1100, rng).ok).toBe(false);
-    g.teamCards[me.teamId] = 1;
+    g.bags[me.teamId] = [{ kind: 'EXPRESS' }];
     expect(applyAction(g, 'p1', { type: 'deploy:set', tileKey: far, action: 'CAPTURE', paint: 30, card: 'EXPRESS' }, 1200, rng).ok).toBe(true);
   });
 });
@@ -323,7 +323,9 @@ describe('영수증 · 어워드 · 옛 저장본', () => {
     const { g, rng } = game();
     const old = JSON.parse(JSON.stringify(g));
     delete old.bountyTotals;
-    delete old.teamCards;
+    delete old.bags;
+    delete old.offers;
+    old.teamCards = { [g.teams[0].id]: 3 };
     delete old.diplomacy;
     delete old.sosPings;
     for (const p of Object.values(old.players) as any[]) {
@@ -333,6 +335,7 @@ describe('영수증 · 어워드 · 옛 저장본', () => {
       delete p.receipt;
     }
     const restored = normalize(old as AtlasState);
+    expect(restored.bags[g.teams[0].id].map((t) => t.kind)).toEqual(['BOMB', 'EXPRESS']);
     recomputeScores(restored);
     expect(() => {
       for (let i = 0; i < 8; i++) advancePhase(restored, 1000 * (i + 1), rng);

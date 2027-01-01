@@ -418,7 +418,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
                   <span className="atlas-rank">{t.rank}</span>
                   <img onError={svgFallback} src={emblemAsset(t.id)} alt="" />
                   <b>{t.name}</b>
-                  <span className="atlas-final-break">영토 {t.score.tilePoints} · 노선 {t.score.routeBonus} · 포위 {t.score.encircleBonus} · 현상금 {t.score.bountyBonus}{t.score.starBonus ? ` · 별조각 ${t.score.starBonus}` : ''}</span>
+                  <span className="atlas-final-break">영토 {t.score.tilePoints} · 노선 {t.score.routeBonus} · 포위 {t.score.encircleBonus} · 현상금 {t.score.bountyBonus}{t.score.starBonus ? ` · 별조각 ${t.score.starBonus}` : ''}{t.score.boxBonus ? ` · 상자 ${t.score.boxBonus}` : ''}</span>
                   <strong>{t.score.total}</strong>
                 </li>
               ))}
@@ -615,7 +615,7 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
               <span className="atlas-crate-ic" aria-hidden><GiftIcon size={24} color="#D97706" /></span>
               <div>
                 <b>언더독 상자 도착!</b>
-                <p>{crateNow.teamIds.map(teamName).join(' · ')}에 역전 카드 1장</p>
+                <p>{crateNow.teamIds.map(teamName).join(' · ')} 팀이 폰에서 도구를 골라요</p>
               </div>
             </div>
           )}
@@ -672,11 +672,12 @@ export const AtlasHost: React.FC<{ onExit: () => void; resumeRoom?: string | nul
                   <span>포위 +{t.score.encircleBonus}</span>
                   {t.score.bountyBonus > 0 && <span>현상금 +{t.score.bountyBonus}</span>}
                   {Boolean(t.score.starBonus) && <span>별조각 +{t.score.starBonus}</span>}
+                  {Boolean(t.score.boxBonus) && <span>상자 +{t.score.boxBonus}</span>}
                 </div>
-                {(pub.bountyTeamId === t.id || t.cards > 0 || t.missionsDone > 0 || t.diplomacy) && (
+                {(pub.bountyTeamId === t.id || t.tools > 0 || t.missionsDone > 0 || t.diplomacy) && (
                   <div className="atlas-team-badges">
                     {pub.bountyTeamId === t.id && <span className="is-bounty"><CoinIcon size={14} /> 현상금 걸림</span>}
-                    {t.cards > 0 && <span className="is-card"><GiftIcon size={14} /> 역전 카드 {t.cards}</span>}
+                    {t.tools > 0 && <span className="is-card"><GiftIcon size={14} /> 가방 도구 {t.tools}개</span>}
                     {t.missionsDone > 0 && <span className="is-mission"><LockIcon size={14} /> 미션 {t.missionsDone}명 달성</span>}
                     {t.diplomacy?.kind === 'TARGET' && <span className="is-diplo"><TargetIcon size={14} /> 표적 지정</span>}
                     {t.diplomacy?.kind === 'PEACE' && <span className="is-diplo"><HandshakeIcon size={14} /> {teamName(t.diplomacy.teamId)} 불가침</span>}
