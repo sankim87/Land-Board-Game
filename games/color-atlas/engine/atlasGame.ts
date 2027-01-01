@@ -582,7 +582,7 @@ export type AtlasAction =
   | { type: 'quiz:answer'; questionId: string; answer: string }
   | { type: 'deploy:set'; tileKey: string; action: DeployAction; paint: number; card?: CardKind | null; spread?: string | null }
   /** 상자에서 도구 고르기. tool이 null이면 받지 않는다. drop은 가방이 가득 찼을 때 버릴 칸 번호다. */
-  | { type: 'tool:pick'; offerId: string; tool: ToolKind | null; drop?: number }
+  | { type: 'tool:pick'; offerId: string; tool: ToolKind | null; drop?: number; dropKind?: ToolKind; dropReturned?: boolean }
   | { type: 'tool:place'; kind: DeviceKind; tileKey: string }
   | { type: 'tool:clear' }
   | { type: 'deploy:gate'; answer: string }
@@ -1271,6 +1271,9 @@ export function applyAction(
         if (!offer.tools.includes(action.tool)) return { ok: false, error: '상자에 있는 도구만 고를 수 있어요.' };
         if (bag.length >= BAG_SIZE) {
           if (!isInt(action.drop) || !bag[action.drop]) return { ok: false, error: '가방이 가득 찼어요. 바꿀 도구를 골라 주세요.' };
+          // 그사이 팀원이 가방을 바꿨으면 엉뚱한 도구를 버리지 않는다
+          const old = bag[action.drop];
+          if (action.dropKind && (old.kind !== action.dropKind || Boolean(old.returned) !== Boolean(action.dropReturned))) return { ok: false, error: '팀원이 방금 가방을 바꿨어요. 버릴 도구를 다시 골라 주세요.' };
           bag.splice(action.drop, 1);
         }
         bag.push({ kind: action.tool });
@@ -1912,7 +1915,7 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
   const devices: NonNullable<RevealSummary['devices']> = [];
   const deviceWorked = (id: string, kind: DeviceKind, tileLabel: string, did: string) => {
     s.players[id].deviceHits = (s.players[id].deviceHits ?? 0) + 1;
-    note(id, { kind, tileLabel, result: 'WORKED', text: `내 ${tileLabel} ${TOOLS[kind].name}: ${did}${last ? '' : ` 다음 라운드에 물감 +${DEVICE_REWARD}`}` });
+    note(id, { kind, tileLabel, result: 'WORKED', text: `내 ${tileLabel} ${TOOLS[kind].name}: ${did}${last ? '' : ` 보상 물감 +${DEVICE_REWARD}`}` });
   };
   const usedTool = new Set<TeamId>();
   const bagPlaced = new Map<string, string>(); // playerId -> 영수증에 적을 말
@@ -2128,6 +2131,9 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
         });
         break;
       }
+      case 'DEVICE_LOST':
+        note(e.placedBy, { kind: e.kind, tileLabel: e.tileLabel, result: 'GONE', text: `${e.tileLabel} ${TOOLS[e.kind as DeviceKind].name}: 땅이 포위로 넘어가서 사라졌어요.` });
+        break;
       case 'GATE_FAILED_NEUTRAL':
         lines.push(`${e.tileLabel} 관문 퀴즈 실패 · 중립 유지`);
         break;
@@ -2282,10 +2288,18 @@ export function resolveRound(s: AtlasState, now: number, rng: () => number = Mat
     const r = s.players[id].receipt;
     if (r?.action) r.detail = `${r.detail} ${text}.`.trim();
   }
-  for (const [id, tools] of toolNotes) if (s.players[id].receipt) s.players[id].receipt!.tools = tools;
-
   const newlyDone = checkMissions(s, now);
+  const armed = Object.values(s.tiles).flatMap((t) => [
+    ...(t.shield ? [{ t, kind: 'SHIELD' as const, by: t.shield.placedBy }] : []),
+    ...(t.inkTrap ? [{ t, kind: 'INK_TRAP' as const, by: t.inkTrap.placedBy }] : []),
+  ]);
   const meteor = settleMeteor(s, rng);
+  if (meteor?.act === 'HIT') {
+    for (const { t, kind, by } of armed) {
+      if (meteor.keys.includes(t.key)) note(by, { kind, tileLabel: t.label, result: 'GONE', text: `${t.label} ${TOOLS[kind].name}: 운석이 떨어져서 사라졌어요.` });
+    }
+  }
+  for (const [id, tools] of toolNotes) if (s.players[id].receipt) s.players[id].receipt!.tools = tools;
   if (meteor) {
     lines.unshift(meteorLine(s, meteor));
     recomputeScores(s);

@@ -23,7 +23,7 @@ export const ToolOfferCard: React.FC<{ priv: AtlasPrivateView; send: (a: AtlasAc
     return priv.offerWaiting ? <p className="st-offer-wait" role="status"><GiftIcon size={18} color="#B45309" /> {priv.offerWaiting} 님이 상자에서 도구를 고르고 있어요</p> : null;
   }
   const full = bag.length >= BAG_SIZE;
-  const pick = (tool: ToolKind | null, drop?: number) => send({ type: 'tool:pick', offerId: offer.id, tool, ...(drop === undefined ? {} : { drop }) });
+  const pick = (tool: ToolKind | null, drop?: number) => send({ type: 'tool:pick', offerId: offer.id, tool, ...(drop === undefined ? {} : { drop, dropKind: bag[drop].kind, dropReturned: Boolean(bag[drop].returned) }) });
   return (
     <section className="st-offer" aria-label="상자에서 도구 고르기">
       <header>
@@ -37,7 +37,7 @@ export const ToolOfferCard: React.FC<{ priv: AtlasPrivateView; send: (a: AtlasAc
         {want
           ? bag.map((t, i) => (
               <button key={i} type="button" onClick={() => pick(want, i)}>
-                <ToolIcon kind={t.kind} /><b>{TOOLS[t.kind].name}</b><small>이것을 버려요</small>
+                <ToolIcon kind={t.kind} /><b>{TOOLS[t.kind].name}</b><small>{t.returned ? '마지막 1번 남음 · 이것을 버려요' : '이것을 버려요'}</small>
               </button>
             ))
           : offer.tools.map((k) => (
@@ -74,7 +74,7 @@ export const BagRow: React.FC<{
     return { tool: same.find((t) => t.returned) ?? same[0], count: same.length };
   });
   const status = locked ? `${locked} 님이 이번 라운드 도구를 쓰기로 했어요`
-    : placing ? `지도에서 ${TOOLS[placing].name} 놓을 칸을 누르세요`
+    : placing ? TOOLS[placing].text
     : bagPlace ? `${labelOf(bagPlace.tileKey)}에 ${TOOLS[bagPlace.kind].name} · 출격도 할 수 있어요`
     : sent && card !== sent ? `등록한 출격에 아직 ${TOOLS[sent].name} 사용 중 · 수정 확정을 눌러야 빠져요`
     : sent ? `등록한 출격에 ${TOOLS[sent].name} 사용 중`
@@ -106,7 +106,7 @@ export const BagRow: React.FC<{
               }}
             >
               <ToolIcon kind={t.kind} size={26} />
-              <span><b>{TOOLS[t.kind].name}{count > 1 && ` ×${count}`}</b><small>{on ? '눌러서 취소' : TOOLS[t.kind].verb}</small></span>
+              <span><b>{TOOLS[t.kind].name}{count > 1 && ` ×${count}`}</b><small>{on ? '눌러서 취소' : !isDevice(t.kind) ? TOOLS[t.kind].verb : t.returned && count === 1 ? '물감 0 · 마지막' : `${TOOLS[t.kind].verb} · 물감 0`}</small></span>
             </button>
           );
         })}
